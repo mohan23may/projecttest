@@ -12,6 +12,7 @@ services:
       DATABASE_URL: postgresql+psycopg://console:console@db:5432/console
       AUTH_MODE: mock
       ORCHESTRATION_ADAPTER: mock
+      REGISTRY_ADAPTER: mock
       OPERATOR_KEY: dev-operator-key
     depends_on: [db]
     ports: ["8000:8000"]

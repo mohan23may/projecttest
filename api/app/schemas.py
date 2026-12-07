@@ -44,3 +44,15 @@ class OrgIn(BaseModel):
 
 class EntitlementsIn(BaseModel):
     services: list[str]
+
+
+class ModelIn(BaseModel):
+    name: str = Field(min_length=2, max_length=64, pattern="^[a-z0-9][a-z0-9._-]*$")
+    source: str = Field(default="uploaded", pattern="^(uploaded|fine_tuned)$")  # catalogue entries come from the seed only
+    base_model: str | None = Field(default=None, max_length=200)
+    description: str | None = Field(default=None, max_length=500)
+
+
+class ModelVersionIn(BaseModel):
+    artifact_uri: str = Field(min_length=3, max_length=500, pattern="^(s3://|hf://|mlflow-artifacts:/|runs:/|models:/)")
+    kind: str = Field(default="full", pattern="^(full|lora)$")

@@ -124,3 +124,41 @@ class AuditLog(Base):
     target: Mapped[str] = mapped_column(String)
     detail: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+# Phase 1: model registry (SPEC.md sections 5 and 8). Catalogue models are shared by every organisation, so their
+# organisation_id and project_id are NULL; every other model belongs to one organisation and one project.
+
+class Model(Base):
+    __tablename__ = "models"
+    __table_args__ = (UniqueConstraint("organisation_id", "project_id", "name"),)
+    id: Mapped[str] = mapped_column(String, primary_key=True, default=_id)
+    organisation_id: Mapped[str | None] = mapped_column(ForeignKey("organisations.id"), nullable=True, index=True)
+    project_id: Mapped[str | None] = mapped_column(ForeignKey("projects.id"), nullable=True, index=True)
+    name: Mapped[str] = mapped_column(String)
+    source: Mapped[str] = mapped_column(String)  # catalogue | fine_tuned | uploaded
+    base_model: Mapped[str | None] = mapped_column(String, nullable=True)
+    description: Mapped[str | None] = mapped_column(String, nullable=True)
+    license: Mapped[str | None] = mapped_column(String, nullable=True)
+    mlflow_name: Mapped[str] = mapped_column(String, unique=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    created_by: Mapped[str] = mapped_column(String)
+
+
+class ModelVersion(Base):
+    __tablename__ = "model_versions"
+    __table_args__ = (UniqueConstraint("model_id", "version"),)
+    id: Mapped[str] = mapped_column(String, primary_key=True, default=_id)
+    organisation_id: Mapped[str | None] = mapped_column(ForeignKey("organisations.id"), nullable=True, index=True)
+    project_id: Mapped[str | None] = mapped_column(ForeignKey("projects.id"), nullable=True, index=True)
+    model_id: Mapped[str] = mapped_column(ForeignKey("models.id"), index=True)
+    version: Mapped[int] = mapped_column(Integer)               # console number, 1, 2, 3 per model
+    registry_version: Mapped[int] = mapped_column(Integer)      # number the registry (MLflow) assigned
+    artifact_uri: Mapped[str] = mapped_column(String)
+    kind: Mapped[str] = mapped_column(String, default="full")  # full | lora
+    stage: Mapped[str] = mapped_column(String, default="candidate")  # candidate | approved | canary | live | archived | rejected
+    dataset_id: Mapped[str | None] = mapped_column(String, nullable=True)  # lineage, set from phase 3
+    job_id: Mapped[str | None] = mapped_column(String, nullable=True)      # lineage, set from phase 3
+    eval_id: Mapped[str | None] = mapped_column(String, nullable=True)     # lineage, set from phase 4
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    created_by: Mapped[str] = mapped_column(String)
