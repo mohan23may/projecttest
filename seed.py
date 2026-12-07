@@ -1,0 +1,51 @@
+"""Service catalogue (always) and sample data (development only)."""
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from . import models
+
+SERVICES = [
+    ("bare_metal", "Bare metal", "Infrastructure", "bare_metal", "sharon_built"),
+    ("k8s", "Managed Kubernetes", "Infrastructure", "ai_platform", "rafay_white_label"),
+    ("slurm", "Managed Slurm", "Infrastructure", "ai_platform", "rafay_white_label"),
+    ("gpu_instances", "GPU instances", "Infrastructure", "ai_platform", "rafay_white_label"),
+    ("jobs", "Jobs and queues", "AI workloads", "ai_workloads", "rafay_white_label"),
+    ("workspaces", "Workspaces", "AI workloads", "ai_workloads", "rafay_white_label"),
+    ("models", "Models", "LLMOps", "ai_workloads", "sharon_built"),
+    ("inference", "Inference endpoints", "Inference", "ai_inference", "sharon_built"),
+    ("serverless", "Serverless tokens", "Inference", "ai_inference", "sharon_built"),
+    ("observability", "Observability", "Operate", "included", "sharon_built"),
+    ("security", "Security and audit", "Operate", "included", "sharon_built"),
+]
+
+
+def seed_services(db: Session) -> None:
+    for key, name, layer, package, screens in SERVICES:
+        if db.get(models.Service, key) is None:
+            db.add(models.Service(key=key, name=name, layer=layer, package=package, screens=screens))
+    db.commit()
+
+
+def seed_sample(db: Session) -> None:
+    """Sample organisations and users for local development. Names are invented."""
+    if db.scalar(select(models.Organisation).limit(1)) is not None:
+        return
+    acme = models.Organisation(name="Acme Health", gpu_quota_total=32)
+    other = models.Organisation(name="Other Co", gpu_quota_total=8)
+    db.add_all([acme, other])
+    db.flush()
+    for key in ["k8s", "slurm", "gpu_instances", "jobs", "models", "inference", "serverless", "observability", "security"]:
+        db.add(models.Entitlement(organisation_id=acme.id, service_key=key))
+    for key in ["inference", "serverless", "observability", "security"]:
+        db.add(models.Entitlement(organisation_id=other.id, service_key=key))
+    admin = models.User(organisation_id=acme.id, email="admin@acme.test", is_org_admin=True)
+    dev = models.User(organisation_id=acme.id, email="dev@acme.test")
+    app_user = models.User(organisation_id=acme.id, email="app@acme.test")
+    other_admin = models.User(organisation_id=other.id, email="admin@other.test", is_org_admin=True)
+    ml = models.Group(organisation_id=acme.id, name="ML engineering")
+    apps = models.Group(organisation_id=acme.id, name="Applications")
+    db.add_all([admin, dev, app_user, other_admin, ml, apps])
+    db.flush()
+    db.add_all([models.GroupMember(group_id=ml.id, user_id=dev.id), models.GroupMember(group_id=apps.id, user_id=app_user.id)])
+    db.add(models.Cluster(organisation_id=acme.id, name="shared-serve", type="kubernetes", gpu_type="H200", gpu_count=4, status="ready"))
+    db.commit()
