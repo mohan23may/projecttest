@@ -22,7 +22,7 @@ bare metal as a service (`api/app/products/baremetal`), the platform (`.../platf
 AI workloads (`.../workloads`), the console screens (`web/`), infrastructure as code (`deploy/`, `infra/`), the CI/CD
 pipeline (`.github/workflows/`), performance tests (`perf/`) and the developer platform. `docs/PROGRAMME-STATUS.md`
 says, per work package, what is built, how it is tested here and what waits for hardware or partner access.
-`docs/video/platform-walkthrough.mp4` walks through the console screens; `docs/TEST-SCENARIO.md` section D2 lists the
+`docs/video/narrated-demo.mp4` is a narrated demo from account to invoice (script in `docs/video/narrated-demo.md`), and `docs/video/platform-walkthrough.mp4` walks through the console screens; `docs/TEST-SCENARIO.md` section D2 lists the
 steps.
 
 ## What is here (phases 0 to 5a of the spec, and the web console)
