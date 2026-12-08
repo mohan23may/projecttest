@@ -65,6 +65,22 @@ def split_by_day(a: float, b: float, start: float, end: float) -> list[tuple[flo
     return out
 
 
+# Usage sources added by product packages (app/products). Each is called as fn(org_id, start_ts, end_ts) and returns
+# UsageLine objects, the way the real metering system would report that product's usage.
+COMPUTE_SOURCES: list = []
+TOKEN_SOURCES: list = []
+
+
+def register_compute_source(fn) -> None:
+    if fn not in COMPUTE_SOURCES:
+        COMPUTE_SOURCES.append(fn)
+
+
+def register_token_source(fn) -> None:
+    if fn not in TOKEN_SOURCES:
+        TOKEN_SOURCES.append(fn)
+
+
 class MockMetering:
     def __init__(self, clock=time.time) -> None:
         self.clock = clock
@@ -109,6 +125,8 @@ class MockMetering:
             for a, b in split_by_day(st.started_at, stop, s, e):
                 lines.append(UsageLine(org_id, spec.project_id, "models", spec.job_id, "gpu_seconds", (b - a) * spec.gpu_count,
                                        "GPU-seconds", f"gpu.{spec.gpu_type}.training", _dt(a), _dt(b)))
+        for source in COMPUTE_SOURCES:
+            lines.extend(source(org_id, s, e))
         return UsageReport(lines, _dt(self.clock()))
 
     def token_usage(self, org_id, start, end):
@@ -129,6 +147,8 @@ class MockMetering:
             service = "serverless" if kind == "serverless" else "inference"
             lines.append(UsageLine(org_id, project_id, service, endpoint_id, meter, qty, "tokens", f"{kind}.{meter}",
                                    _dt(max(day, s)), _dt(min(day + DAY, e))))
+        for source in TOKEN_SOURCES:
+            lines.extend(source(org_id, s, e))
         return UsageReport(lines, _dt(self.clock()))
 
 

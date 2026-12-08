@@ -658,3 +658,12 @@ Because Rafay usage can lag by up to an hour, usage screens show a "data as of" 
 26. An organisation in `contract` mode shows no amounts and has no budget enforcement.
 27. Recording an acceptance for a cluster makes it appear as billable from that time.
 28. Creating an API key in the console creates it in the gateway mock and stores no secret locally.
+
+## 18. Platform build programme
+
+The platform build programme document (v5.0) widens this console into the full platform: bare metal as a service,
+managed Kubernetes and GPU instances, serverless and batch inference, managed Slurm and the other AI workloads, the
+delivery pipeline and the developer platform. `docs/PROGRAMME-BUILD.md` maps each of its work packages to a
+package or folder in this repository, and `docs/PROGRAMME-STATUS.md` records what is built, how it is tested, and what
+waits for hardware or partner access. Section 17's system-of-record rules still hold: Rafay stays the orchestration
+layer, and usage is read from the metering system.

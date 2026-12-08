@@ -20,7 +20,8 @@ SERVICES = [
 
 
 def seed_services(db: Session) -> None:
-    for key, name, layer, package, screens in SERVICES:
+    from . import products
+    for key, name, layer, package, screens in SERVICES + products.services():
         if db.get(models.Service, key) is None:
             db.add(models.Service(key=key, name=name, layer=layer, package=package, screens=screens))
     db.commit()

@@ -9,6 +9,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.adapters import billing, evaluation, gateway, metering, orchestration, registry, serving, storage, training
+from app import products
 from app.db import Base, engine
 from app.main import app
 
@@ -25,6 +26,7 @@ def client():
     evaluation._instance = None
     metering._instance = None
     billing._instance = None
+    products.reset_all()
     with TestClient(app) as c:
         yield c
 

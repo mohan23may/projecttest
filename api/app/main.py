@@ -4,7 +4,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from . import catalogue, config, seed
+from . import catalogue, config, products, seed
 from .adapters.registry import get_registry
 from .db import Base, SessionLocal, engine
 from .routers import api_keys, bare_metal, datasets, endpoints, evaluations, internal, models, playground, projects, training_jobs, usage
@@ -46,6 +46,7 @@ app.include_router(training_jobs.router)
 app.include_router(evaluations.router)
 app.include_router(usage.router)
 app.include_router(bare_metal.router)
+products.register_all(app)   # product packages under app/products (SPEC.md 18)
 if config.AUTH_MODE == "mock" and all(a in ("mock", "local") for a in (
         config.STORAGE_ADAPTER, config.SERVING_ADAPTER, config.GATEWAY_ADAPTER, config.TRAINING_ADAPTER,
         config.EVAL_ADAPTER, config.METERING_ADAPTER)):
