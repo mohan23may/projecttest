@@ -1,0 +1,307 @@
+// Contract check: runs the same request sequence against the real API (MOCK mode) and the in-browser API, and
+// compares status codes and the shape of each JSON reply (object keys, recursively; arrays by their first item).
+// Ids, timestamps and other values are ignored, and so is null against a value (a field that is not filled yet).
+//
+//   cd api && AUTH_MODE=mock SEED_ON_START=1 DATABASE_URL=sqlite:////tmp/art-contract.db .venv/bin/python -m uvicorn app.main:app --port 8102
+//   node web/artifact/contract/compare.mjs --real http://127.0.0.1:8102 [--real-domain acme.test] [--verbose]
+//
+// Both sides start from their own seed (the API's SEED_ON_START, the in-browser seedBase), then run the setup of
+// docs/TEST-SCENARIO.md D2 (steps 1-3) and a walk over every screen's calls. The real API's sample users are in
+// --real-domain (acme.test); the in-browser ones in harbourbank.test. Exit code 1 when anything differs.
+import { loadApi } from "./load-api.mjs";
+
+const args = Object.fromEntries(process.argv.slice(2).map((a, i, all) => (a.startsWith("--") ? [a.slice(2), all[i + 1]?.startsWith("--") || all[i + 1] === undefined ? true : all[i + 1]] : null)).filter(Boolean));
+const REAL = args.real || "http://127.0.0.1:8102";
+const REAL_DOMAIN = args["real-domain"] || "acme.test";
+const VERBOSE = !!args.verbose;
+const OP = "dev-operator-key";
+const ALL = ["bare_metal", "k8s", "slurm", "gpu_instances", "jobs", "workspaces", "models", "inference", "serverless", "observability", "security", "retrieval", "confidential_ai"];
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// ------------------------------------------------------------------ the two back ends
+
+function side(name, domain, transport) {
+  const ctx = { name, domain, vars: {} };
+  ctx.user = (who) => (who === "other" ? "admin@other.test" : `${who}@${domain}`);
+  ctx.send = async (method, path, o = {}) => {
+    const headers = {};
+    if (o.operator) headers["x-operator-key"] = OP;
+    if (o.as !== null && !o.operator) headers.authorization = o.bearer ?? `Bearer dev:${ctx.user(o.as ?? "admin")}`;
+    if (o.headers) Object.assign(headers, o.headers);
+    let body = o.raw ?? null;
+    if (o.json !== undefined) { body = new TextEncoder().encode(JSON.stringify(o.json)); headers["content-type"] = "application/json"; }
+    const qs = o.params ? "?" + new URLSearchParams(Object.entries(o.params).filter(([, v]) => v !== undefined && v !== null)).toString() : "";
+    return transport(method, path + qs, headers, body, o.form ?? null);
+  };
+  return ctx;
+}
+
+async function parse(status, contentType, text) {
+  let body = text;
+  if ((contentType || "").includes("json")) { try { body = JSON.parse(text); } catch { /* keep text */ } }
+  return { status, contentType: (contentType || "").split(";")[0], body };
+}
+
+function realSide() {
+  return side("real", REAL_DOMAIN, async (method, url, headers, body, form) => {
+    const init = { method, headers, body: form ?? body };
+    if (form) delete headers["content-type"];
+    const r = await fetch(REAL + url, init);
+    return parse(r.status, r.headers.get("content-type"), await r.text());
+  });
+}
+
+async function browserSide() {
+  const m = await loadApi();
+  m.setState(m.fresh());
+  const api = m.createApi();
+  m.seedBase(32);
+  return side("browser", "harbourbank.test", async (method, url, headers, body, form) => {
+    const r = await api.handle({ method, url, headers, body, form });
+    if (r.status === 204) return { status: 204, contentType: "", body: null };
+    if (r.stream) return parse(r.status, r.contentType, await new Response(r.stream).text());
+    if (r.text !== undefined) return parse(r.status, r.contentType, r.text);
+    return { status: r.status, contentType: "application/json", body: r.body ?? null };
+  });
+}
+
+// ------------------------------------------------------------------ shape comparison
+
+const kind = (v) => (v === null || v === undefined ? "null" : Array.isArray(v) ? "array" : typeof v === "object" ? "object" : "value");
+function shapeDiff(a, b, path = "$", out = []) {
+  const ka = kind(a), kb = kind(b);
+  if (ka === "null" || kb === "null") return out;
+  if (ka !== kb) { out.push(`${path}: ${ka} vs ${kb}`); return out; }
+  if (ka === "array") { if (a.length && b.length) shapeDiff(a[0], b[0], `${path}[0]`, out); return out; }
+  if (ka === "object") {
+    const ka2 = Object.keys(a), kb2 = Object.keys(b);
+    if (ka2.length && kb2.length && [...ka2, ...kb2].every((k) => ID.test(k))) return shapeDiff(a[ka2[0]], b[kb2[0]], `${path}[<id>]`, out);
+    const sa = new Set(ka2), sb = new Set(kb2);
+    const onlyA = [...sa].filter((k) => !sb.has(k)), onlyB = [...sb].filter((k) => !sa.has(k));
+    if (onlyA.length) out.push(`${path}: only real has ${onlyA.join(", ")}`);
+    if (onlyB.length) out.push(`${path}: only browser has ${onlyB.join(", ")}`);
+    for (const k of [...sa].filter((k) => sb.has(k))) if (!DYNAMIC_KEYS.has(k)) shapeDiff(a[k], b[k], `${path}.${k}`, out);
+  }
+  return out;
+}
+// Objects keyed by data (ids, SKUs, days): their keys are values, so only their presence is compared.
+const DYNAMIC_KEYS = new Set([]);
+const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;   // maps keyed by id compare their values
+
+// ------------------------------------------------------------------ the sequence
+
+const P = (v) => ({ project_id: v.lab });
+const steps = [
+  // D2 setup, steps 1-3 (and my-lab)
+  { name: "GET /v1/organisation", run: (s) => s.send("GET", "/v1/organisation"), save: (v, b) => { v.org = b.id; } },
+  { name: "PUT entitlements (all services)", run: (s, v) => s.send("PUT", `/v1/internal/organisations/${v.org}/entitlements`, { operator: true, json: { services: ALL } }) },
+  { name: "GET /v1/clusters", run: (s) => s.send("GET", "/v1/clusters"), save: (v, b) => { v.cluster = b.find((c) => c.name === "shared-serve").id; } },
+  { name: "POST /v1/projects platform-lab", run: (s, v) => s.send("POST", "/v1/projects", { json: { name: "platform-lab", cluster_id: v.cluster, gpu_quota: 24, services: ALL } }), save: (v, b) => { v.lab = b.id; } },
+  { name: "POST bare-metal reconcile", run: (s) => s.send("POST", "/v1/internal/bare-metal/reconcile", { operator: true, json: {} }) },
+  { name: "POST platform reconcile", run: (s) => s.send("POST", "/v1/internal/platform/reconcile", { operator: true, json: {} }) },
+  { name: "POST /v1/projects my-lab", run: (s, v) => s.send("POST", "/v1/projects", { json: { name: "my-lab", cluster_id: v.cluster, gpu_quota: 8, services: ALL } }), save: (v, b) => { v.mylab = b.id; } },
+
+  // core screens
+  { name: "GET /v1/projects", run: (s) => s.send("GET", "/v1/projects") },
+  { name: "GET /v1/projects/{id}", run: (s, v) => s.send("GET", `/v1/projects/${v.lab}`) },
+  { name: "GET /v1/me/access", run: (s, v) => s.send("GET", "/v1/me/access", { params: P(v) }) },
+  { name: "GET /v1/organisation/entitlements", run: (s) => s.send("GET", "/v1/organisation/entitlements") },
+  { name: "GET /v1/groups", run: (s) => s.send("GET", "/v1/groups"), save: (v, b) => { v.groups = Object.fromEntries(b.map((g) => [g.name, g.id])); } },
+  { name: "GET role-bindings", run: (s, v) => s.send("GET", `/v1/projects/${v.lab}/role-bindings`) },
+  { name: "PATCH /v1/projects/{id}", run: (s, v) => s.send("PATCH", `/v1/projects/${v.lab}`, { json: { default_eval_suite: "general" } }) },
+  { name: "GET /v1/models catalogue", run: (s, v) => s.send("GET", "/v1/models", { params: { ...P(v), source: "catalogue", limit: 100 } }),
+    save: (v, b) => { v.cat = Object.fromEntries(b.items.map((m) => [m.name, m.latest_version.id])); v.catModel = b.items[0].id; } },
+  { name: "GET /v1/models/{id}/versions", run: (s, v) => s.send("GET", `/v1/models/${v.catModel}/versions`, { params: P(v) }) },
+  { name: "POST /v1/endpoints dedicated", run: (s, v) => s.send("POST", "/v1/endpoints", { params: P(v), json: { name: "support-chat", type: "dedicated", gpu_type: "H200" } }), save: (v, b) => { v.chat = b.id; } },
+  { name: "POST deploy llama", run: (s, v) => s.send("POST", `/v1/endpoints/${v.chat}/deploy`, { params: P(v), json: { model_version_id: v.cat["llama-3.1-8b-instruct"] } }) },
+  { name: "POST /v1/endpoints serverless", run: (s, v) => s.send("POST", "/v1/endpoints", { params: P(v), json: { name: "faq", type: "serverless" } }), save: (v, b) => { v.faq = b.id; } },
+  { name: "POST deploy qwen", run: (s, v) => s.send("POST", `/v1/endpoints/${v.faq}/deploy`, { params: P(v), json: { model_version_id: v.cat["qwen2.5-7b-instruct"] } }) },
+  { name: "GET /v1/endpoints", run: (s, v) => s.send("GET", "/v1/endpoints", { params: P(v) }) },
+  { name: "GET /v1/endpoints/{id}", run: (s, v) => s.send("GET", `/v1/endpoints/${v.chat}`, { params: P(v) }) },
+  { name: "POST /v1/playground/chat", run: (s, v) => s.send("POST", "/v1/playground/chat", { params: P(v), json: { endpoint_id: v.chat, messages: [{ role: "user", content: "How do I lock my card?" }] } }) },
+  { name: "POST /v1/api-keys", run: (s, v) => s.send("POST", "/v1/api-keys", { params: P(v), json: { name: "web-app" } }), save: (v, b) => { v.key = b.secret; v.keyId = b.id; } },
+  { name: "GET /v1/api-keys", run: (s, v) => s.send("GET", "/v1/api-keys", { params: P(v) }) },
+  { name: "POST /v1/datasets", run: (s, v) => s.send("POST", "/v1/datasets", { params: P(v), json: { name: "support-chats" } }), save: (v, b) => { v.ds = b.id; v.upload = b.upload?.url; } },
+  { name: "PUT upload", run: (s, v) => { const u = new URL(v.upload); const rows = Array.from({ length: 20 }, (_, i) => JSON.stringify({ messages: [{ role: "user", content: `q${i}` }, { role: "assistant", content: "a" }] })).join("\n");
+    return s.send("PUT", u.pathname, { as: null, params: Object.fromEntries(u.searchParams), raw: new TextEncoder().encode(rows) }); } },
+  { name: "POST datasets complete", run: (s, v) => s.send("POST", `/v1/datasets/${v.ds}/complete`, { params: P(v) }) },
+  { name: "GET /v1/datasets", run: (s, v) => s.send("GET", "/v1/datasets", { params: P(v) }) },
+  { name: "POST /v1/training-jobs", run: (s, v) => s.send("POST", "/v1/training-jobs", { params: P(v), json: { base_model_version_id: v.cat["llama-3.1-8b-instruct"], dataset_id: v.ds,
+    output_model_name: "support-lora", gpu_type: "H200", gpu_count: 1, hyperparams: { epochs: 3, lora_rank: 16 } } }), save: (v, b) => { v.job = b.id; } },
+  { name: "GET /v1/training-jobs", run: (s, v) => s.send("GET", "/v1/training-jobs", { params: P(v) }) },
+  { name: "GET /v1/evaluations", run: (s, v) => s.send("GET", "/v1/evaluations", { params: P(v) }) },
+  { name: "GET /v1/usage", run: (s, v) => s.send("GET", "/v1/usage", { params: P(v) }) },
+  { name: "GET /v1/usage group_by=service", run: (s, v) => s.send("GET", "/v1/usage", { params: { ...P(v), group_by: "service" } }) },
+  { name: "GET /v1/usage/export focus", run: (s, v) => s.send("GET", "/v1/usage/export", { params: { ...P(v), format: "focus" } }) },
+  { name: "GET /v1/prices", run: (s) => s.send("GET", "/v1/prices") },
+  { name: "POST usage collect", run: (s) => s.send("POST", "/v1/internal/usage/collect", { operator: true, json: {} }) },
+
+  // errors
+  { name: "401 no sign-in", run: (s) => s.send("GET", "/v1/projects", { as: null }) },
+  { name: "422 missing project_id", run: (s) => s.send("GET", "/v1/endpoints") },
+  { name: "422 bad body", run: (s, v) => s.send("POST", "/v1/endpoints", { params: P(v), json: { name: "X" } }) },
+  { name: "404 unknown path", run: (s) => s.send("GET", "/v1/nothing-here") },
+  { name: "405 wrong method", run: (s) => s.send("DELETE", "/v1/organisation") },
+  { name: "404 other tenant", run: (s, v) => s.send("GET", `/v1/projects/${v.lab}`, { as: "other" }) },
+  { name: "403 operator only", run: (s) => s.send("POST", "/v1/internal/bare-metal/reconcile", { as: "admin", json: {} }) },
+
+  // bare metal
+  { name: "GET bare-metal images", run: (s, v) => s.send("GET", "/v1/bare-metal/images", { params: P(v) }), save: (v, b) => { v.image = (b.items ?? b)[0]?.id; } },
+  { name: "POST /v1/bare-metal", run: (s, v) => s.send("POST", "/v1/bare-metal", { params: P(v), json: { name: "train-pool", gpu_type: "H100", nodes: 1, image_id: v.image, term: "reserved", term_months: 12 } }), save: (v, b) => { v.bm = b.id; } },
+  { name: "GET /v1/bare-metal", run: (s, v) => s.send("GET", "/v1/bare-metal", { params: P(v) }) },
+  { name: "GET /v1/bare-metal/{id}", run: (s, v) => s.send("GET", `/v1/bare-metal/${v.bm}`, { params: P(v) }), save: (v, b) => { v.acc = b.acceptance_report_id ?? b.acceptance?.id ?? b.acceptance_report?.id; } },
+  { name: "POST accept", run: (s, v) => s.send("POST", `/v1/bare-metal/${v.bm}/accept`, { params: P(v), json: {} }), save: (v, b) => { v.acc = v.acc ?? b.id ?? b.report_id; } },
+  { name: "GET network", run: (s, v) => s.send("GET", "/v1/bare-metal/network", { params: P(v) }) },
+  { name: "GET tickets", run: (s, v) => s.send("GET", "/v1/bare-metal/tickets", { params: P(v) }) },
+  { name: "GET signing-key", run: (s, v) => s.send("GET", "/v1/bare-metal/signing-key", { params: P(v) }) },
+  { name: "POST reboot", run: (s, v) => s.send("POST", `/v1/bare-metal/${v.bm}/reboot`, { params: P(v), json: {} }) },
+  { name: "GET internal hosts", run: (s) => s.send("GET", "/v1/internal/bare-metal/hosts", { operator: true }), save: (v, b) => { v.host = (b.items ?? b)[0]?.id; } },
+  { name: "GET internal host", run: (s, v) => s.send("GET", `/v1/internal/bare-metal/hosts/${v.host}`, { operator: true }) },
+  { name: "GET inventory coverage", run: (s) => s.send("GET", "/v1/internal/bare-metal/inventory/coverage", { operator: true }) },
+  { name: "POST inventory sync", run: (s) => s.send("POST", "/v1/internal/bare-metal/inventory/sync", { operator: true, json: {} }) },
+  { name: "GET internal tickets", run: (s) => s.send("GET", "/v1/internal/bare-metal/tickets", { operator: true }) },
+  { name: "GET migrations report", run: (s) => s.send("GET", "/v1/internal/bare-metal/migrations/report", { operator: true }) },
+  { name: "DELETE /v1/bare-metal/{id}", run: (s, v) => s.send("DELETE", `/v1/bare-metal/${v.bm}`, { params: P(v) }) },
+
+  // platform
+  { name: "GET platform catalogue", run: (s) => s.send("GET", "/v1/platform/catalogue") },
+  { name: "GET platform regions", run: (s) => s.send("GET", "/v1/platform/regions") },
+  { name: "POST platform cluster", run: (s, v) => s.send("POST", "/v1/platform/clusters", { params: P(v), json: { name: "train-k8s", shape: "k8s-h100-small" } }), save: (v, b) => { v.pc = b.id; } },
+  { name: "GET platform clusters", run: (s, v) => s.send("GET", "/v1/platform/clusters", { params: P(v) }) },
+  { name: "GET platform cluster", run: (s, v) => s.send("GET", `/v1/platform/clusters/${v.pc}`, { params: P(v) }) },
+  { name: "POST upgrade (busy)", run: (s, v) => s.send("POST", `/v1/platform/clusters/${v.pc}/upgrade`, { params: P(v), json: { version: "1.33" } }) },
+  { name: "POST instance on-demand", run: (s, v) => s.send("POST", "/v1/platform/instances", { params: P(v), json: { name: "inst-a", sku_id: "inst-h200-1x" } }), save: (v, b) => { v.inst = b.id; } },
+  { name: "POST instance preemptible", run: (s, v) => s.send("POST", "/v1/platform/instances", { params: P(v), json: { name: "inst-b", sku_id: "inst-h100-1x-preemptible" } }) },
+  { name: "POST instance fractional", run: (s, v) => s.send("POST", "/v1/platform/instances", { params: P(v), json: { name: "inst-c", sku_id: "vm-h100-half" } }) },
+  { name: "GET instances", run: (s, v) => s.send("GET", "/v1/platform/instances", { params: P(v) }) },
+  { name: "DELETE instance", run: (s, v) => s.send("DELETE", `/v1/platform/instances/${v.inst}`, { params: P(v) }) },
+  { name: "POST platform reservation", run: (s, v) => s.send("POST", "/v1/platform/reservations", { params: P(v), json: { gpu_type: "H100", gpus: 2, months: 3 } }) },
+  { name: "GET platform reservations", run: (s, v) => s.send("GET", "/v1/platform/reservations", { params: P(v) }) },
+  { name: "GET capacity", run: (s, v) => s.send("GET", "/v1/platform/capacity", { params: P(v) }) },
+  { name: "GET marketplace", run: (s) => s.send("GET", "/v1/platform/marketplace") },
+  { name: "POST marketplace purchase", run: (s, v) => s.send("POST", "/v1/platform/marketplace/purchases", { params: P(v), json: { sku_id: "mkt-vector-db" } }) },
+  { name: "GET marketplace entitlements", run: (s) => s.send("GET", "/v1/platform/marketplace/entitlements") },
+  { name: "GET orders", run: (s) => s.send("GET", "/v1/platform/orders") },
+  { name: "GET sovereignty", run: (s) => s.send("GET", "/v1/platform/sovereignty") },
+  { name: "PUT project sovereignty", run: (s, v) => s.send("PUT", `/v1/platform/projects/${v.lab}/sovereignty`, { json: { sovereign: true, control_plane_region: "au-syd-1" } }) },
+  { name: "POST sovereignty evidence", run: (s, v) => s.send("POST", "/v1/platform/sovereignty/evidence", { params: P(v), json: {} }) },
+  { name: "GET sovereignty evidence", run: (s, v) => s.send("GET", "/v1/platform/sovereignty/evidence", { params: P(v) }) },
+  { name: "GET enclaves (503)", run: (s, v) => s.send("GET", "/v1/platform/enclaves", { params: P(v) }) },
+  { name: "GET shadow invoice", run: (s) => s.send("GET", "/v1/platform/billing/shadow-invoice") },
+  { name: "GET invoice check", run: (s) => s.send("GET", "/v1/platform/billing/invoice-check") },
+  { name: "GET billing reconciliation", run: (s) => s.send("GET", "/v1/platform/billing/reconciliation") },
+  { name: "GET billing invoices", run: (s) => s.send("GET", "/v1/platform/billing/invoices") },
+  { name: "GET reconciliation runs", run: (s) => s.send("GET", "/v1/internal/platform/reconciliation-runs", { operator: true }) },
+
+  // inference
+  { name: "GET serverless models", run: (s) => s.send("GET", "/v1/inference/serverless/models") },
+  { name: "POST serverless signup", run: (s, v) => s.send("POST", "/v1/inference/serverless/signup", { params: P(v), json: { accept_terms: true } }) },
+  { name: "POST inference reservation", run: (s, v) => s.send("POST", "/v1/inference/reservations", { params: P(v), json: { model: "llama-3.1-8b-instruct", tokens_per_minute: 10000 } }), save: (v, b) => { v.ires = b.id; } },
+  { name: "GET inference reservations", run: (s, v) => s.send("GET", "/v1/inference/reservations", { params: P(v) }) },
+  { name: "GET inference catalogue", run: (s, v) => s.send("GET", "/v1/inference/catalogue", { params: P(v) }) },
+  { name: "PUT project policy", run: (s, v) => s.send("PUT", "/v1/inference/policies/project", { params: P(v), json: { requests_per_minute: 120, tokens_per_minute: 50000, token_budget: 1000000 } }) },
+  { name: "PUT key policy", run: (s, v) => s.send("PUT", `/v1/inference/policies/keys/${v.keyId}`, { params: P(v), json: { requests_per_minute: 60 } }) },
+  { name: "GET policies", run: (s, v) => s.send("GET", "/v1/inference/policies", { params: P(v) }) },
+  { name: "PUT route", run: (s, v) => s.send("PUT", "/v1/inference/routes/support", { params: P(v), json: { rules: [{ task: "faq", targets: ["qwen2.5-7b-instruct"] }], default: ["llama-3.1-8b-instruct"] } }) },
+  { name: "GET routes", run: (s, v) => s.send("GET", "/v1/inference/routes", { params: P(v) }) },
+  { name: "chat completions", run: (s, v) => s.send("POST", "/v1/inference/chat/completions", { bearer: `Bearer ${v.key}`, json: { model: "llama-3.1-8b-instruct", messages: [{ role: "user", content: "Hello there" }] } }) },
+  { name: "chat completions (stream)", run: (s, v) => s.send("POST", "/v1/inference/chat/completions", { bearer: `Bearer ${v.key}`, json: { model: "llama-3.1-8b-instruct", stream: true, messages: [{ role: "user", content: "Hi" }] } }) },
+  { name: "responses", run: (s, v) => s.send("POST", "/v1/inference/responses", { bearer: `Bearer ${v.key}`, json: { model: "llama-3.1-8b-instruct", input: "Hello" } }) },
+  { name: "anthropic messages", run: (s, v) => s.send("POST", "/v1/inference/anthropic/v1/messages", { bearer: null, headers: { "x-api-key": v.key }, json: { model: "llama-3.1-8b-instruct", max_tokens: 50, messages: [{ role: "user", content: "Hello" }] } }) },
+  { name: "embeddings", run: (s, v) => s.send("POST", "/v1/inference/embeddings", { bearer: `Bearer ${v.key}`, json: { model: Object.keys(v.embedModels ?? {})[0] ?? "bge-m3", input: "hello" } }) },
+  { name: "route model", run: (s, v) => s.send("POST", "/v1/inference/chat/completions", { bearer: `Bearer ${v.key}`, headers: { "x-task": "faq" }, json: { model: "route/support", messages: [{ role: "user", content: "Hi" }] } }) },
+  { name: "bad key", run: (s) => s.send("POST", "/v1/inference/chat/completions", { bearer: "Bearer nope", json: { model: "x", messages: [{ role: "user", content: "Hi" }] } }) },
+  { name: "GET inference models", run: (s, v) => s.send("GET", "/v1/inference/models", { bearer: `Bearer ${v.key}` }) },
+  { name: "POST files", run: (s, v) => { const lines = ["a", "b"].map((c) => JSON.stringify({ custom_id: c, method: "POST", url: "/v1/chat/completions", body: { model: "llama-3.1-8b-instruct", messages: [{ role: "user", content: "Hi" }] } })).join("\n");
+    const form = new FormData(); form.append("purpose", "batch"); form.append("file", new Blob([lines], { type: "application/jsonl" }), "batch.jsonl");
+    return s.send("POST", "/v1/inference/files", { bearer: `Bearer ${v.key}`, form }); }, save: (v, b) => { v.file = b.id; } },
+  { name: "POST batches", run: (s, v) => s.send("POST", "/v1/inference/batches", { bearer: `Bearer ${v.key}`, json: { input_file_id: v.file, endpoint: "/v1/chat/completions", completion_window: "24h" } }), save: (v, b) => { v.batch = b.id; } },
+  { name: "GET batches", run: (s, v) => s.send("GET", "/v1/inference/batches", { bearer: `Bearer ${v.key}` }) },
+  { name: "GET batch", run: (s, v) => s.send("GET", `/v1/inference/batches/${v.batch}`, { bearer: `Bearer ${v.key}` }) },
+  { name: "GET file content", run: (s, v) => s.send("GET", `/v1/inference/files/${v.file}/content`, { bearer: `Bearer ${v.key}` }) },
+  { name: "POST adapters (no lora)", run: (s, v) => s.send("POST", "/v1/inference/adapters", { params: P(v), json: { endpoint_id: v.chat, model_version_id: v.cat["llama-3.1-8b-instruct"], name: "lora-a" } }) },
+  { name: "GET adapters", run: (s, v) => s.send("GET", "/v1/inference/adapters", { params: P(v) }) },
+  { name: "GET cache-stats", run: (s, v) => s.send("GET", "/v1/inference/cache-stats", { params: P(v) }) },
+  { name: "GET inference reconciliation", run: (s, v) => s.send("GET", "/v1/inference/reconciliation", { params: P(v) }) },
+  { name: "POST onboarding", run: (s, v) => s.send("POST", "/v1/inference/onboarding", { params: P(v), json: { model_version_id: v.cat["qwen2.5-7b-instruct"], endpoint_id: v.chat } }) },
+  { name: "GET onboarding", run: (s, v) => s.send("GET", "/v1/inference/onboarding", { params: P(v) }) },
+  { name: "DELETE inference reservation", run: (s, v) => s.send("DELETE", `/v1/inference/reservations/${v.ires}`, { params: P(v) }) },
+
+  // AI workloads
+  { name: "GET templates", run: (s, v) => s.send("GET", "/v1/workloads/templates", { params: P(v) }) },
+  { name: "POST render", run: (s, v) => s.send("POST", "/v1/workloads/templates/ray-train/render", { params: P(v), json: { params: { nodes: 1, gpus_per_node: 2 } } }) },
+  { name: "GET queue", run: (s, v) => s.send("GET", "/v1/workloads/queue", { params: P(v) }) },
+  { name: "GET queue manifests", run: (s, v) => s.send("GET", "/v1/workloads/queue/manifests", { params: P(v) }) },
+  { name: "PUT queue", run: (s, v) => s.send("PUT", "/v1/workloads/queue", { params: P(v), json: { gpu_quota: 4 } }) },
+  { name: "POST job", run: (s, v) => s.send("POST", "/v1/workloads/jobs", { params: P(v), json: { name: "ddp-run", template: "pytorch-ddp", params: { nodes: 1, gpus_per_node: 2 } } }), save: (v, b) => { v.wjob = b.id; } },
+  { name: "GET jobs", run: (s, v) => s.send("GET", "/v1/workloads/jobs", { params: P(v) }) },
+  { name: "GET job manifest", run: (s, v) => s.send("GET", `/v1/workloads/jobs/${v.wjob}/manifest`, { params: P(v) }) },
+  { name: "POST job cancel", run: (s, v) => s.send("POST", `/v1/workloads/jobs/${v.wjob}/cancel`, { params: P(v) }) },
+  { name: "POST slurm cluster", run: (s, v) => s.send("POST", "/v1/workloads/slurm/clusters", { params: P(v), json: { name: "hpc", host_cluster_id: v.cluster } }), save: (v, b) => { v.slurm = b.id; } },
+  { name: "GET slurm clusters", run: (s, v) => s.send("GET", "/v1/workloads/slurm/clusters", { params: P(v) }) },
+  { name: "GET slurm cluster", run: (s, v) => s.send("GET", `/v1/workloads/slurm/clusters/${v.slurm}`, { params: P(v) }) },
+  { name: "POST sbatch", run: (s, v) => s.send("POST", `/v1/workloads/slurm/clusters/${v.slurm}/jobs`, { params: P(v), json: { name: "train", script: "#!/bin/bash\nsrun python train.py\n" } }) },
+  { name: "GET slurm jobs", run: (s, v) => s.send("GET", `/v1/workloads/slurm/clusters/${v.slurm}/jobs`, { params: P(v) }) },
+  { name: "GET slurm accounting", run: (s, v) => s.send("GET", `/v1/workloads/slurm/clusters/${v.slurm}/accounting`, { params: { ...P(v), from: "2020-01-01T00:00:00Z", to: "2100-01-01T00:00:00Z" } }) },
+  { name: "GET workspace images", run: (s, v) => s.send("GET", "/v1/workloads/workspaces/images", { params: P(v) }) },
+  { name: "POST workspace", run: (s, v) => s.send("POST", "/v1/workloads/workspaces", { params: P(v), json: { name: "gpu-notebook", profile: "gpu-1" } }), save: (v, b) => { v.ws = b.id; } },
+  { name: "GET workspaces", run: (s, v) => s.send("GET", "/v1/workloads/workspaces", { params: P(v) }) },
+  { name: "GET workspace settings", run: (s, v) => s.send("GET", "/v1/workloads/workspaces/settings", { params: P(v) }) },
+  { name: "POST workspace stop", run: (s, v) => s.send("POST", `/v1/workloads/workspaces/${v.ws}/stop`, { params: P(v) }) },
+  { name: "POST cull", run: (s) => s.send("POST", "/v1/internal/workloads/workspaces/cull", { operator: true }) },
+  { name: "GET experiments", run: (s, v) => s.send("GET", "/v1/workloads/experiments", { params: P(v) }) },
+  { name: "POST experiment", run: (s, v) => s.send("POST", "/v1/workloads/experiments", { params: P(v), json: { name: "lr-sweep" } }), save: (v, b) => { v.exp = b.id; } },
+  { name: "POST run", run: (s, v) => s.send("POST", `/v1/workloads/experiments/${v.exp}/runs`, { params: P(v), json: { run_name: "lr-1e-4", params: { lr: 0.0001 }, metrics: { loss: 0.5 } } }) },
+  { name: "GET runs", run: (s, v) => s.send("GET", `/v1/workloads/experiments/${v.exp}/runs`, { params: P(v) }) },
+  { name: "GET registry versions", run: (s, v) => s.send("GET", "/v1/workloads/registry/versions", { params: P(v) }) },
+  { name: "POST fine-tune", run: (s, v) => s.send("POST", "/v1/workloads/fine-tunes", { params: P(v), json: { base_model_version_id: v.cat["llama-3.1-8b-instruct"], dataset_id: v.ds, output_model_name: "support-ft", gpu_type: "H200" } }), save: (v, b) => { v.ft = b.id; } },
+  { name: "GET fine-tunes", run: (s, v) => s.send("GET", "/v1/workloads/fine-tunes", { params: P(v) }) },
+  { name: "POST promote (not ready)", run: (s, v) => s.send("POST", `/v1/workloads/fine-tunes/${v.ft}/promote`, { params: P(v), json: { new_endpoint: { name: "ft-a", gpu_type: "H200" } } }) },
+  { name: "POST collection", run: (s, v) => s.send("POST", "/v1/workloads/collections", { params: P(v), json: { name: "policies" } }), save: (v, b) => { v.col = b.id; } },
+  { name: "POST document", run: (s, v) => s.send("POST", `/v1/workloads/collections/${v.col}/documents`, { params: P(v), json: { filename: "fees.txt",
+    content_base64: Buffer.from("International transfers arrive within 1 to 3 business days. A card can be locked at any time in the app.").toString("base64") } }) },
+  { name: "GET documents", run: (s, v) => s.send("GET", `/v1/workloads/collections/${v.col}/documents`, { params: P(v) }) },
+  { name: "POST search", run: (s, v) => s.send("POST", `/v1/workloads/collections/${v.col}/search`, { params: P(v), json: { query: "how long does a transfer take" } }) },
+  { name: "GET collections", run: (s, v) => s.send("GET", "/v1/workloads/collections", { params: P(v) }) },
+  { name: "DELETE collection", run: (s, v) => s.send("DELETE", `/v1/workloads/collections/${v.col}`, { params: P(v) }) },
+
+  // after the mock systems' timers: the training job, evaluations and fine-tune move on
+  { name: "wait 16 s", wait: 16000 },
+  { name: "GET training job (done)", run: (s, v) => s.send("GET", `/v1/training-jobs/${v.job}`, { params: P(v) }) },
+  { name: "GET fine-tune (advanced)", run: (s, v) => s.send("GET", `/v1/workloads/fine-tunes/${v.ft}`, { params: P(v) }) },
+  { name: "GET models own", run: (s, v) => s.send("GET", "/v1/models", { params: { ...P(v), source: "fine_tuned" } }) },
+  { name: "GET slurm jobs (ran)", run: (s, v) => s.send("GET", `/v1/workloads/slurm/clusters/${v.slurm}/jobs`, { params: P(v) }) },
+  { name: "GET platform cluster (ready)", run: (s, v) => s.send("GET", `/v1/platform/clusters/${v.pc}`, { params: P(v) }) },
+];
+
+// ------------------------------------------------------------------ run
+
+const real = realSide();
+try { const h = await fetch(REAL + "/healthz"); if (!h.ok) throw new Error(String(h.status)); } catch (e) {
+  console.error(`No API at ${REAL} (${e.message}). Start it first; see the comment at the top of this file.`); process.exit(2);
+}
+const browser = await browserSide();
+let same = 0;
+const diffs = [];
+for (const step of steps) {
+  if (step.wait) { await sleep(step.wait); continue; }
+  const [a, b] = await Promise.all([real, browser].map(async (s) => {
+    try { return await step.run(s, s.vars); } catch (e) { return { status: "error", body: String(e.message) }; }
+  }));
+  if (step.name === "POST /v1/projects platform-lab" && a.status === 409) {
+    console.error("The real API already has platform-lab: restart it with a fresh database (see the top of this file)."); process.exit(2);
+  }
+  for (const [s, r] of [[real, a], [browser, b]]) if (step.save && typeof r.status === "number" && r.status < 300) { try { step.save(s.vars, r.body); } catch { /* keep going */ } }
+  const problems = [];
+  if (a.status !== b.status) problems.push(`status ${a.status} vs ${b.status}`);
+  if (a.contentType !== b.contentType && a.status !== 204) problems.push(`content-type ${a.contentType} vs ${b.contentType}`);
+  if (typeof a.body === "object" && typeof b.body === "object") problems.push(...shapeDiff(a.body, b.body));
+  if (problems.length) {
+    diffs.push({ step: step.name, problems });
+    console.log(`DIFF  ${step.name}\n      ${problems.join("\n      ")}`);
+    if (VERBOSE) console.log("      real:", JSON.stringify(a.body).slice(0, 600), "\n      browser:", JSON.stringify(b.body).slice(0, 600));
+  } else { same++; if (VERBOSE) console.log(`same  ${step.name} (${a.status})`); }
+}
+const total = steps.filter((s) => !s.wait).length;
+console.log(`\n${total} requests: ${same} the same, ${diffs.length} different.`);
+process.exit(diffs.length ? 1 : 0);

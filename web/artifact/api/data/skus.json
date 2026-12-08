@@ -1,0 +1,316 @@
+{
+ "version": "1.0.0",
+ "currency": "USD",
+ "changelog": [
+  {
+   "version": "1.0.0",
+   "date": "2026-12-08",
+   "summary": "First catalogue for the platform build programme (F.4)"
+  }
+ ],
+ "regions": [
+  {
+   "id": "au-syd-1",
+   "name": "Sydney",
+   "country": "AU",
+   "status": "active",
+   "sovereign_eligible": true,
+   "pools": {
+    "H200": 64,
+    "H100": 32
+   }
+  },
+  {
+   "id": "au-mel-1",
+   "name": "Melbourne",
+   "country": "AU",
+   "status": "active",
+   "sovereign_eligible": true,
+   "pools": {
+    "H200": 32,
+    "H100": 32
+   }
+  },
+  {
+   "id": "kr-sel-1",
+   "name": "Seoul (partner capacity)",
+   "country": "KR",
+   "status": "preview",
+   "sovereign_eligible": false,
+   "pools": {
+    "H100": 16
+   }
+  }
+ ],
+ "default_region": "au-syd-1",
+ "kubernetes_versions": {
+  "supported": [
+   "1.31",
+   "1.32",
+   "1.33"
+  ],
+  "default": "1.32"
+ },
+ "cluster_shapes": [
+  {
+   "id": "k8s-h200-small",
+   "type": "kubernetes",
+   "gpu_type": "H200",
+   "gpus_per_node": 8,
+   "nodes": 1,
+   "min_nodes": 1,
+   "max_nodes": 4,
+   "sku": "k8s-h200-node"
+  },
+  {
+   "id": "k8s-h200-medium",
+   "type": "kubernetes",
+   "gpu_type": "H200",
+   "gpus_per_node": 8,
+   "nodes": 2,
+   "min_nodes": 1,
+   "max_nodes": 8,
+   "sku": "k8s-h200-node"
+  },
+  {
+   "id": "k8s-h100-small",
+   "type": "kubernetes",
+   "gpu_type": "H100",
+   "gpus_per_node": 8,
+   "nodes": 1,
+   "min_nodes": 1,
+   "max_nodes": 4,
+   "sku": "k8s-h100-node"
+  },
+  {
+   "id": "slurm-h100-small",
+   "type": "slurm",
+   "gpu_type": "H100",
+   "gpus_per_node": 8,
+   "nodes": 1,
+   "min_nodes": 1,
+   "max_nodes": 4,
+   "sku": "slurm-h100-node"
+  }
+ ],
+ "sla_documents": [
+  {
+   "id": "managed-kubernetes",
+   "title": "Managed Kubernetes service level (draft stub, C.7)",
+   "status": "draft",
+   "availability_percent": 99.5,
+   "node_recovery_minutes": 15,
+   "region_failover_minutes": 60,
+   "upgrade_policy": "Customer-initiated upgrades one minor version at a time; rollback to the previous version on request",
+   "support_hours": "24x7 for severity 1"
+  }
+ ],
+ "skus": [
+  {
+   "id": "k8s-h200-node",
+   "product": "managed_kubernetes",
+   "service_key": "k8s",
+   "gpu_type": "H200",
+   "gpu_fraction": 1,
+   "unit": "GPU-hour",
+   "pricing": "on_demand",
+   "billing_sku": "gpu.H200.cluster",
+   "regions": [
+    "au-syd-1",
+    "au-mel-1"
+   ],
+   "list_price": "3.50",
+   "status": "active",
+   "sla": "managed-kubernetes"
+  },
+  {
+   "id": "k8s-h100-node",
+   "product": "managed_kubernetes",
+   "service_key": "k8s",
+   "gpu_type": "H100",
+   "gpu_fraction": 1,
+   "unit": "GPU-hour",
+   "pricing": "on_demand",
+   "billing_sku": "gpu.H100.cluster",
+   "regions": [
+    "au-syd-1",
+    "au-mel-1",
+    "kr-sel-1"
+   ],
+   "list_price": "2.60",
+   "status": "active",
+   "sla": "managed-kubernetes"
+  },
+  {
+   "id": "slurm-h100-node",
+   "product": "managed_slurm",
+   "service_key": "slurm",
+   "gpu_type": "H100",
+   "gpu_fraction": 1,
+   "unit": "GPU-hour",
+   "pricing": "on_demand",
+   "billing_sku": "gpu.H100.slurm",
+   "regions": [
+    "au-syd-1",
+    "au-mel-1"
+   ],
+   "list_price": "2.60",
+   "status": "active"
+  },
+  {
+   "id": "inst-h200-1x",
+   "product": "gpu_instance",
+   "service_key": "gpu_instances",
+   "kind": "container",
+   "gpu_type": "H200",
+   "gpus": 1,
+   "gpu_fraction": 1,
+   "unit": "GPU-hour",
+   "pricing": "on_demand",
+   "billing_sku": "gpu.H200.instance",
+   "regions": [
+    "au-syd-1",
+    "au-mel-1"
+   ],
+   "list_price": "3.50",
+   "status": "active"
+  },
+  {
+   "id": "inst-h200-1x-reserved",
+   "product": "gpu_instance",
+   "service_key": "gpu_instances",
+   "kind": "container",
+   "gpu_type": "H200",
+   "gpus": 1,
+   "gpu_fraction": 1,
+   "unit": "GPU-hour",
+   "pricing": "reserved",
+   "billing_sku": "gpu.H200.instance_reserved",
+   "regions": [
+    "au-syd-1",
+    "au-mel-1"
+   ],
+   "list_price": "2.80",
+   "status": "active"
+  },
+  {
+   "id": "inst-h100-1x-preemptible",
+   "product": "gpu_instance",
+   "service_key": "gpu_instances",
+   "kind": "container",
+   "gpu_type": "H100",
+   "gpus": 1,
+   "gpu_fraction": 1,
+   "unit": "GPU-hour",
+   "pricing": "preemptible",
+   "billing_sku": "gpu.H100.instance_preemptible",
+   "regions": [
+    "au-syd-1",
+    "au-mel-1",
+    "kr-sel-1"
+   ],
+   "list_price": "1.30",
+   "status": "active"
+  },
+  {
+   "id": "vm-h100-1x",
+   "product": "vm_instance",
+   "service_key": "gpu_instances",
+   "kind": "vm",
+   "gpu_type": "H100",
+   "gpus": 1,
+   "gpu_fraction": 1,
+   "unit": "GPU-hour",
+   "pricing": "on_demand",
+   "billing_sku": "gpu.H100.vm",
+   "regions": [
+    "au-syd-1",
+    "au-mel-1",
+    "kr-sel-1"
+   ],
+   "list_price": "2.75",
+   "status": "active"
+  },
+  {
+   "id": "vm-h100-half",
+   "product": "vm_instance",
+   "service_key": "gpu_instances",
+   "kind": "vm",
+   "gpu_type": "H100",
+   "gpus": 1,
+   "gpu_fraction": 0.5,
+   "unit": "GPU-hour",
+   "pricing": "on_demand",
+   "billing_sku": "gpu.H100.vm_fractional",
+   "regions": [
+    "au-syd-1",
+    "au-mel-1"
+   ],
+   "list_price": "2.75",
+   "status": "active"
+  },
+  {
+   "id": "inst-h100-quarter",
+   "product": "gpu_instance",
+   "service_key": "gpu_instances",
+   "kind": "container",
+   "gpu_type": "H100",
+   "gpus": 1,
+   "gpu_fraction": 0.25,
+   "unit": "GPU-hour",
+   "pricing": "on_demand",
+   "billing_sku": "gpu.H100.instance_fractional",
+   "regions": [
+    "au-syd-1",
+    "au-mel-1"
+   ],
+   "list_price": "2.60",
+   "status": "preview"
+  },
+  {
+   "id": "mkt-vector-db",
+   "product": "marketplace",
+   "partner": "Example Partner A",
+   "blueprint": "vector-database",
+   "unit": "month",
+   "pricing": "subscription",
+   "billing_sku": "marketplace.vector-database",
+   "regions": [
+    "au-syd-1",
+    "au-mel-1"
+   ],
+   "list_price": "400.00",
+   "status": "active"
+  },
+  {
+   "id": "mkt-guard-model",
+   "product": "marketplace",
+   "partner": "Example Partner B",
+   "blueprint": "safety-guard-model",
+   "unit": "month",
+   "pricing": "subscription",
+   "billing_sku": "marketplace.safety-guard-model",
+   "regions": [
+    "au-syd-1"
+   ],
+   "list_price": "250.00",
+   "status": "active"
+  },
+  {
+   "id": "enclave-h100",
+   "product": "confidential_ai",
+   "service_key": "confidential_ai",
+   "gpu_type": "H100",
+   "gpu_fraction": 1,
+   "unit": "GPU-hour",
+   "pricing": "on_demand",
+   "billing_sku": "gpu.H100.enclave",
+   "regions": [
+    "au-syd-1"
+   ],
+   "list_price": "3.20",
+   "status": "preview"
+  }
+ ],
+ "checksum": "646e690e2a35211b2836e8d949f902b68bd746e27ff56626f2f7fb18281905d4"
+}

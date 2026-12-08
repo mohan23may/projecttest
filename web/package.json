@@ -6,7 +6,9 @@
     "dev": "next dev -p 3000",
     "build": "next build",
     "start": "next start -p 3000",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "build:artifact": "node artifact/build.mjs",
+    "check:artifact-contract": "node artifact/contract/compare.mjs"
   },
   "dependencies": {
     "next": "^16.5.1",
@@ -18,6 +20,7 @@
     "@types/node": "^26.6.11",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
+    "esbuild": "^0.25.12",
     "tailwindcss": "^4.3.5",
     "typescript": "^7.0.2"
   }
