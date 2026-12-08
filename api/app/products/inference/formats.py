@@ -123,6 +123,10 @@ def _extras(r: dict) -> dict:
     out = {"service_tier": r["service_tier"]}
     if r.get("route"):
         out["route"] = r["route"]
+    if r.get("timing"):
+        out["timing"] = r["timing"]          # time to first token and total latency the gateway measured (ms)
+    if r.get("guardrails"):
+        out["guardrails"] = [{"rail": g["rail"], "stage": g["stage"]} for g in r["guardrails"]]
     return out
 
 

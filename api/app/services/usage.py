@@ -28,8 +28,16 @@ def _names(db: Session, org_id: str) -> dict[str, tuple[str, str]]:
     from .. import products
     for table, kind in products.resource_tables():     # resources of the product packages (app/products)
         for r in db.scalars(select(table).where(table.organisation_id == org_id)):
-            out[r.id] = (kind, getattr(r, "name", None) or r.id[:8])
+            label = getattr(r, "name", None) or (f"{r.model} {kind.replace('_', ' ')}" if getattr(r, "model", None) else r.id[:8])
+            out[r.id] = (kind, label)
     return out
+
+
+def _fallback_name(resource_id: str) -> tuple[str, str]:
+    """Resources with no console row: the serverless pool (`serverless:<model>`) and anything else by its id."""
+    if resource_id.startswith("serverless:"):
+        return "serverless", resource_id.split(":", 1)[1]
+    return "unknown", resource_id[:8]
 
 
 def _iso(t: datetime | None) -> str | None:
@@ -55,7 +63,7 @@ def report(db: Session, org: models.Organisation, project_ids: set[str], start: 
     lines = []
     for e in events:
         r = rated.get(e.event_id)
-        kind, name = names.get(e.resource_id, ("unknown", e.resource_id[:8]))
+        kind, name = names.get(e.resource_id) or _fallback_name(e.resource_id)
         ts_start = e.ts_start if e.ts_start.tzinfo else e.ts_start.replace(tzinfo=timezone.utc)
         lines.append({
             "event_id": e.event_id, "project_id": e.project_id, "project": projects.get(e.project_id),
