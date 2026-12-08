@@ -20,9 +20,15 @@ class CreatedKey:
 
 
 class GatewayError(Exception):
-    def __init__(self, status: int, code: str, message: str) -> None:
+    def __init__(self, status: int, code: str, message: str, **extra) -> None:
         super().__init__(message)
         self.status, self.code, self.message = status, code, message
+        self.extra = extra       # e.g. service_tier, retry_after, limit (data plane, products/inference)
+
+
+# The data plane (policy, tiers, reservations, routing, adapters, token metering) lives in its own module; it needs
+# GatewayError, so it is imported after it.
+from .gateway_dataplane import DataPlaneMixin, InferenceRequest  # noqa: E402,F401
 
 
 class GatewayAdapter(Protocol):
@@ -37,8 +43,18 @@ def _tokens(text: str) -> int:
     return max(1, len(text.split()))
 
 
-class MockGateway:
-    """Behaves like the gateway: holds hashed keys and published models, answers OpenAI-style chat requests."""
+def _engine_count(target: dict, n_in: int, cached: int, n_out: int) -> None:
+    """The mock engine's own token counters for the endpoint (as vLLM's Prometheus counters would show), so the
+    ledger can be reconciled against endpoint-side counts (A1.5, E6)."""
+    from .serving import get_serving
+    counter = getattr(get_serving(), "engine_count", None)
+    if counter:
+        counter((target["organisation_id"], target["project_id"], target["endpoint_id"]), n_in, cached, n_out)
+
+
+class MockGateway(DataPlaneMixin):
+    """Behaves like the gateway: holds hashed keys and published models, answers OpenAI-style chat requests.
+    The data plane used by `products/inference` (`infer`, policy, tiers, routing) comes from DataPlaneMixin."""
 
     def __init__(self) -> None:
         self.calls: list[tuple] = []
@@ -47,6 +63,7 @@ class MockGateway:
         self.requests: list[dict] = []        # token counts per request, as Token Factory meters them
         self.clock = time.time
         self._seen_prompts: set[str] = set()
+        self._init_dataplane()
 
     def create_key(self, organisation_id, project_id, name, scopes):
         secret = "sk-mock-" + secrets.token_urlsafe(24)
@@ -70,6 +87,8 @@ class MockGateway:
         self.calls.append(("unpublish_endpoint", endpoint_id))
         for name in [n for n, p in self.published.items() if p["endpoint_id"] == endpoint_id]:
             del self.published[name]
+        for name in [n for n, a in getattr(self, "adapters", {}).items() if a["endpoint_id"] == endpoint_id]:
+            del self.adapters[name]            # LoRA adapters go with their base deployment
 
     def chat(self, model_name, messages, params):
         if model_name not in self.published:
@@ -83,6 +102,7 @@ class MockGateway:
         self.requests.append({"ts": self.clock(), "endpoint_id": target["endpoint_id"], "organisation_id": target["organisation_id"],
                               "project_id": target["project_id"], "input_tokens": _tokens(prompt) - cached,
                               "cache_read_input_tokens": cached, "output_tokens": _tokens(reply)})
+        _engine_count(target, _tokens(prompt) - cached, cached, _tokens(reply))
         return {"id": "chatcmpl-mock-" + uuid.uuid4().hex[:8], "object": "chat.completion", "model": model_name,
                 "choices": [{"index": 0, "message": {"role": "assistant", "content": reply}, "finish_reason": "stop"}],
                 "usage": {"prompt_tokens": _tokens(prompt), "completion_tokens": _tokens(reply),
@@ -132,6 +152,20 @@ class OpenAIGateway(MockGateway):
                 "choices": [{"index": 0, "message": {"role": "assistant", "content": res.content}, "finish_reason": "stop"}],
                 "usage": {"prompt_tokens": prompt, "completion_tokens": res.output_tokens, "total_tokens": prompt + res.output_tokens,
                           "prompt_tokens_details": {"cached_tokens": res.cache_read_input_tokens}}}
+
+
+    def _engine(self, lane, target, req, toks, key):
+        """Data-plane chats (products/inference) go to the real runtime; token counts come from its `usage` object."""
+        from .runtimes import RuntimeError_
+        if req.kind != "chat":
+            return super()._engine(lane, target, req, toks, key)
+        try:
+            res = self.client.chat(req.messages, max_tokens=req.max_tokens, temperature=0.0)
+        except RuntimeError_ as e:
+            raise GatewayError(502, "runtime_error", e.message) from e
+        return {"text": res.content, "finish_reason": "stop", "embeddings": None, "scores": None,
+                "input_tokens": res.input_tokens, "cache_read_input_tokens": res.cache_read_input_tokens,
+                "output_tokens": res.output_tokens}
 
 
 class NotBuiltGateway:

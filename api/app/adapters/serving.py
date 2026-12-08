@@ -1,4 +1,5 @@
 """ServingAdapter (SPEC.md section 7). The mock stands in for Rafay Token Factory and KServe."""
+import hashlib
 import time
 import uuid
 from dataclasses import dataclass, field
@@ -45,13 +46,79 @@ class ServingAdapter(Protocol):
     def delete(self, external_id: str) -> None: ...
 
 
+PREFIX_BLOCK = 4          # tokens per prefix-cache block in the mock engine (vLLM uses 16)
+DAY = 86400
+
+
 class MockServing:
-    """Endpoints are ready as soon as they exist. LoRA routes are loaded onto a deployment of their base model."""
+    """Endpoints are ready as soon as they exist. LoRA routes are loaded onto a deployment of their base model.
+
+    It also plays the engine (vLLM) for the gateway's data plane: a prefix cache per deployment (A1.14) holding only
+    hashes of token blocks, never text, and token counters labelled with organisation, project and resource, as the
+    engine's Prometheus counters would be (SPEC.md 16.4). The reconciliation compares those counters with the ledger
+    (A1.5, tests E6 and P10).
+    """
 
     def __init__(self) -> None:
         self.calls: list[tuple] = []
         self.endpoints: dict[str, dict] = {}
         self.clock = time.time
+        self.prefix_cache: dict[str, set[str]] = {}            # deployment -> hashes of cached prefix blocks
+        self.counters: dict[tuple, dict[str, int]] = {}         # (org, project, resource, day) -> meter -> tokens
+        self.adapters: dict[str, dict[str, str]] = {}           # external id -> adapter name -> artifact uri (A1.21)
+
+    # ---- engine (data plane) ----
+
+    def engine_count(self, labels: tuple, n_in: int, cached: int, n_out: int) -> None:
+        day = int(self.clock() // DAY * DAY)
+        c = self.counters.setdefault((*labels, day), {"input_tokens": 0, "cache_read_input_tokens": 0, "output_tokens": 0})
+        c["input_tokens"] += n_in
+        c["cache_read_input_tokens"] += cached
+        c["output_tokens"] += n_out
+
+    def engine_run(self, deployment: str, labels: tuple, tokens: list[str], n_out: int, cache: bool = True) -> int:
+        """Runs one request through the mock engine and returns the prompt tokens read from the prefix cache. Like
+        vLLM's automatic prefix caching, only whole blocks are reused, and at least one token is always computed."""
+        cached = 0
+        if cache and tokens:
+            store = self.prefix_cache.setdefault(deployment, set())
+            hits, h = True, hashlib.sha256()
+            for end in range(PREFIX_BLOCK, len(tokens) + 1, PREFIX_BLOCK):
+                h.update(("\x1f".join(tokens[end - PREFIX_BLOCK:end]) + "\x1e").encode())
+                digest = h.copy().hexdigest()
+                if hits and digest in store:
+                    cached = end
+                else:
+                    hits = False
+                    store.add(digest)
+            cached = min(cached, len(tokens) - 1)
+        self.engine_count(labels, len(tokens) - cached, cached, n_out)
+        return cached
+
+    def token_counters(self, organisation_id: str, start: float, end: float) -> dict[tuple, dict[str, int]]:
+        """(project, resource) -> meter -> tokens over whole UTC days in [start, end), for one organisation."""
+        out: dict[tuple, dict[str, int]] = {}
+        for (org, project, resource, day), c in self.counters.items():
+            if org != organisation_id or not start <= day < end:
+                continue
+            acc = out.setdefault((project, resource), {"input_tokens": 0, "cache_read_input_tokens": 0, "output_tokens": 0})
+            for k, v in c.items():
+                acc[k] += v
+        return out
+
+    def load_adapter(self, external_id: str, name: str, artifact_uri: str) -> None:
+        """Loads a LoRA adapter onto a running deployment (vLLM `/v1/load_lora_adapter`)."""
+        if external_id not in self.endpoints or self.endpoints[external_id]["deleted"]:
+            raise ValueError("deployment not found")
+        self.calls.append(("load_adapter", external_id, name, artifact_uri))
+        self.adapters.setdefault(external_id, {})[name] = artifact_uri
+
+    def unload_adapter(self, external_id: str, name: str) -> None:
+        self.calls.append(("unload_adapter", external_id, name))
+        self.adapters.get(external_id, {}).pop(name, None)
+
+    def loaded_adapters(self, external_id: str) -> dict[str, str]:
+        return dict(self.adapters.get(external_id, {}))
 
     def create_endpoint(self, spec):
         external_id = "svc-" + uuid.uuid4().hex[:12]

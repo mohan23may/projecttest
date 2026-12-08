@@ -98,3 +98,11 @@ CONFIDENTIAL_AI_AVAILABLE = os.getenv("CONFIDENTIAL_AI_AVAILABLE", "0") == "1"  
 MOCK_CLUSTER_OP_SECONDS = float(os.getenv("MOCK_CLUSTER_OP_SECONDS", "30"))       # mock create, scale and upgrade time
 MOCK_NODE_REPAIR_SECONDS = float(os.getenv("MOCK_NODE_REPAIR_SECONDS", "300"))    # mock time to replace a failed node
 RECONCILE_TOLERANCE_PCT = float(os.getenv("RECONCILE_TOLERANCE_PCT", "0.5"))      # billing reconciliation tolerance (C.6)
+# Inference products (app/products/inference; programme document section 7 and 14.3).
+BATCH_ADAPTER = os.getenv("BATCH_ADAPTER", "mock")                  # mock | rafay (A1.9 batch system)
+MOCK_BATCH_START_SECONDS = float(os.getenv("MOCK_BATCH_START_SECONDS", "60"))   # mock: wait for spare capacity this long
+ONBOARDING_ADAPTER = os.getenv("ONBOARDING_ADAPTER", "mock")        # mock | k8s (A1.22 quantise, benchmark, quality jobs)
+# Licence ids a model must carry to be deployed or served (A1.6). Comma-separated; Legal owns the list.
+INFERENCE_APPROVED_LICENCES = [s.strip() for s in os.getenv(
+    "INFERENCE_APPROVED_LICENCES",
+    "Apache-2.0,MIT,Llama 3.1 Community License,Llama 3.3 Community License").split(",") if s.strip()]
