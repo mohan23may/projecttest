@@ -3,8 +3,9 @@
 // Rule-based and deterministic; no model calls.
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useEffect } from "react";
 import { useProject } from "@/lib/project";
-import { nextBestStep, progress, useJourneys } from "@/lib/journeys";
+import { loadJourneys, nextBestStep, progress, useJourneys } from "@/lib/journeys";
 import { helpFor } from "@/lib/help";
 import { locate } from "@/lib/nav";
 import { Icon } from "./icons";
@@ -16,6 +17,9 @@ export function GuidePanel({ onClose }: { onClose: () => void }) {
   const base = `/p/${project.id}`;
   const rel = path.slice(base.length);
   const j = useJourneys(project.id, can);
+  // The panel stays mounted across pages: work it out again on every page change, so a step done on the last page
+  // (an upload, a finished job, an approval) moves the next best step on.
+  useEffect(() => { loadJourneys(project.id, can, true).catch(() => {}); }, [path, project.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const next = j.data ? nextBestStep(j.data.journeys) : null;
   const located = locate(rel);
   const help = helpFor(rel.startsWith("/journey") ? rel : located?.entry.href ?? rel);
