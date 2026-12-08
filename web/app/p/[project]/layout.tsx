@@ -7,24 +7,51 @@ import { ProjectCtx } from "@/lib/project";
 import { useLoad } from "@/lib/useLoad";
 import { ErrorBox } from "@/components/ui";
 
-// Navigation groups and order from SPEC.md section 9; `services` decides the item's state from /me/access (15.4).
-const NAV: { group: string; items: { label: string; href: string; services?: string[]; built?: boolean }[] }[] = [
+// Navigation grouped by the four packages of the service catalogue (SPEC.md 16.2: Infrastructure, AI workloads,
+// Inference, Operate). `services` decides the item's state from /me/access (15.4); `admin` items are for organisation
+// admins only (tenant-level routes the API refuses to anyone else).
+type NavItem = { label: string; href: string; services?: string[]; built?: boolean; admin?: boolean };
+const NAV: { group: string; items: NavItem[] }[] = [
   { group: "", items: [{ label: "Home", href: "" }] },
-  { group: "Build", items: [
+  { group: "Infrastructure", items: [
+    { label: "Bare metal", href: "/bare-metal", services: ["bare_metal"] },
+    { label: "Clusters", href: "/clusters", services: ["k8s", "slurm"] },
+    { label: "GPU instances", href: "/instances", services: ["gpu_instances"] },
+    { label: "Quotas and reservations", href: "/capacity", admin: true },
+    { label: "Regions and sovereignty", href: "/regions" },
+    { label: "Marketplace", href: "/marketplace" },
+    { label: "Confidential AI", href: "/confidential", services: ["confidential_ai"] },
+    { label: "Catalogue and SKUs", href: "/catalogue" },
+  ] },
+  { group: "AI workloads", items: [
     { label: "Models", href: "/models", services: ["models"] },
     { label: "Datasets", href: "/datasets", services: ["models"] },
     { label: "Fine-tuning jobs", href: "/jobs", services: ["models"] },
     { label: "Evaluations", href: "/evaluations", services: ["models"] },
+    { label: "Fine-tune and promote", href: "/fine-tunes", services: ["models"] },
+    { label: "Experiments", href: "/experiments", services: ["models"] },
+    { label: "Training templates", href: "/training", services: ["jobs"] },
+    { label: "Queues", href: "/queues", services: ["jobs"] },
+    { label: "Slurm", href: "/slurm", services: ["slurm"] },
+    { label: "Workspaces", href: "/workspaces", services: ["workspaces"] },
+    { label: "Retrieval", href: "/retrieval", services: ["retrieval"] },
   ] },
-  { group: "Serve", items: [
+  { group: "Inference", items: [
     { label: "Endpoints", href: "/endpoints", services: ["inference", "serverless"] },
     { label: "Playground", href: "/playground", services: ["inference", "serverless"] },
-    { label: "Batch", href: "/batch", services: ["inference"], built: false },
+    { label: "Serverless models", href: "/serverless", services: ["inference", "serverless"] },
+    { label: "Model catalogue", href: "/model-catalogue", services: ["inference", "serverless"] },
+    { label: "Batch", href: "/batch", services: ["inference", "serverless"] },
+    { label: "Routing and limits", href: "/routing", services: ["inference", "serverless"] },
+    { label: "LoRA adapters", href: "/adapters", services: ["inference"] },
+    { label: "Model onboarding", href: "/onboarding", services: ["inference"] },
     { label: "API keys", href: "/keys", services: ["inference", "serverless"] },
   ] },
-  { group: "Account", items: [
+  { group: "Operate", items: [
     { label: "Usage and billing", href: "/usage" },
+    { label: "Invoices and reconciliation", href: "/billing", admin: true },
     { label: "Monitoring", href: "/monitoring", services: ["observability"], built: false },
+    { label: "Operator: bare metal", href: "/operator", admin: true },
   ] },
 ];
 
@@ -54,9 +81,11 @@ export default function ProjectLayout({ children }: { children: React.ReactNode 
   // The page for the current path, so a URL typed directly gets the same access message as the nav.
   const current = NAV.flatMap((g) => g.items).find((i) => i.href && path.startsWith(base + i.href));
   const currentState = current ? state(current.services) : "allowed";
-  const blocked = current && (currentState !== "allowed" || current.built === false) ? {
+  const adminOnly = !!current?.admin && !access.data?.is_org_admin;
+  const blocked = current && (currentState !== "allowed" || current.built === false || adminOnly) ? {
     title: current.label,
     text: current.built === false ? "This screen comes in a later phase."
+      : adminOnly ? "This screen is for organisation admins."
       : currentState === "not_enabled" ? "This service is not enabled in this project. A project admin can enable it."
       : currentState === "no_access" ? "Your role in this project does not include this service. Ask a project admin for access."
       : "This service is not in your organisation's plan.",
@@ -79,7 +108,7 @@ export default function ProjectLayout({ children }: { children: React.ReactNode 
                 const st = state(item.services);
                 const href = base + item.href;
                 const active = item.href ? path.startsWith(href) : path === base;
-                if (st === "no_access") return null;
+                if (st === "no_access" || (item.admin && !access.data?.is_org_admin)) return null;
                 if (st !== "allowed" || item.built === false) {
                   const note = item.built === false ? "Later phase" : st === "not_enabled" ? "Enable in project" : "Request access";
                   return <li key={item.label} className="flex justify-between px-2 py-1.5 text-white/40"><span>{item.label}</span><span className="text-[11px]">{note}</span></li>;

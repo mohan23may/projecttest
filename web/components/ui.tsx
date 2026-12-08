@@ -58,11 +58,26 @@ const STAGE: Record<string, string> = {
   failed: "bg-red-100 text-red-900", cancelled: "bg-zinc-100 text-zinc-600", ready: "bg-emerald-100 text-emerald-900",
   invalid: "bg-red-100 text-red-900", awaiting_upload: "bg-slate-100 text-slate-800", active: "bg-emerald-100 text-emerald-900",
   provisioning: "bg-amber-100 text-amber-900", revoked: "bg-zinc-100 text-zinc-600",
+  // Platform, bare metal, workloads and inference states
+  allocated: "bg-emerald-100 text-emerald-900", released: "bg-zinc-100 text-zinc-600", tenant_ready: "bg-sky-100 text-sky-900",
+  accepted: "bg-emerald-100 text-emerald-900", pending: "bg-slate-100 text-slate-800", passed: "bg-emerald-100 text-emerald-900",
+  preempted: "bg-red-100 text-red-900", deleted: "bg-zinc-100 text-zinc-600", stopped: "bg-zinc-100 text-zinc-600",
+  degraded: "bg-amber-100 text-amber-900", unavailable: "bg-red-100 text-red-900", upgrading: "bg-amber-100 text-amber-900",
+  upgrade_failed: "bg-red-100 text-red-900", completed: "bg-emerald-100 text-emerald-900", in_progress: "bg-amber-100 text-amber-900",
+  expired: "bg-zinc-100 text-zinc-600", compliant: "bg-emerald-100 text-emerald-900", non_compliant: "bg-red-100 text-red-900",
+  matched: "bg-emerald-100 text-emerald-900", reconciled: "bg-emerald-100 text-emerald-900", mismatch: "bg-red-100 text-red-900", open: "bg-amber-100 text-amber-900",
+  resolved: "bg-emerald-100 text-emerald-900", ok: "bg-emerald-100 text-emerald-900", skipped: "bg-zinc-100 text-zinc-600",
+  not_run: "bg-zinc-100 text-zinc-600", loaded: "bg-emerald-100 text-emerald-900", promoted: "bg-emerald-100 text-emerald-900",
+  training: "bg-amber-100 text-amber-900", evaluating: "bg-amber-100 text-amber-900", ready_to_promote: "bg-sky-100 text-sky-900",
+  RUNNING: "bg-amber-100 text-amber-900", PENDING: "bg-slate-100 text-slate-800", COMPLETED: "bg-emerald-100 text-emerald-900",
+  CANCELLED: "bg-zinc-100 text-zinc-600", FAILED: "bg-red-100 text-red-900", maintenance: "bg-amber-100 text-amber-900",
+  repair: "bg-red-100 text-red-900", sanitising: "bg-amber-100 text-amber-900", on_demand: "bg-slate-100 text-slate-800",
+  reserved: "bg-sky-100 text-sky-900", preemptible: "bg-amber-100 text-amber-900", preview: "bg-amber-100 text-amber-900",
 };
 
 export function Badge({ value }: { value: string }) {
   return <span className={`inline-block rounded px-2 py-0.5 text-xs font-medium ${STAGE[value] ?? "bg-slate-100 text-slate-800"}`}>
-    {value.replace("_", " ")}</span>;
+    {value.replaceAll("_", " ")}</span>;
 }
 
 export function Table<T>({ rows, columns, empty = "Nothing here yet.", caption }: {
@@ -119,6 +134,39 @@ export function Progress({ value, label }: { value: number; label: string }) {
         <div className="h-full rounded bg-mark transition-[width]" style={{ width: `${pct}%` }} />
       </div>
       <p className="mt-1 text-xs text-muted tabular">{label}</p>
+    </div>
+  );
+}
+
+// Small building blocks for the platform screens.
+export function Section({ title, children, actions }: { title: string; children: React.ReactNode; actions?: React.ReactNode }) {
+  return (
+    <section className="mb-6">
+      <div className="mb-2 flex flex-wrap items-end justify-between gap-2">
+        <h2 className="text-base font-semibold">{title}</h2>
+        {actions && <div className="flex flex-wrap gap-2">{actions}</div>}
+      </div>
+      {children}
+    </section>
+  );
+}
+
+export function Code({ children, className = "" }: { children: React.ReactNode; className?: string }) {
+  return <pre className={`overflow-auto rounded-md bg-ink px-4 py-3 text-xs leading-relaxed text-white ${className}`}><code>{children}</code></pre>;
+}
+
+export function Note({ children }: { children: React.ReactNode }) {
+  return <p className="mb-4 rounded-md border border-line bg-white px-4 py-3 text-sm text-muted">{children}</p>;
+}
+
+export function Tabs<T extends string>({ tabs, value, onChange }: { tabs: { key: T; label: string }[]; value: T; onChange: (t: T) => void }) {
+  return (
+    <div role="tablist" className="mb-4 flex flex-wrap gap-1 border-b border-line">
+      {tabs.map((t) => (
+        <button key={t.key} role="tab" aria-selected={value === t.key} onClick={() => onChange(t.key)}
+          className={`-mb-px border-b-2 px-3 py-2 text-sm ${value === t.key ? "border-teal font-medium text-ink" : "border-transparent text-muted hover:text-ink"}`}>
+          {t.label}</button>
+      ))}
     </div>
   );
 }

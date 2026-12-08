@@ -115,3 +115,16 @@ replies, not the local model). New SKUs carry the model name, which contains dot
 `meter_of` shows a longer meter name on the rate card (cosmetic; `app/adapters/billing.py` belongs to another
 workstream). Behaviour change in owned files: deploy now refuses models whose licence is not approved (no existing
 test changed).
+
+## Console (C.5)
+
+| Area | Built in the console | Tested here | Waits for |
+|------|----------------------|-------------|-----------|
+| Navigation | Four groups: Infrastructure, AI workloads, Inference, Operate; admin-only items hidden for others | `npm run build`; Playwright walk as `admin@acme.test` | Real sign-in (OIDC) |
+| Bare metal | Order, allocations and hosts, reboot, reimage, release, acceptance and sanitisation reports with signature check, operator view | Walk D2 steps 1 and 10 | Real fleet |
+| Platform | Catalogue and SKUs, clusters (create, scale, upgrade, roll back, fail over, delete), quotas and reservations, GPU instances, regions and sovereignty, marketplace, confidential AI (`not_available`), shadow invoices and reconciliation | Walk D2 steps 2–9 | Partner capacity |
+| Inference | Serverless models and limits, service tiers, reserved throughput, batch, routing, LoRA adapters, onboarding, licences, "use the API" snippets | Walk D2 steps 11–17 | Real serving |
+| AI workloads | Fine-tune → evaluate → promote, experiments, training templates, queues, Slurm, workspaces, retrieval | Walk D2 steps 16–23 | Real clusters |
+
+Notes: no API changes. The operator key is entered on the operator page and kept in the tab's session storage; the
+batch page takes an API key and keeps it in memory only. Screenshots: `docs/screenshots/platform-*.png`.
