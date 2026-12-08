@@ -35,7 +35,9 @@ class MockRegistry:
 
     def set_stage(self, name, version, stage):
         self.calls.append(("set_stage", name, version, stage))
-        self.models[name][version - 1]["stage"] = stage
+        versions = self.models.get(name, [])
+        if 0 < version <= len(versions):
+            versions[version - 1]["stage"] = stage
 
 
 class MlflowRegistry:

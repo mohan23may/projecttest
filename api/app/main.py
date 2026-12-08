@@ -1,12 +1,14 @@
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from . import catalogue, config, seed
 from .adapters.registry import get_registry
 from .db import Base, SessionLocal, engine
-from .routers import api_keys, datasets, endpoints, evaluations, internal, models, playground, projects, training_jobs
+from .routers import api_keys, datasets, endpoints, evaluations, internal, models, playground, projects, training_jobs, usage
+from .services import registry_sync  # noqa: F401  (registers the stage mirror)
 from .workers import reconciler
 
 
@@ -25,6 +27,8 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="Sharon AI Cloud console API (prototype)", version="0.1.0", lifespan=lifespan)
+app.add_middleware(CORSMiddleware, allow_origins=config.CORS_ORIGINS, allow_methods=["*"], allow_headers=["*"],
+                   expose_headers=["X-FOCUS-Version", "X-Data-As-Of", "Content-Disposition"])
 app.include_router(projects.router)
 app.include_router(internal.router)
 app.include_router(models.router)
@@ -34,9 +38,12 @@ app.include_router(playground.router)
 app.include_router(datasets.router)
 app.include_router(training_jobs.router)
 app.include_router(evaluations.router)
-if config.STORAGE_ADAPTER == "mock" and config.AUTH_MODE == "mock":
-    from .routers import dev_storage
-    app.include_router(dev_storage.router)
+app.include_router(usage.router)
+if config.AUTH_MODE == "mock" and all(a == "mock" for a in (
+        config.STORAGE_ADAPTER, config.SERVING_ADAPTER, config.GATEWAY_ADAPTER, config.TRAINING_ADAPTER,
+        config.EVAL_ADAPTER, config.METERING_ADAPTER)):
+    from .routers import dev
+    app.include_router(dev.router)
 
 
 @app.exception_handler(HTTPException)

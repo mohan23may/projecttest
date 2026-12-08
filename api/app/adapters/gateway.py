@@ -5,6 +5,7 @@ name, the last four characters and the gateway's id. This replaces `upsert_key(k
 """
 import hashlib
 import secrets
+import time
 import uuid
 from dataclasses import dataclass
 from typing import Protocol
@@ -43,6 +44,9 @@ class MockGateway:
         self.calls: list[tuple] = []
         self.keys: dict[str, dict] = {}       # external_id -> {hash, organisation_id, project_id, scopes, revoked}
         self.published: dict[str, dict] = {}  # model_name -> {endpoint_id, url, organisation_id, project_id}
+        self.requests: list[dict] = []        # token counts per request, as Token Factory meters them
+        self.clock = time.time
+        self._seen_prompts: set[str] = set()
 
     def create_key(self, organisation_id, project_id, name, scopes):
         secret = "sk-mock-" + secrets.token_urlsafe(24)
@@ -72,6 +76,13 @@ class MockGateway:
             raise GatewayError(404, "model_not_found", f"No published endpoint for {model_name}")
         prompt = " ".join(str(m.get("content", "")) for m in messages)
         reply = f"Mock reply from {model_name}."
+        target = self.published[model_name]
+        digest = hashlib.sha256(prompt.encode()).hexdigest()       # the gateway's prompt cache; the prompt is not kept
+        cached = _tokens(prompt) if digest in self._seen_prompts else 0
+        self._seen_prompts.add(digest)
+        self.requests.append({"ts": self.clock(), "endpoint_id": target["endpoint_id"], "organisation_id": target["organisation_id"],
+                              "project_id": target["project_id"], "input_tokens": _tokens(prompt) - cached,
+                              "cache_read_input_tokens": cached, "output_tokens": _tokens(reply)})
         return {"id": "chatcmpl-mock-" + uuid.uuid4().hex[:8], "object": "chat.completion", "model": model_name,
                 "choices": [{"index": 0, "message": {"role": "assistant", "content": reply}, "finish_reason": "stop"}],
                 "usage": {"prompt_tokens": _tokens(prompt), "completion_tokens": _tokens(reply),

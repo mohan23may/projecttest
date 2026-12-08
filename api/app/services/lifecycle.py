@@ -56,12 +56,12 @@ def create_endpoint(db: Session, serving: ServingAdapter, project: models.Projec
                                gpus_per_replica=body.gpus_per_replica, min_replicas=body.min_replicas,
                                max_replicas=body.max_replicas, engine=body.engine, routing=routing,
                                model_name=f"{project.name}/{body.name}", created_by=user.email)
-    spec = EndpointSpec(project.organisation_id, project.id, body.name, body.type, endpoint.gpu_type, body.gpus_per_replica,
-                        body.min_replicas, body.max_replicas, body.engine, routing)
-    endpoint.external_id = serving.create_endpoint(spec)
-    endpoint.status = serving.status(endpoint.external_id).state
     db.add(endpoint)
     db.flush()
+    spec = EndpointSpec(endpoint.id, project.organisation_id, project.id, body.name, body.type, endpoint.gpu_type,
+                        body.gpus_per_replica, body.min_replicas, body.max_replicas, body.engine, routing)
+    endpoint.external_id = serving.create_endpoint(spec)
+    endpoint.status = serving.status(endpoint.external_id).state
     return endpoint
 
 

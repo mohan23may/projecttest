@@ -1,0 +1,145 @@
+"""Loads a demo scenario into a running console API with mock adapters. Development only.
+
+    cd api && uvicorn app.main:app            # in one terminal
+    python scripts/demo.py                    # in another; then open the web console
+
+What it creates (organisation "Acme Health", signed in as admin@acme.test):
+  - project "support-assistant" with the shared H200 cluster, the models, inference and serverless services, and access
+    for the "ML engineering" (developer) and "Applications" (inference user) groups
+  - a dedicated endpoint "support-chat" (Llama 3.1 8B) and a serverless endpoint "faq" (Qwen2.5 7B), serving for 7 days
+    with requests every day
+  - a dataset, a LoRA fine-tuning job five days ago, its automatic evaluation, approval, and a 10% canary on
+    "support-chat" that is left for you to promote or roll back
+  - an API key
+  - a second organisation, "Northwind Labs", billed on contract, so its usage shows without amounts
+
+The mock systems' clock is moved back with the development-only `PUT /v1/dev/clock` to create the history.
+"""
+import argparse
+import json
+import sys
+import time
+
+import httpx
+
+DAY = 86400
+ADMIN = {"Authorization": "Bearer dev:admin@acme.test"}
+OPERATOR = {"X-Operator-Key": "dev-operator-key"}
+QUESTIONS = ["How do I reset my password?", "What are your opening hours?", "Can I change my appointment?",
+             "Where is my referral letter?", "How do I update my address?"]
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--api", default="http://localhost:8000")
+    ap.add_argument("--operator-key", default="dev-operator-key")
+    args = ap.parse_args()
+    OPERATOR["X-Operator-Key"] = args.operator_key
+    c = httpx.Client(base_url=args.api, timeout=30)
+
+    def call(method, path, headers=ADMIN, ok=(200, 201, 204), **kw):
+        r = c.request(method, path, headers=headers, **kw)
+        if r.status_code not in ok:
+            sys.exit(f"{method} {path} -> {r.status_code} {r.text}")
+        return r.json() if r.content and r.headers.get("content-type", "").startswith("application/json") else None
+
+    def clock(days_ago: float) -> None:
+        call("PUT", "/v1/dev/clock", json={"offset_seconds": days_ago * DAY})
+
+    if c.get("/healthz").status_code != 200:
+        sys.exit(f"No API at {args.api}")
+    existing = [p for p in call("GET", "/v1/projects") if p["name"] == "support-assistant"]
+    if existing:
+        sys.exit("The demo is already loaded (project support-assistant exists). Delete console.db and restart the API to reload.")
+
+    print("1. Project support-assistant")
+    groups = {g["name"]: g["id"] for g in call("GET", "/v1/groups")}
+    cluster = next(x for x in call("GET", "/v1/clusters") if x["name"] == "shared-serve")
+    project = call("POST", "/v1/projects", json={
+        "name": "support-assistant", "environment": "production", "cluster_id": cluster["id"], "gpu_quota": 8,
+        "monthly_budget": 2000, "services": ["models", "inference", "serverless"],
+        "grants": [{"principal_type": "group", "principal_id": groups["ML engineering"], "role": "developer"},
+                   {"principal_type": "group", "principal_id": groups["Applications"], "role": "inference_user",
+                    "services": ["inference", "serverless"]}]})
+    pid = project["id"]
+    q = {"project_id": pid}
+    call("PATCH", f"/v1/projects/{pid}", json={"default_eval_suite": "general"})
+    catalogue = {m["name"]: m["latest_version"]["id"] for m in
+                 call("GET", "/v1/models", params={**q, "source": "catalogue", "limit": 100})["items"]}
+
+    print("2. Endpoints, serving for 7 days")
+    clock(7)
+    chat = call("POST", "/v1/endpoints", params=q, json={"name": "support-chat", "type": "dedicated", "gpu_type": "H200"})
+    call("POST", f"/v1/endpoints/{chat['id']}/deploy", params=q, json={"model_version_id": catalogue["llama-3.1-8b-instruct"]})
+    faq = call("POST", "/v1/endpoints", params=q, json={"name": "faq", "type": "serverless"})
+    call("POST", f"/v1/endpoints/{faq['id']}/deploy", params=q, json={"model_version_id": catalogue["qwen2.5-7b-instruct"]})
+    for day in range(7, -1, -1):
+        for hour in range(0, 20, 4):
+            if day - hour / 24 < 0:
+                break                      # today: no requests in the future
+            clock(day - hour / 24)
+            for i in range(3 + (7 - day)):
+                text = QUESTIONS[(day + i) % len(QUESTIONS)] + (" Please answer in detail." * (i % 3))
+                for ep in (chat, faq):
+                    call("POST", "/v1/playground/chat", params=q,
+                         json={"endpoint_id": ep["id"], "messages": [{"role": "user", "content": text}]})
+
+    print("3. Dataset and fine-tuning job (5 days ago)")
+    clock(5)
+    ds = call("POST", "/v1/datasets", params=q, json={"name": "support-transcripts"})
+    rows = [{"messages": [{"role": "user", "content": qn}, {"role": "assistant", "content": "Here is how: ..."}]} for qn in QUESTIONS]
+    put = httpx.put(ds["upload"]["url"], content="\n".join(json.dumps(r) for r in rows * 40).encode(), timeout=30)
+    if put.status_code != 200:
+        sys.exit(f"upload failed: {put.status_code} {put.text}")
+    call("POST", f"/v1/datasets/{ds['id']}/complete", params=q)
+    job = call("POST", "/v1/training-jobs", params=q, json={
+        "base_model_version_id": catalogue["llama-3.1-8b-instruct"], "dataset_id": ds["id"],
+        "output_model_name": "support-assistant-lora", "gpu_type": "H200", "gpu_count": 2,
+        "hyperparams": {"epochs": 3, "lora_rank": 16}})
+    clock(0)
+
+    print("4. Waiting for the job, its version and the automatic evaluation")
+    version_id = evaluation = None
+    for _ in range(60):
+        version_id = call("GET", f"/v1/training-jobs/{job['id']}", params=q)["model_version_id"]
+        if version_id:
+            evals = call("GET", "/v1/evaluations", params={**q, "model_version_id": version_id})["items"]
+            if evals:
+                evaluation = call("GET", f"/v1/evaluations/{evals[0]['id']}", params=q)
+                if evaluation["status"] in ("succeeded", "failed"):
+                    break
+        time.sleep(1)
+    if not evaluation or not evaluation["gate_passed"]:
+        sys.exit(f"The evaluation did not pass: {evaluation}")
+
+    print("5. Approve, then a 10% canary on support-chat")
+    call("POST", f"/v1/model-versions/{version_id}/approve", params=q)
+    call("POST", f"/v1/endpoints/{chat['id']}/deploy", params=q,
+         json={"model_version_id": version_id, "strategy": "canary", "traffic_percent": 10})
+    key = call("POST", "/v1/api-keys", params=q, json={"name": "support-web-app"})
+
+    print("6. Northwind Labs, billed on contract")
+    org = call("POST", "/v1/internal/organisations", headers=OPERATOR, ok=(201, 409),
+               json={"name": "Northwind Labs", "gpu_quota_total": 16, "billing_mode": "contract", "admin_email": "admin@northwind.test"})
+    if org and "id" in org:
+        call("PUT", f"/v1/internal/organisations/{org['id']}/entitlements", headers=OPERATOR,
+             json={"services": ["k8s", "models", "inference"]})
+        nw = {"Authorization": "Bearer dev:admin@northwind.test"}
+        np_ = call("POST", "/v1/projects", headers=nw, json={
+            "name": "research", "gpu_quota": 8, "services": ["models", "inference"],
+            "new_cluster": {"name": "nw-h100", "type": "kubernetes", "gpu_type": "H100", "gpu_count": 8}})
+        clock(3)
+        call("POST", "/v1/endpoints", headers=nw, params={"project_id": np_["id"]},
+             json={"name": "assistant", "type": "dedicated", "gpu_type": "H100", "gpus_per_replica": 2})
+        clock(0)
+
+    print(f"""
+Done. Project id: {pid}
+API key (shown once): {key['secret']}
+
+Sign in to the web console as admin@acme.test and open support-assistant.
+Then follow docs/TEST-SCENARIO.md.""")
+
+
+if __name__ == "__main__":
+    main()

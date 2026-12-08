@@ -1,0 +1,20 @@
+@import "tailwindcss";
+
+/* Visual tokens from SPEC.md section 9. */
+@theme {
+  --color-ink: #0b2a3c;
+  --color-teal: #0b5f5b;
+  --color-ground: #f3f6f7;
+  --color-line: #d5dee2;
+  --color-body: #14232b;
+  --color-muted: #44545c;
+  --color-mark: #00897b;      /* chart marks: the brand teal family, validated for chroma and contrast */
+  --color-grid: #e7edef;
+  --font-heading: "Space Grotesk", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
+}
+
+html, body { background: var(--color-ground); color: var(--color-body); font-family: var(--font-sans); }
+h1, h2, h3 { font-family: var(--font-heading); color: var(--color-ink); }
+:focus-visible { outline: 2px solid var(--color-teal); outline-offset: 2px; }
+.tabular { font-variant-numeric: tabular-nums; }

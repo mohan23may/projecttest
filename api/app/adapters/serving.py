@@ -1,4 +1,5 @@
 """ServingAdapter (SPEC.md section 7). The mock stands in for Rafay Token Factory and KServe."""
+import time
 import uuid
 from dataclasses import dataclass, field
 from typing import Protocol
@@ -8,6 +9,7 @@ from .. import config
 
 @dataclass(frozen=True)
 class EndpointSpec:
+    endpoint_id: str     # the console's id, so usage can be attributed
     organisation_id: str
     project_id: str
     name: str
@@ -49,11 +51,12 @@ class MockServing:
     def __init__(self) -> None:
         self.calls: list[tuple] = []
         self.endpoints: dict[str, dict] = {}
+        self.clock = time.time
 
     def create_endpoint(self, spec):
         external_id = "svc-" + uuid.uuid4().hex[:12]
         self.calls.append(("create_endpoint", spec.name, spec.routing))
-        self.endpoints[external_id] = {"spec": spec, "routes": [], "deleted": False}
+        self.endpoints[external_id] = {"spec": spec, "routes": [], "deleted": False, "created": self.clock(), "deleted_at": None}
         return external_id
 
     def set_routes(self, external_id, routes):
@@ -75,6 +78,7 @@ class MockServing:
         self.calls.append(("delete", external_id))
         if external_id in self.endpoints:
             self.endpoints[external_id]["deleted"] = True
+            self.endpoints[external_id]["deleted_at"] = self.clock()
 
 
 class NotBuiltServing:

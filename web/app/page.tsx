@@ -1,0 +1,44 @@
+"use client";
+import { useRouter } from "next/navigation";
+import { useState } from "react";
+import { signIn } from "@/lib/api";
+import { Button, Card } from "@/components/ui";
+
+const USERS = [
+  { email: "admin@acme.test", role: "Organisation admin, Acme Health" },
+  { email: "dev@acme.test", role: "Developer (ML engineering group)" },
+  { email: "app@acme.test", role: "Inference user (Applications group)" },
+  { email: "admin@northwind.test", role: "Organisation admin, Northwind Labs (contract billing; after the demo script)" },
+  { email: "admin@other.test", role: "Organisation admin, another organisation" },
+];
+
+export default function SignIn() {
+  const router = useRouter();
+  const [email, setEmail] = useState("");
+  const go = (e: string) => { signIn(e); router.push("/projects"); };
+  return (
+    <main className="mx-auto max-w-xl px-6 py-16">
+      <p className="text-sm font-medium text-teal">Sharon AI Cloud console · prototype</p>
+      <h1 className="mt-1 text-3xl font-semibold">Sign in</h1>
+      <p className="mt-2 text-sm text-muted">
+        Development sign-in: the API must run with <code>AUTH_MODE=mock</code>. Real sign-in is OIDC through Keycloak in a later phase.
+      </p>
+      <Card className="mt-6">
+        <ul className="divide-y divide-line">
+          {USERS.map((u) => (
+            <li key={u.email} className="flex items-center justify-between gap-4 py-3">
+              <div><p className="font-medium text-ink">{u.email}</p><p className="text-xs text-muted">{u.role}</p></div>
+              <Button variant="secondary" onClick={() => go(u.email)}>Sign in</Button>
+            </li>
+          ))}
+        </ul>
+        <form className="mt-4 flex gap-2 border-t border-line pt-4" onSubmit={(e) => { e.preventDefault(); if (email) go(email); }}>
+          <label className="sr-only" htmlFor="email">Email</label>
+          <input id="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="another@email.test"
+            className="flex-1 rounded-md border border-line px-3 py-1.5 text-sm" />
+          <Button type="submit">Sign in</Button>
+        </form>
+      </Card>
+    </main>
+  );
+}

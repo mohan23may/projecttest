@@ -344,3 +344,16 @@ def test_tenant_isolation(client, project, bot, canary, clock):                 
     r = client.post("/v1/evaluations", params=rq, json={"model_version_id": bot["v2"]["id"], "baseline_version_id": bot["v1"]["id"]},
                     headers=rival)
     assert r.status_code == 404
+
+
+def test_stage_changes_reach_the_registry(client, project, bot, canary):
+    """Every stage change is mirrored to the registry after commit (RegistryAdapter.set_stage)."""
+    from app.adapters import registry
+    name = f"{project['id']}.bot"
+    client.post(f"/v1/endpoints/{canary['id']}/promote", params=q(project), headers=DEV)
+    calls = [c for c in registry.get_registry().calls if c[0] == "set_stage" and c[1] == name]
+    final = {}
+    for _, _, number, stage in calls:
+        final[number] = stage
+    assert final == {1: "approved", 2: "live"}
+    assert ("set_stage", name, 2, "canary") in calls

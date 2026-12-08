@@ -21,3 +21,6 @@ PUBLIC_API_URL = os.getenv("PUBLIC_API_URL", "http://localhost:8000")  # used fo
 EVAL_ADAPTER = os.getenv("EVAL_ADAPTER", "mock")  # mock | k8s
 MOCK_EVAL_QUEUED_SECONDS = float(os.getenv("MOCK_EVAL_QUEUED_SECONDS", "1"))
 MOCK_EVAL_RUNNING_SECONDS = float(os.getenv("MOCK_EVAL_RUNNING_SECONDS", "4"))
+METERING_ADAPTER = os.getenv("METERING_ADAPTER", "mock")  # mock | rafay
+BILLING_ADAPTER = os.getenv("BILLING_ADAPTER", "mock")    # mock | solvimon | monetize360 | amdocs
+CORS_ORIGINS = [o for o in os.getenv("CORS_ORIGINS", "http://localhost:3000").split(",") if o]

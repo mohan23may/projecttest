@@ -35,7 +35,7 @@ class MockStorage:
         return hmac.new(self._key, f"{uri}:{expires}".encode(), hashlib.sha256).hexdigest()
 
     def upload_url(self, uri, expires_seconds=3600):
-        """Points at the API's development-only upload route (`app/routers/dev_storage.py`)."""
+        """Points at the API's development-only upload route (`app/routers/dev.py`)."""
         expires = int(time.time()) + expires_seconds
         path = uri.removeprefix("s3://")
         url = f"{config.PUBLIC_API_URL}/v1/dev/storage/{path}?expires={expires}&signature={self.sign(uri, expires)}"
