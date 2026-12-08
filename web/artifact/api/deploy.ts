@@ -2,7 +2,8 @@
 // Kubernetes objects for each tier (manifests.py) and the /v1/deployments routes (routes.py).
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import * as A from "./adapters";
-import { def, deny, int, iso, obj, opt, Router, Row, str, uuid } from "./core";
+import { def, deny, int, iso, obj, opt, round, Router, Row, str, uuid } from "./core";
+import { keyNames, records, summarise } from "./analytics";
 import { checkDeployable, SERVERLESS } from "./infcatalogue";
 import * as P from "./perm";
 import * as Sv from "./services";
@@ -557,6 +558,50 @@ export function register(R: Router) {
     d.status = "deleted"; d.deleted_at = stamp();
     P.audit(user, "deployment.delete", d.id, { before: { tier: d.tier }, after: { status: "deleted" } });
   }, 204);
+
+  registerScaling(R);
+}
+
+// ---- metrics and autoscaling ----
+
+const ScaleIn = obj({ min_replicas: int({ ge: 0, le: 64 }), max_replicas: int({ ge: 1, le: 64 }) }, { forbid: true });
+
+function registerScaling(R: Router) {
+  // Requests, tokens, latency and cache hits for one deployment, from the gateway's per-request counts.
+  R.get("/v1/deployments/{deployment_id}/metrics", (r) => {
+    const user = P.currentUser(r); const pid = r.q("project_id"); const days = r.q("days", int({ ge: 1, le: 90 }), 7); r.check();
+    const [project] = P.requireAny(user, pid, "read", SERVICES);
+    const d = load(user, project, r.params.deployment_id);
+    let [recs] = records(project, days, user.organisation_id);
+    if (d.endpoint_id) recs = recs.filter((x) => x.resource_id === d.endpoint_id);
+    else recs = recs.filter((x) => x.model === (d.source.serverless_name || d.source.name));
+    const out = summarise(recs, [], keyNames(project));
+    const endpoint = d.endpoint_id ? byId("endpoints", d.endpoint_id) : undefined;
+    const hours = days * 24;
+    const tokens = out.totals.output_tokens;
+    const gpuHours = endpoint ? endpoint.max_replicas * endpoint.gpus_per_replica * hours : 0;
+    out.efficiency = { output_tokens_per_gpu_hour: gpuHours ? round(tokens / gpuHours, 1) : null, gpu_hours_in_window: gpuHours };
+    return { days, deployment_id: d.id, ...out };
+  });
+
+  // Autoscaling bounds (programme A1.16). min_replicas 0 scales to zero when idle; the quota counts max_replicas.
+  R.patch("/v1/deployments/{deployment_id}", (r) => {
+    const user = P.currentUser(r); const pid = r.q("project_id"); const body = r.body(ScaleIn); r.check();
+    const project = P.require(user, pid, "create", "inference");
+    const d = load(user, project, r.params.deployment_id);
+    if (!d.endpoint_id) deny("not_scalable", "Only dedicated and shared deployments have replicas", 422);
+    if (body.min_replicas > body.max_replicas) deny("invalid_request", "min_replicas is more than max_replicas", 422);
+    const e = byId("endpoints", d.endpoint_id)!;
+    const extra = (body.max_replicas - e.max_replicas) * e.gpus_per_replica;
+    if (extra > 0 && Sv.gpusInUse(project) + extra > project.gpu_quota)
+      deny("quota_exceeded", "The new maximum needs more GPUs than the project has left", 403);
+    const before = { min_replicas: e.min_replicas, max_replicas: e.max_replicas };
+    e.min_replicas = body.min_replicas; e.max_replicas = body.max_replicas;
+    A.servingScale(e.external_id, body.min_replicas, body.max_replicas);
+    d.plan = { ...d.plan, replicas: body.max_replicas, min_replicas: body.min_replicas, gpu_count: body.max_replicas * e.gpus_per_replica };
+    P.audit(user, "deployment.scale", d.id, { before, after: { min_replicas: body.min_replicas, max_replicas: body.max_replicas } });
+    return deploymentOut(d);
+  });
 }
 
 export function init() {

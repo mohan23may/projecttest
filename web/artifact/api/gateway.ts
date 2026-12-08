@@ -1,7 +1,10 @@
 // products/gateway: guardrail switches per project, a test that runs them over a sample text without storing it, and
 // the NeMo Guardrails configuration a real gateway would load. The rails themselves are in guardrails.ts.
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { bool, def, iso, list, obj, Router, Row, str, uuid } from "./core";
+import { bool, def, int, iso, list, obj, Router, Row, str, uuid } from "./core";
+import { API_BASE } from "./adapters";
+import { keyNames, records, summarise } from "./analytics";
+import { BATCH_MULTIPLIER, CACHED_FRACTION, TIER_MULTIPLIER } from "./infcatalogue";
 import * as Rails from "./guardrails";
 import { guardrailsFor, setGuardrails } from "./inference";
 import * as P from "./perm";
@@ -9,6 +12,8 @@ import { find, insert, where } from "./state";
 import { stamp } from "./time";
 
 const SERVICES = ["inference", "serverless"];
+const TIERS = ["standard", "priority", "background"];
+const SHED_ORDER = ["batch", "background", "standard", "priority"];
 
 // Safety models each rail uses in production (NVIDIA NemoGuard NIMs); shown in the rendered config.
 const SAFETY_MODELS = {
@@ -107,6 +112,49 @@ export function register(R: Router) {
     const [project] = P.requireAny(user, pid, "read", SERVICES);
     const row = rowOf(user, project);
     return { config_yml: renderConfig(Rails.merged(row ? row.config : {})) };
+  });
+
+  // ---- analytics and overview ----
+
+  R.get("/v1/gateway/analytics", (r) => {
+    const user = P.currentUser(r); const pid = r.q("project_id"); const days = r.q("days", int({ ge: 1, le: 90 }), 7); r.check();
+    const [project] = P.requireAny(user, pid, "read", SERVICES);
+    const [recs, refs] = records(project, days, user.organisation_id);
+    return { days, ...summarise(recs, refs, keyNames(project)) };
+  });
+
+  R.get("/v1/gateway/overview", (r) => {
+    const user = P.currentUser(r); const pid = r.q("project_id"); r.check();
+    const [project] = P.requireAny(user, pid, "read", SERVICES);
+    const org = user.organisation_id, id = project.id;
+    const count = (table: string, w: (x: Row) => boolean = () => true) =>
+      where(table, (x) => x.organisation_id === org && x.project_id === id && w(x)).length;
+    const pp = find("inference_gateway_policies", (x) => x.organisation_id === org && x.project_id === id && x.api_key_id == null);
+    const row = rowOf(user, project);
+    const rails = Rails.merged(row ? row.config : {});
+    const on = [rails.input.jailbreak, rails.input.content_safety, rails.input.topic_control.enabled, rails.input.pii_masking,
+      rails.output.content_safety, rails.output.pii_masking].filter(Boolean).length;
+    return {
+      base_url: API_BASE.replace(/\/+$/, "") + "/v1/inference",
+      formats: [
+        { name: "OpenAI Chat Completions", path: "/chat/completions", stream: true },
+        { name: "OpenAI Responses", path: "/responses", stream: false },
+        { name: "Anthropic Messages", path: "/anthropic/v1/messages", stream: false },
+        { name: "Embeddings", path: "/embeddings", stream: false },
+        { name: "Rerank", path: "/rerank", stream: false },
+        { name: "Batch (files)", path: "/batches", stream: false },
+      ],
+      keys: count("api_keys", (k) => k.revoked_at == null),
+      key_policies: count("inference_gateway_policies", (x) => x.api_key_id != null),
+      project_policy: pp ? { requests_per_minute: pp.requests_per_minute ?? null, tokens_per_minute: pp.tokens_per_minute ?? null,
+        token_budget: pp.token_budget ?? null, approved_models: pp.approved_models ?? null } : null,
+      routes: count("inference_routing_rules"),
+      reservations: count("inference_reservations", (x) => x.status === "active"),
+      guardrails_on: on,
+      service_tiers: [...TIERS.map((t) => ({ tier: t, price_multiplier: String(TIER_MULTIPLIER[t]), shed_rank: SHED_ORDER.indexOf(t) + 1 })),
+        { tier: "batch", price_multiplier: String(BATCH_MULTIPLIER), shed_rank: SHED_ORDER.indexOf("batch") + 1 }],
+      cached_input_price_fraction: String(CACHED_FRACTION),
+    };
   });
 }
 

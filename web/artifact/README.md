@@ -35,9 +35,11 @@ cd artifact/dist && python3 -m http.server 8790    # then open http://127.0.0.1:
 - `adapters.ts`: the mock systems behind the core adapters (registry, serving, gateway, storage, training, evaluation,
   orchestration, metering, billing), with the same timings. `services.ts`: lifecycle, training, evaluation, usage view
   and ledger. `routes_core.ts`: the core routers.
-- One module per product package: `baremetal.ts`, `deploy.ts` (NIM catalogue snapshot, sizing planner, manifests and
-  `/v1/deployments`), `gateway.ts` (guardrail switches, test and `config.yml`; the rails themselves are
-  `guardrails.ts`, the mock of `adapters/guardrails.py`, and run in the gateway data plane in `inference.ts`),
+- One module per product package: `baremetal.ts`, `deploy.ts` (NIM catalogue snapshot, sizing planner, manifests,
+  `/v1/deployments`, per-deployment metrics and autoscaling), `gateway.ts` (guardrail switches, test and `config.yml`,
+  analytics and overview; the rails themselves are `guardrails.ts`, the mock of `adapters/guardrails.py`, and run in
+  the gateway data plane in `inference.ts`; `analytics.ts` is `products/gateway/analytics.py`, over the data plane's
+  per-request records and refusals with the mock's timings),
   `guide.ts` (journey states), `inference.ts` (+ `infcatalogue.ts`), `platform.ts` (catalogue in `data/skus.json`,
   made from `api/app/products/platform/skus.yaml`), `workloads.ts`.
 - `seed.ts`: sample data (see below).
@@ -76,9 +78,11 @@ State lives in memory: reloading the page starts again from the sample data.
 ## Checks
 
 - **Contract** (`contract/compare.mjs`): runs one request sequence (D2 setup and every screen's calls, including the
-  journeys, NIM catalogue, deployment planner and tiers, guardrails and the rails in the data plane; 201 requests)
-  against the real API in MOCK mode and against the in-browser API in Node, and compares status codes and JSON shapes
-  (keys, recursively; ids, timestamps and values ignored).
+  journeys, NIM catalogue, deployment planner and tiers, guardrails and the rails in the data plane, gateway analytics
+  and overview, deployment metrics and autoscaling; 234 requests) against the real API in MOCK mode and against the
+  in-browser API in Node, and compares status codes and JSON shapes (keys, recursively; ids, timestamps and values
+  ignored). Steps can also check a value on both sides (`expect`, such as `timing` on chat replies) or require the
+  same values from both (`same`, such as the analytics totals and the scaled plan).
 
   ```bash
   cd api && AUTH_MODE=mock SEED_ON_START=1 DATABASE_URL=sqlite:////tmp/art-contract.db .venv/bin/python -m uvicorn app.main:app --port 8102
@@ -87,9 +91,11 @@ State lives in memory: reloading the page starts again from the sample data.
 
 - **Browser** (`check/browser-walk.cjs`, Playwright with Chromium): signs in and opens every screen of two projects
   (each nav entry and tab from `lib/nav.ts`, the old routes, the five journeys), then loads the page in an iframe with
-  `sandbox="allow-scripts allow-forms"` and does the key flows there: Home journeys, the model catalogue, the
-  deployment wizard (plan and create) and guardrails (save and test). Fails on page errors, console errors, requests
-  to other hosts and red error boxes.
+  `sandbox="allow-scripts allow-forms"` and does the key flows there: Home journeys, the model library (search,
+  sources, Try into the playground), a playground key and a streamed chat with TTFT, Compare, the gateway overview
+  counting that traffic, the deployment wizard (plan and create), the deployment detail (autoscaling save) and
+  guardrails (save and test). Each project's deployments are also opened at `/deployments/[id]`. Fails on page errors,
+  console errors, requests to other hosts and red error boxes.
 
   ```bash
   cd web/artifact/dist && python3 -m http.server 8790
@@ -102,4 +108,5 @@ State lives in memory: reloading the page starts again from the sample data.
 - Decimal amounts are JavaScript numbers rounded to 6 places.
 - JSON-schema checking of structured output is not done (the mock reply is built from the schema).
 - PDF, Word and zip documents cannot be read in the browser; text, Markdown, HTML, CSV, TSV, JSON and JSONL can.
+- Streamed chat replies are paced at about 25 ms a chunk so the playground shows them arriving; the API sends them at once.
 - Mock timings follow the wall clock; `PUT /v1/dev/clock` moves the mock systems back as in the API.

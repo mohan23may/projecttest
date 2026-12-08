@@ -40,10 +40,26 @@ type Target = { model: string; model_type: string; tool_parser: string; lanes: L
 
 const now = () => mclock();
 
-function dp() {
+// Python's round(): halves go to the even neighbour.
+function pyRound(x: number): number {
+  const f = Math.floor(x), d = x - f;
+  if (d === 0.5) return f % 2 === 0 ? f : f + 1;
+  return Math.round(x);
+}
+
+// Deterministic timings for the mock engine: prefill grows with uncached prompt tokens, decode with output tokens;
+// Priority runs a little faster and Background slower. Real gateways report measured values.
+export function mockLatency(nIn: number, nCached: number, nOut: number, tier: string): [number, number] {
+  const factor = ({ priority: 0.85, standard: 1.0, background: 1.6, batch: 2.0 } as Record<string, number>)[tier] ?? 1.0;
+  const ttft = (45 + 0.08 * nIn + 0.01 * nCached) * factor;
+  return [pyRound(ttft), pyRound(ttft + 11 * nOut * factor)];
+}
+
+export function dp() {
   const g = A.gateway();
   if (!g.token_records) Object.assign(g, { token_records: [], policies: {}, buckets: {}, serverless_models: {}, pools: {}, pool_capacity: {},
-    reservations: {}, routes: {}, adapters: g.adapters ?? {}, blocked: {}, seq: 0 });
+    reservations: {}, routes: {}, adapters: g.adapters ?? {}, blocked: {}, refusals: [], seq: 0 });
+  g.refusals ??= [];
   if (!Object.keys(g.serverless_models).length) g.serverless_models = structuredClone(publishedServerless());
   return g;
 }
@@ -174,9 +190,16 @@ function keyInfo(ext: string): Row {
 function inferForKey(key: Row, req: InfReq, serverlessAllowed: boolean): Row {
   if (!key.scopes.includes("inference")) throw new GwErr(403, "scope_not_allowed", "Key does not allow inference");
   if (!TIERS.includes(req.service_tier)) throw new GwErr(400, "invalid_service_tier", `service_tier must be one of ['standard', 'priority', 'background']`);
-  const rails = req.kind === "chat" ? guardrailsFor(key.project_id) : null;
-  if (rails) req = inputRails(rails, req);
-  const out = req.model.startsWith("route/") ? routed(key, req, serverlessAllowed) : serve(key, req, serverlessAllowed);
+  let rails: Row | null = null, out: Row;
+  try {
+    rails = req.kind === "chat" ? guardrailsFor(key.project_id) : null;
+    if (rails) req = inputRails(rails, req);
+    out = req.model.startsWith("route/") ? routed(key, req, serverlessAllowed) : serve(key, req, serverlessAllowed);
+  } catch (e) {
+    if (e instanceof GwErr) dp().refusals.push({ ts: now(), organisation_id: key.organisation_id, project_id: key.project_id,
+      key_id: key.external_id, model: req.model, code: e.code, status: e.status });
+    throw e;
+  }
   if (rails && out.text) {
     const res = Rails.checkOutput(rails, out.text);
     out.text = res.allowed ? res.text : "I can't help with that.";
@@ -347,7 +370,9 @@ function serve(key: Row, req: InfReq, allowed: boolean): Row {
   const total = out.input_tokens + out.cache_read_input_tokens + out.output_tokens;
   for (const [b, what] of limits) bucketTake(b, what === "requests_per_minute" ? 1 : total);
   poolOf(lane.pool).events.push([now(), total]);
-  g.token_records.push({ ts: now(), organisation_id: key.organisation_id, project_id: key.project_id, key_id: key.external_id, resource_id: lane.resource_id,
+  const [ttftMs, latencyMs] = mockLatency(out.input_tokens, out.cache_read_input_tokens, out.output_tokens, tier);
+  out.timing = { ttft_ms: ttftMs, latency_ms: latencyMs };
+  g.token_records.push({ ts: now(), ttft_ms: ttftMs, latency_ms: latencyMs, organisation_id: key.organisation_id, project_id: key.project_id, key_id: key.external_id, resource_id: lane.resource_id,
     kind: lane.kind, sku_prefix: lane.sku_prefix, service_key: lane.service_key, model: target.model, service_tier: tier,
     input_tokens: out.input_tokens, cache_read_input_tokens: out.cache_read_input_tokens, output_tokens: out.output_tokens });
   return { id: String(g.seq).padStart(10, "0"), created: Math.trunc(now()), model: req.model, served_model: target.model, kind: req.kind,
@@ -460,7 +485,9 @@ function finish(r: Row, req: InfReq): Row {
 
 const usageOpenai = (r: Row) => { const p = r.input_tokens + r.cache_read_input_tokens;
   return { prompt_tokens: p, completion_tokens: r.output_tokens, total_tokens: p + r.output_tokens, prompt_tokens_details: { cached_tokens: r.cache_read_input_tokens } }; };
-const extras = (r: Row) => ({ service_tier: r.service_tier, ...(r.route ? { route: r.route } : {}) });
+const extras = (r: Row) => ({ service_tier: r.service_tier, ...(r.route ? { route: r.route } : {}),
+  ...(r.timing ? { timing: r.timing } : {}),                 // time to first token and total latency the gateway measured (ms)
+  ...(r.guardrails?.length ? { guardrails: r.guardrails.map((g: Row) => ({ rail: g.rail, stage: g.stage })) } : {}) });
 
 function chatResponse(r: Row, f: Row) {
   const message: Row = { role: "assistant", content: f.content };
@@ -1227,7 +1254,12 @@ export function registerDataplane(R: Router) {
       const f = finish(res, req);
       if (body.stream) {
         const chunks = chatChunks(res, f, !!body.stream_options?.include_usage);
-        const stream = new ReadableStream<Uint8Array>({ start(ctl) { for (const ch of chunks) ctl.enqueue(utf8(ch)); ctl.close(); } });
+        // Paced like a real engine (a word every ~25 ms) so the console shows the reply arriving.
+        let i = 0;
+        const stream = new ReadableStream<Uint8Array>({ async pull(ctl) {
+          if (i > 0) await new Promise((res) => setTimeout(res, 25));
+          if (i < chunks.length) ctl.enqueue(utf8(chunks[i++])); else ctl.close();
+        } });
         return reply({ status: 200, stream, contentType: "text/event-stream; charset=utf-8" });
       }
       return chatResponse(res, f);

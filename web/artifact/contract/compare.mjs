@@ -273,6 +273,52 @@ const steps = [
   { name: "PUT guardrails off", run: (s, v) => s.send("PUT", "/v1/gateway/guardrails", { params: P(v), json: {} }) },
   { name: "GET journeys (after)", run: (s, v) => s.send("GET", `/v1/projects/${v.lab}/journeys`) },
 
+  // gateway analytics and overview; deployment metrics and autoscaling
+  { name: "POST api-key stats", run: (s, v) => s.send("POST", "/v1/api-keys", { params: P(v), json: { name: "stats-app" } }), save: (v, b) => { v.key2 = b.secret; } },
+  ...["How do I order a card?", "What are the fees?", "How long does a transfer take?"].map((text, i) => ({ name: `chat for analytics ${i + 1}`,
+    run: (s, v) => s.send("POST", "/v1/inference/chat/completions", { bearer: `Bearer ${v.key2}`, json: { model: "llama-3.1-8b-instruct", service_tier: i === 1 ? "priority" : "standard", messages: [{ role: "user", content: text }] } }),
+    expect: (b) => (b?.timing && b.timing.ttft_ms > 0 && b.timing.latency_ms >= b.timing.ttft_ms ? null : "no timing in the chat response"),
+    same: (b) => b?.timing })),
+  { name: "chat refused (unknown model)", run: (s, v) => s.send("POST", "/v1/inference/chat/completions", { bearer: `Bearer ${v.key2}`, json: { model: "no-such-model", messages: [{ role: "user", content: "x" }] } }) },
+  { name: "chat refused (bad tier)", run: (s, v) => s.send("POST", "/v1/inference/chat/completions", { bearer: `Bearer ${v.key2}`, json: { model: "llama-3.1-8b-instruct", service_tier: "turbo", messages: [{ role: "user", content: "x" }] } }) },
+  { name: "chat stream for analytics", run: (s, v) => s.send("POST", "/v1/inference/chat/completions", { bearer: `Bearer ${v.key2}`, json: { model: "llama-3.1-8b-instruct", stream: true, stream_options: { include_usage: true }, messages: [{ role: "user", content: "Tell me about fees" }] } }),
+    expect: (b) => (typeof b === "string" && b.includes('"usage"') && b.trim().endsWith("data: [DONE]") ? null : "not a server-sent event stream with usage"),
+    same: (b) => typeof b === "string" ? b.split("\n\n").filter(Boolean).length : null },
+  { name: "responses with timing", run: (s, v) => s.send("POST", "/v1/inference/responses", { bearer: `Bearer ${v.key2}`, json: { model: "llama-3.1-8b-instruct", input: "Hello" } }),
+    expect: (b) => (b?.timing ? null : "no timing in the Responses reply") },
+  { name: "GET gateway analytics", run: (s, v) => s.send("GET", "/v1/gateway/analytics", { params: P(v) }),
+    expect: (b) => (b?.totals?.errors >= 2 && b.totals.p50_latency_ms > 0 && b.errors_by_code?.some((c) => c.code === "model_not_found") && b.by_key?.some((k) => k.key === "stats-app") ? null : "analytics miss the traffic or the refusal"),
+    same: (b) => b && { t: b.totals, codes: b.errors_by_code, keys: b.by_key.map((k) => [k.key, k.requests, k.errors, k.p50_latency_ms]), tiers: b.by_tier.map((t) => [t.tier, t.requests, t.p95_latency_ms]), models: b.by_model.map((m) => [m.model, m.requests, m.errors]) } },
+  { name: "GET gateway analytics days=30", run: (s, v) => s.send("GET", "/v1/gateway/analytics", { params: { ...P(v), days: 30 } }) },
+  { name: "GET gateway analytics 422", run: (s, v) => s.send("GET", "/v1/gateway/analytics", { params: { ...P(v), days: 0 } }) },
+  { name: "GET gateway analytics (other org)", run: (s, v) => s.send("GET", "/v1/gateway/analytics", { as: "other", params: P(v) }) },
+  { name: "GET gateway overview", run: (s, v) => s.send("GET", "/v1/gateway/overview", { params: P(v) }),
+    same: (b) => b && { keys: b.keys, key_policies: b.key_policies, routes: b.routes, reservations: b.reservations, guardrails_on: b.guardrails_on, tiers: b.service_tiers, formats: b.formats, cached: b.cached_input_price_fraction, policy: b.project_policy } },
+  { name: "GET gateway overview (other org)", run: (s, v) => s.send("GET", "/v1/gateway/overview", { as: "other", params: P(v) }) },
+  { name: "GET gateway overview (no project)", run: (s) => s.send("GET", "/v1/gateway/overview") },
+  { name: "POST deployment to scale", run: (s, v) => s.send("POST", "/v1/deployments", { params: P(v), json: { name: "chat-scaled", source: { kind: "nim", id: "meta/llama-3.1-8b-instruct" }, tier: "dedicated" } }), save: (v, b) => { v.dep2 = b.id; } },
+  { name: "GET deployments (for serverless id)", run: (s, v) => s.send("GET", "/v1/deployments", { params: P(v) }), save: (v, b) => { v.depSl = b.items.find((d) => d.tier === "serverless").id; } },
+  { name: "GET deployment metrics", run: (s, v) => s.send("GET", `/v1/deployments/${v.dep2}/metrics`, { params: P(v) }),
+    same: (b) => b && { t: b.totals, e: b.efficiency } },
+  { name: "GET deployment metrics serverless", run: (s, v) => s.send("GET", `/v1/deployments/${v.depSl}/metrics`, { params: { ...P(v), days: 30 } }),
+    same: (b) => b && { t: b.totals, e: b.efficiency } },
+  { name: "GET deployment metrics 422", run: (s, v) => s.send("GET", `/v1/deployments/${v.dep2}/metrics`, { params: { ...P(v), days: 91 } }) },
+  { name: "GET deployment metrics (other org)", run: (s, v) => s.send("GET", `/v1/deployments/${v.dep2}/metrics`, { as: "other", params: P(v) }) },
+  { name: "GET deployment metrics (unknown)", run: (s, v) => s.send("GET", "/v1/deployments/00000000-0000-0000-0000-000000000000/metrics", { params: P(v) }) },
+  { name: "PATCH deployment scale", run: (s, v) => s.send("PATCH", `/v1/deployments/${v.dep2}`, { params: P(v), json: { min_replicas: 0, max_replicas: 2 } }),
+    expect: (b) => (b?.plan?.min_replicas === 0 && b.plan.replicas === 2 ? null : "plan not updated"), same: (b) => b?.plan && [b.plan.replicas, b.plan.min_replicas, b.plan.gpu_count] },
+  { name: "PATCH deployment quota_exceeded", run: (s, v) => s.send("PATCH", `/v1/deployments/${v.dep2}`, { params: P(v), json: { min_replicas: 0, max_replicas: 64 } }),
+    expect: (b) => (b?.error?.code === "quota_exceeded" ? null : "expected quota_exceeded") },
+  { name: "PATCH deployment min > max", run: (s, v) => s.send("PATCH", `/v1/deployments/${v.dep2}`, { params: P(v), json: { min_replicas: 3, max_replicas: 2 } }), same: (b) => b?.error?.code },
+  { name: "PATCH deployment 422", run: (s, v) => s.send("PATCH", `/v1/deployments/${v.dep2}`, { params: P(v), json: { min_replicas: -1, max_replicas: 65, extra: 1 } }) },
+  { name: "PATCH deployment 422 missing", run: (s, v) => s.send("PATCH", `/v1/deployments/${v.dep2}`, { params: P(v), json: {} }) },
+  { name: "PATCH deployment serverless", run: (s, v) => s.send("PATCH", `/v1/deployments/${v.depSl}`, { params: P(v), json: { min_replicas: 0, max_replicas: 1 } }), same: (b) => b?.error?.code },
+  { name: "PATCH deployment as app user", run: (s, v) => s.send("PATCH", `/v1/deployments/${v.dep2}`, { as: "app", params: P(v), json: { min_replicas: 0, max_replicas: 1 } }) },
+  { name: "PATCH deployment (other org)", run: (s, v) => s.send("PATCH", `/v1/deployments/${v.dep2}`, { as: "other", params: P(v), json: { min_replicas: 0, max_replicas: 1 } }) },
+  { name: "GET deployment (scaled)", run: (s, v) => s.send("GET", `/v1/deployments/${v.dep2}`, { params: P(v) }), same: (b) => b?.plan && [b.plan.replicas, b.plan.min_replicas] },
+  { name: "GET deployment metrics (scaled)", run: (s, v) => s.send("GET", `/v1/deployments/${v.dep2}/metrics`, { params: P(v) }), same: (b) => b?.efficiency },
+  { name: "DELETE deployment scaled", run: (s, v) => s.send("DELETE", `/v1/deployments/${v.dep2}`, { params: P(v) }) },
+
   // AI workloads
   { name: "GET templates", run: (s, v) => s.send("GET", "/v1/workloads/templates", { params: P(v) }) },
   { name: "POST render", run: (s, v) => s.send("POST", "/v1/workloads/templates/ray-train/render", { params: P(v), json: { params: { nodes: 1, gpus_per_node: 2 } } }) },
@@ -343,6 +389,11 @@ for (const step of steps) {
   if (a.status !== b.status) problems.push(`status ${a.status} vs ${b.status}`);
   if (a.contentType !== b.contentType && a.status !== 204) problems.push(`content-type ${a.contentType} vs ${b.contentType}`);
   if (typeof a.body === "object" && typeof b.body === "object") problems.push(...shapeDiff(a.body, b.body));
+  if (step.expect) for (const [n, r] of [["real", a], ["browser", b]]) { const m = step.expect(r.body); if (m) problems.push(`${n}: ${m}`); }
+  if (step.same) {
+    const va = JSON.stringify(step.same(a.body)), vb = JSON.stringify(step.same(b.body));
+    if (va !== vb) problems.push(`values ${va} vs ${vb}`);
+  }
   if (problems.length) {
     diffs.push({ step: step.name, problems });
     console.log(`DIFF  ${step.name}\n      ${problems.join("\n      ")}`);

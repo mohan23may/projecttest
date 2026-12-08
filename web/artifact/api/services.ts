@@ -385,8 +385,15 @@ function names(orgId: string): Record<string, [string, string]> {
   for (const a of where("bare_metal_allocations", (x) => x.organisation_id === orgId)) out[a.id] = ["bare_metal", a.name];
   for (const c of where("clusters", (x) => x.organisation_id === orgId)) out[c.id] = ["cluster", c.name];
   for (const [table, kind] of RESOURCE_NAMES)
-    for (const r of where(table, (x) => x.organisation_id === orgId)) out[r.id] = [kind, r.name || r.id.slice(0, 8)];
+    for (const r of where(table, (x) => x.organisation_id === orgId))
+      out[r.id] = [kind, r.name || (r.model ? `${r.model} ${kind.replaceAll("_", " ")}` : r.id.slice(0, 8))];
   return out;
+}
+
+// Resources with no console row: the serverless pool (`serverless:<model>`) and anything else by its id.
+function fallbackName(resourceId: string): [string, string] {
+  if (resourceId.startsWith("serverless:")) return ["serverless", resourceId.slice(resourceId.indexOf(":") + 1)];
+  return ["unknown", resourceId.slice(0, 8)];
 }
 
 export function usageReport(org: Row, projectIds: Set<string>, start: number, end: number) {
@@ -400,7 +407,7 @@ export function usageReport(org: Row, projectIds: Set<string>, start: number, en
   for (const p of where("projects", (p) => p.organisation_id === org.id)) projects[p.id] = p.name;
   const lines = events.map((e) => {
     const r = showAmounts ? rated[e.event_id] : undefined;
-    const [kind, name] = nm[e.resource_id] ?? ["unknown", e.resource_id.slice(0, 8)];
+    const [kind, name] = nm[e.resource_id] ?? fallbackName(e.resource_id);
     return { event_id: e.event_id, project_id: e.project_id, project: projects[e.project_id] ?? null, service_key: e.service_key,
       resource_id: e.resource_id, resource_kind: kind, resource_name: name, meter: e.meter, quantity: round(Number(e.quantity), 3),
       unit: e.unit, sku: e.sku, day: isoDate(e.ts_start), ts_start: A.pyIso(e.ts_start), ts_end: A.pyIso(e.ts_end),

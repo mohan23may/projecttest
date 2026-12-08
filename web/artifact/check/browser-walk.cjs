@@ -4,8 +4,11 @@
 // 1. Top-level page: the sign-in page, then every screen of the console: each nav entry with each of its tabs
 //    (`?tab=`), the old routes that now live as tabs, and the five journeys, for two projects. The entries and tabs
 //    are read from web/lib/nav.ts, so new screens are walked without an edit here.
+//    A serverless deployment is made in each project and opened at /deployments/[id] as well.
 // 2. The page in an iframe with sandbox="allow-scripts allow-forms" (as in a claude.ai artifact), doing the key flows:
-//    Home journeys, the model catalogue, the deployment wizard (plan and create), and guardrails (save and test).
+//    Home journeys, the model library (search, sources, Try into the playground), the deployment wizard (plan and
+//    create), the playground (a key, a streamed chat with TTFT, Compare), the gateway overview counting that traffic,
+//    the deployment detail (metrics and an autoscaling save), and guardrails (save and test).
 //
 //   cd web/artifact/dist && python3 -m http.server 8790
 //   node web/artifact/check/browser-walk.cjs [--base http://127.0.0.1:8790] [--shots <dir>] [--only top|iframe]
@@ -92,6 +95,12 @@ let current = "start";
     const r = await fetch("https://api.cloud.example/v1/projects", { headers: { authorization: "Bearer dev:admin@harbourbank.test" } });
     return (await r.json()).find((p) => p.name === n)?.id;
   }, name);
+  const apiGet = (h, url) => h.f.evaluate(async (u) => {
+    const r = await fetch("https://api.cloud.example" + u, { headers: { authorization: "Bearer dev:admin@harbourbank.test" } });
+    return r.json();
+  }, url);
+  // The value of a Kpi tile (label, then the value in the next paragraph).
+  const kpi = (h, label) => h.f.locator("p", { hasText: new RegExp(`^${label}$`) }).first().locator("xpath=following-sibling::p[1]").innerText();
 
   // ---------------------------------------------------------------- 1. every screen, top-level page
   if (ONLY !== "iframe") {
@@ -120,6 +129,13 @@ let current = "start";
         for (const l of e.legacy) paths.push(base + l);
       }
       for (const j of JOURNEYS) paths.push(`${base}/journey/${j}`);
+      // A serverless deployment, so the detail screen (/deployments/[id]) is walked in both projects.
+      await h.f.evaluate(async (id) => {
+        await fetch(`https://api.cloud.example/v1/deployments?project_id=${id}`, { method: "POST",
+          headers: { authorization: "Bearer dev:admin@harbourbank.test", "content-type": "application/json" },
+          body: JSON.stringify({ name: "walk-serverless", source: { kind: "nim", id: "meta/llama-3.1-8b-instruct" }, tier: "serverless" }) });
+      }, pid);
+      for (const d of (await apiGet(h, `/v1/deployments?project_id=${pid}`)).items ?? []) paths.push(`${base}/deployments/${d.id}`);
       for (const p of paths) {
         await step(h, page, `${name} ${p.slice(base.length) || "/ (home)"}`, async () => {
           await h.go(p);
@@ -171,22 +187,98 @@ let current = "start";
       return counts.join(", ");
     });
 
-    await step(h, host, "iframe: model catalogue", async () => {
+    await step(h, host, "iframe: model library", async () => {
       await h.go(`/p/${pid}/model-catalogue`);
       await h.expect("llama-3.1-8b-instruct");
-      await frame.locator("#cat-q").fill("reasoning");
+      await frame.locator("#lib-q").fill("gpt-oss");
       await h.settle();
       await h.expect("gpt-oss-120b");
       if ((await h.text()).includes("nemotron-ocr-v1")) throw new Error("search did not filter");
-      await frame.locator("#cat-q").fill("");
+      await frame.locator("#lib-q").fill("");
       await h.settle();
-      await h.click("tab", /Open models/);
-      await h.click("tab", /NVIDIA NIM/);
+      const all = await frame.locator("main a", { hasText: /^Try$/ }).count();
+      await h.click("radio", /^Open models/);
+      await h.click("radio", /^NVIDIA NIM/);
+      await h.expect("nemotron-ocr-v1");
+      await h.click("radio", /^Serverless/);
+      await h.click("radio", /^All models/);
+      return `${all} models with Try`;
     });
+
+    await step(h, host, "iframe: model library Try opens the playground", async () => {
+      await h.go(`/p/${pid}/model-catalogue`);
+      await h.click("radio", /^Serverless/);
+      await frame.locator("#lib-q").fill("llama-3.1-8b-instruct");
+      await h.settle();
+      await h.click("link", "Try");
+      const hash = await frame.evaluate(() => window.location.hash);
+      if (!/playground\?model=llama-3\.1-8b-instruct/.test(hash)) throw new Error(`Try went to ${hash}`);
+      const chosen = await frame.locator("#pg-model").inputValue();
+      if (chosen !== "llama-3.1-8b-instruct") throw new Error(`playground model is ${chosen}`);
+      return hash;
+    });
+
+    await step(h, host, "iframe: playground chat streams and shows TTFT", async () => {
+      await h.click("button", "Or create a playground key");
+      await h.expect(/this tab only/, "the key in use");
+      const before = await frame.locator(".rounded-tl-md").count();
+      await frame.locator("#pg-msg").fill("What fees apply to an international transfer, and how long does it take to arrive?");
+      await frame.getByRole("button", { name: "Send", exact: true }).click();
+      // Sample the reply while it arrives: a streamed reply grows through several lengths.
+      const lengths = await frame.evaluate(async (n) => {
+        const seen = [];
+        const t0 = performance.now();
+        while (performance.now() - t0 < 8000) {
+          const bubbles = document.querySelectorAll(".rounded-tl-md");
+          const t = bubbles.length > n ? bubbles[bubbles.length - 1].innerText.trim() : "";
+          if (t && seen[seen.length - 1] !== t.length) seen.push(t.length);
+          if (/TTFT/.test(document.body.innerText) && bubbles.length > n) break;
+          await new Promise((r) => setTimeout(r, 10));
+        }
+        return seen;
+      }, before);
+      await h.settle();
+      if (lengths.length < 3) throw new Error(`the reply did not stream (lengths seen: ${lengths.join(", ")})`);
+      await h.expect(/TTFT \d+ ms/, "TTFT under the reply");
+      const meta = (await h.text()).match(/TTFT \d+ ms[^\n]*/)?.[0] ?? "";
+      for (const q of ["Can I lock my card in the app?", "What is the daily limit?"]) {
+        await frame.locator("#pg-msg").fill(q);
+        await frame.locator("#pg-msg").press("Enter");
+        await h.settle();
+        await frame.waitForFunction((k) => (document.body.innerText.match(/TTFT \d+ ms/g) ?? []).length >= k, before + 2 + (q.startsWith("What") ? 1 : 0), { timeout: 10000 }).catch(() => undefined);
+      }
+      const ttfts = (await h.text()).match(/TTFT \d+ ms/g) ?? [];
+      if (ttfts.length < 3) throw new Error(`expected 3 replies with TTFT, saw ${ttfts.length}`);
+      return `${lengths.length} partial lengths; ${meta}`;
+    });
+
+    await step(h, host, "iframe: playground compare", async () => {
+      await h.go(`/p/${pid}/playground?tab=compare`);
+      await frame.locator("#cmp-p").fill("Summarise our card fees in one sentence.");
+      const a = await frame.locator("#cmp-a").inputValue(), b = await frame.locator("#cmp-b").inputValue();
+      if (!a || !b || a === b) throw new Error(`compare models: ${a} and ${b}`);
+      await h.click("button", "Run both");
+      await frame.waitForFunction(() => document.querySelectorAll("footer").length >= 2 && /Faster/.test(document.body.innerText), null, { timeout: 10000 })
+        .catch(() => { throw new Error("both replies with timings and the faster badge not shown"); });
+      await h.settle();
+      return `${a} vs ${b}`;
+    });
+
+    await step(h, host, "iframe: gateway overview counts the playground traffic", async () => {
+      await h.go(`/p/${pid}/gateway?tab=overview`);
+      await h.expect("Time to first token");
+      const req = await kpi(h, "Requests"), ttft = await kpi(h, "Time to first token"), lat = await kpi(h, "Latency p50");
+      if (!/[1-9]/.test(req)) throw new Error(`requests ${req}`);
+      if (!/\d+ ms/.test(ttft) || !/\d/.test(lat)) throw new Error(`TTFT ${ttft}, latency ${lat}`);
+      await h.expect(/playground-/, "the playground key under Top keys");
+      await h.expect("Gateway at a glance");
+      return `requests ${req}, TTFT p50 ${ttft}, latency p50 ${lat}`;
+    });
+
 
     await step(h, host, "iframe: deployment wizard plan and create", async () => {
       await h.go(`/p/${pid}/model-catalogue`);
-      await frame.locator("#cat-q").fill("llama-3.1-8b");
+      await frame.locator("#lib-q").fill("llama-3.1-8b-instruct");
       await h.settle();
       await h.click("link", "Deploy");
       await h.expect("Where should it run?");
@@ -204,6 +296,24 @@ let current = "start";
       await h.click("link", "See deployments");
       await h.expect("chat-small");
       return tiles ? `plan: ${tiles[1]}, ${tiles[2]}` : "";
+    });
+
+    await step(h, host, "iframe: deployment detail autoscaling save", async () => {
+      await h.go(`/p/${pid}/deployments?tab=list`);
+      await frame.getByText("chat-small", { exact: true }).first().click();
+      await h.settle();
+      const hash = await frame.evaluate(() => window.location.hash);
+      if (!/\/deployments\/[0-9a-f-]{36}/.test(hash)) throw new Error(`row went to ${hash}`);
+      const id = hash.match(/deployments\/([0-9a-f-]{36})/)[1];
+      await h.expect("Autoscaling");
+      await frame.locator("#as-max").fill("2");
+      await frame.locator("#as-min").fill("0");
+      await h.click("button", "Save scaling");
+      await h.expect(/^Saved\.$/, "saved note");
+      await h.expect(/Holds 0 GPUs when idle/);
+      const d = await apiGet(h, `/v1/deployments/${id}?project_id=${pid}`);
+      if (d.plan.replicas !== 2 || d.plan.min_replicas !== 0) throw new Error(`plan after save: ${JSON.stringify(d.plan)}`);
+      return `replicas ${d.plan.min_replicas}-${d.plan.replicas}, ${d.plan.gpu_count} GPUs`;
     });
 
     await step(h, host, "iframe: guardrails save and test", async () => {

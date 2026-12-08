@@ -88,6 +88,11 @@ export function servingStatus(id: string): { state: string; replicas: number } {
   if (!ep || ep.deleted) return { state: "failed", replicas: 0 };
   return { state: "ready", replicas: ep.spec.min_replicas };
 }
+// Autoscaling bounds for an endpoint (programme A1.16); min 0 means scale to zero when idle.
+export function servingScale(id: string, minReplicas: number, maxReplicas: number) {
+  const s = serving() as Row;
+  (s.calls ??= []).push(["scale", id, minReplicas, maxReplicas]);
+}
 export function servingDelete(id: string) {
   const ep = serving().endpoints[id];
   if (ep) { ep.deleted = true; ep.deleted_at = mclock(); }
