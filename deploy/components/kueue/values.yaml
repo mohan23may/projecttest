@@ -1,0 +1,41 @@
+# Kueue (section 3.5, A1.23): job queueing, tenant quotas and packing of batch, Background and fine-tuning work onto
+# unsold GPU capacity. ResourceFlavors and ClusterQueues are in platform-config. Pod integration covers the vLLM
+# batch workers and LeaderWorkerSet groups.
+enablePrometheus: true
+enableCertManager: true
+controllerManager:
+  replicas: 2
+managerConfig:
+  controllerManagerConfigYaml: |-
+    apiVersion: config.kueue.x-k8s.io/v1beta1
+    kind: Configuration
+    health:
+      healthProbeBindAddress: :8081
+    metrics:
+      bindAddress: :8443
+    webhook:
+      port: 9443
+    leaderElection:
+      leaderElect: true
+      resourceName: c1f6bfd2.kueue.x-k8s.io
+    waitForPodsReady:
+      enable: true
+      timeout: 10m
+      blockAdmission: false
+    # Only namespaces that opt in are managed, so platform namespaces are never queued.
+    managedJobsNamespaceSelector:
+      matchLabels:
+        kueue.x-k8s.io/managed: "true"
+    integrations:
+      frameworks:
+        - batch/job
+        - kubeflow.org/pytorchjob
+        - ray.io/raycluster
+        - jobset.x-k8s.io/jobset
+        - leaderworkerset.x-k8s.io/leaderworkerset
+        - pod
+    fairSharing:
+      enable: true
+      preemptionStrategies: [LessThanOrEqualToFinalShare, LessThanInitialShare]
+metrics:
+  prometheusNamespace: monitoring

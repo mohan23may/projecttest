@@ -1,0 +1,103 @@
+{{- /*
+One ApplicationSet per environment (F.2). Matrix of:
+  - every cluster registered in Argo CD with the environment's label, and
+  - every component the blueprint enables (C.1),
+gives one Application per component per cluster. Text inside {{` `}} is passed through to the ApplicationSet
+controller's Go templating unchanged.
+*/ -}}
+{{- $components := include "platform-apps.components" . | fromYamlArray }}
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: platform-{{ .Values.environment }}
+  namespace: {{ .Values.argocdNamespace }}
+spec:
+  goTemplate: true
+  goTemplateOptions: ["missingkey=error"]
+  # Deleting a component from the blueprint deletes its Application, but never the resources of a component
+  # that holds data (Harbor, Keycloak, MLflow) without a reviewed change: they carry Prune=false below.
+  syncPolicy:
+    applicationsSync: {{ if .Values.syncPolicy.automated }}sync{{ else }}create-update{{ end }}
+  generators:
+    - matrix:
+        generators:
+          - clusters:
+              selector:
+                matchLabels:
+                  {{- toYaml .Values.clusterSelector | nindent 18 }}
+          - list:
+              elements:
+                {{- toYaml $components | nindent 16 }}
+  template:
+    metadata:
+      name: {{`'{{ .name }}-{{ .component }}'`}}
+      labels:
+        platform.example/environment: {{ .Values.environment }}
+        platform.example/component: {{`'{{ .component }}'`}}
+    spec:
+      project: platform-{{ .Values.environment }}
+      destination:
+        server: {{`'{{ .server }}'`}}
+        namespace: {{`'{{ .namespace }}'`}}
+      syncPolicy:
+        {{- if .Values.syncPolicy.automated }}
+        automated:
+          prune: {{ .Values.syncPolicy.prune }}
+          selfHeal: {{ .Values.syncPolicy.selfHeal }}
+        {{- end }}
+        # Platform namespaces carry this label; the Kyverno tenant policies exclude them by it (F.7).
+        managedNamespaceMetadata:
+          labels:
+            platform.example/system: "true"
+        syncOptions:
+          - CreateNamespace=true
+          # Large CRDs (kube-prometheus-stack, Kyverno) exceed the client-side apply annotation limit.
+          - ServerSideApply=true
+          # Custom resources wait for their CRDs, installed by another component, instead of failing the sync.
+          - SkipDryRunOnMissingResource=true
+        retry:
+          limit: 10
+          backoff:
+            duration: 30s
+            factor: 2
+            maxDuration: 10m
+  templatePatch: |
+    spec:
+      sources:
+    {{`{{- if .chart }}`}}
+        - repoURL: {{`'{{ .chartRepo }}'`}}
+          chart: {{`'{{ .chart }}'`}}
+          targetRevision: {{`'{{ .version }}'`}}
+          helm:
+            releaseName: {{`'{{ .component }}'`}}
+            ignoreMissingValueFiles: true
+            valueFiles:
+              - {{`'$values/deploy/components/{{ .component }}/values.yaml'`}}
+              - '$values/deploy/environments/{{ .Values.environment }}/values/{{`{{ .component }}`}}.yaml'
+        - repoURL: {{ .Values.repoURL }}
+          targetRevision: {{ .Values.revision }}
+          ref: values
+    {{`{{- else }}`}}
+        - repoURL: {{ .Values.repoURL }}
+          targetRevision: {{ .Values.revision }}
+          path: {{`'{{ .path }}'`}}
+      {{`{{- if .valueFiles }}`}}
+          helm:
+            releaseName: {{`'{{ .component }}'`}}
+            ignoreMissingValueFiles: true
+            valueFiles:
+      {{`{{- range .valueFiles }}`}}
+              - {{`'{{ . }}'`}}
+      {{`{{- end }}`}}
+              - '../../environments/{{ .Values.environment }}/values/{{`{{ .component }}`}}.yaml'
+      {{`{{- end }}`}}
+    {{`{{- end }}`}}
+    {{`{{- if has .component (list "harbor" "keycloak" "mlflow") }}`}}
+      syncPolicy:
+        syncOptions:
+          - CreateNamespace=true
+          - ServerSideApply=true
+          - SkipDryRunOnMissingResource=true
+          # Stateful services keep their data: pruning is a manual, reviewed step.
+          - Prune=false
+    {{`{{- end }}`}}

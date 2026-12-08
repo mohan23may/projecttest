@@ -1,0 +1,41 @@
+# OpenTelemetry Collector (F.6): one agent per node collects container logs (to Loki) and OTLP traces and metrics
+# from platform services, enriched with Kubernetes attributes so every signal carries the tenant namespace.
+mode: daemonset
+image:
+  repository: otel/opentelemetry-collector-k8s
+presets:
+  logsCollection:
+    enabled: true
+  kubernetesAttributes:
+    enabled: true
+  hostMetrics:
+    enabled: false        # node metrics come from node-exporter in kube-prometheus-stack
+resources:
+  limits: {memory: 512Mi}
+  requests: {cpu: 100m, memory: 256Mi}
+tolerations:
+  - operator: Exists
+config:
+  exporters:
+    otlphttp/loki:
+      endpoint: http://loki-gateway.monitoring.svc/otlp
+    prometheusremotewrite:
+      endpoint: http://kube-prometheus-stack-prometheus.monitoring.svc:9090/api/v1/write
+  processors:
+    # Drop any attribute that might carry prompt text before export (never store prompts, CLAUDE.md rule 7).
+    attributes/no-prompts:
+      actions:
+        - {key: gen_ai.prompt, action: delete}
+        - {key: gen_ai.completion, action: delete}
+        - {key: llm.prompts, action: delete}
+  service:
+    pipelines:
+      logs:
+        exporters: [otlphttp/loki]
+        processors: [k8sattributes, memory_limiter, attributes/no-prompts, batch]
+      traces:
+        exporters: [debug]
+        processors: [k8sattributes, memory_limiter, attributes/no-prompts, batch]
+      metrics:
+        exporters: [prometheusremotewrite]
+        processors: [k8sattributes, memory_limiter, batch]

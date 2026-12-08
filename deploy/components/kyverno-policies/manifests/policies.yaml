@@ -1,0 +1,242 @@
+# Security baseline admission policies (F.7). Enforced in every environment; deploy/tests/kyverno holds the
+# Kyverno CLI tests the pipeline runs (section 11.2 step 2, "policy checks").
+#
+# Platform namespaces (the cluster blueprint's own components) are excluded from the tenant rules. Argo CD creates
+# them with the label platform.example/system=true (managedNamespaceMetadata in the ApplicationSet); tenants cannot
+# label namespaces (namespaces are created by the platform, and tenant roles have no namespace write access). Their
+# images are pulled through Harbor proxy-cache projects by the nodes' containerd mirror configuration, and their
+# charts are pinned and reviewed in deploy/argocd/platform-apps/values.yaml. Only the namespaces that genuinely need it may
+# run privileged containers (disallow-privileged-containers).
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: require-resource-limits
+  annotations:
+    policies.kyverno.io/title: Require resource limits
+    policies.kyverno.io/description: >-
+      Every container sets a memory limit and CPU and memory requests, so one tenant cannot starve a node.
+      CPU limits are not required: they throttle inference servers without protecting neighbours.
+spec:
+  background: true
+  rules:
+    - name: containers-have-limits
+      match:
+        any:
+          - resources:
+              kinds: [Pod]
+      exclude:
+        any:
+          - resources:
+              namespaces: [kube-system, kube-public, kube-node-lease, argocd]
+          - resources:
+              namespaceSelector:
+                matchLabels:
+                  platform.example/system: "true"
+      validate:
+        failureAction: Enforce
+        message: "Every container needs resources.limits.memory, resources.requests.cpu and resources.requests.memory."
+        pattern:
+          spec:
+            =(initContainers):
+              - resources:
+                  limits:
+                    memory: "?*"
+                  requests:
+                    cpu: "?*"
+                    memory: "?*"
+            containers:
+              - resources:
+                  limits:
+                    memory: "?*"
+                  requests:
+                    cpu: "?*"
+                    memory: "?*"
+---
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: disallow-privileged-containers
+  annotations:
+    policies.kyverno.io/title: Disallow privileged containers
+    policies.kyverno.io/description: >-
+      No privileged containers or privilege escalation, except in the system namespaces that install drivers and
+      node agents (GPU and network operators, Cilium in kube-system, the Chaos Mesh daemon in staging).
+spec:
+  background: true
+  rules:
+    - name: no-privileged
+      match:
+        any:
+          - resources:
+              kinds: [Pod]
+      exclude:
+        any:
+          - resources:
+              namespaces: [kube-system, gpu-operator, nvidia-network-operator, chaos-mesh]
+      validate:
+        failureAction: Enforce
+        message: "Privileged containers are only allowed in the allow-listed system namespaces."
+        pattern:
+          spec:
+            =(ephemeralContainers):
+              - =(securityContext):
+                  =(privileged): "false"
+            =(initContainers):
+              - =(securityContext):
+                  =(privileged): "false"
+            containers:
+              - =(securityContext):
+                  =(privileged): "false"
+    - name: no-privilege-escalation
+      match:
+        any:
+          - resources:
+              kinds: [Pod]
+      exclude:
+        any:
+          - resources:
+              namespaces: [kube-system, gpu-operator, nvidia-network-operator, chaos-mesh]
+      validate:
+        failureAction: Enforce
+        message: "allowPrivilegeEscalation must not be true outside the allow-listed system namespaces."
+        pattern:
+          spec:
+            =(initContainers):
+              - =(securityContext):
+                  =(allowPrivilegeEscalation): "false"
+            containers:
+              - =(securityContext):
+                  =(allowPrivilegeEscalation): "false"
+---
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: require-harbor-images
+  annotations:
+    policies.kyverno.io/title: Require images from the Harbor registry
+    policies.kyverno.io/description: >-
+      Tenant and platform workloads pull only from the private Harbor registry, where images are mirrored, scanned
+      by Trivy and pinned (F.2, F.7, section 3.10).
+spec:
+  background: true
+  rules:
+    - name: images-from-harbor
+      match:
+        any:
+          - resources:
+              kinds: [Pod]
+      exclude:
+        any:
+          - resources:
+              namespaces: [kube-system, kube-public, kube-node-lease, argocd]
+          - resources:
+              namespaceSelector:
+                matchLabels:
+                  platform.example/system: "true"
+      validate:
+        failureAction: Enforce
+        message: "Images must come from harbor.platform.example/."
+        pattern:
+          spec:
+            =(ephemeralContainers):
+              - image: "harbor.platform.example/*"
+            =(initContainers):
+              - image: "harbor.platform.example/*"
+            containers:
+              - image: "harbor.platform.example/*"
+---
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: require-tenant-label
+  annotations:
+    policies.kyverno.io/title: Require the tenant label
+    policies.kyverno.io/description: >-
+      Every tenant namespace and every workload in it carries platform.example/tenant (the organisation id), so
+      metrics, logs, usage and dashboards are attributed to the right tenant (F.3, F.6, F.8).
+spec:
+  background: true
+  rules:
+    - name: namespace-has-tenant
+      match:
+        any:
+          - resources:
+              kinds: [Namespace]
+      exclude:
+        any:
+          - resources:
+              names: [default, kube-system, kube-public, kube-node-lease, argocd]
+          - resources:
+              selector:
+                matchLabels:
+                  platform.example/system: "true"
+      validate:
+        failureAction: Enforce
+        message: "Namespaces need the label platform.example/tenant."
+        pattern:
+          metadata:
+            labels:
+              platform.example/tenant: "?*"
+    - name: pod-has-tenant
+      match:
+        any:
+          - resources:
+              kinds: [Pod]
+      exclude:
+        any:
+          - resources:
+              namespaces: [kube-system, kube-public, kube-node-lease, argocd]
+          - resources:
+              namespaceSelector:
+                matchLabels:
+                  platform.example/system: "true"
+      validate:
+        failureAction: Enforce
+        message: "Pods need the label platform.example/tenant."
+        pattern:
+          metadata:
+            labels:
+              platform.example/tenant: "?*"
+---
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: disallow-latest-tag
+  annotations:
+    policies.kyverno.io/title: Disallow the latest tag
+    policies.kyverno.io/description: Every image is pinned to a version tag or digest (section 3.10).
+spec:
+  background: true
+  rules:
+    - name: require-image-tag
+      match:
+        any:
+          - resources:
+              kinds: [Pod]
+      validate:
+        failureAction: Enforce
+        message: "Images need an explicit tag or digest."
+        foreach:
+          - list: "request.object.spec.[ephemeralContainers, initContainers, containers][]"
+            deny:
+              conditions:
+                any:
+                  - key: "{{ contains(element.image, '@') || contains(split(element.image, '/')[-1], ':') }}"
+                    operator: Equals
+                    value: false
+    - name: disallow-latest
+      match:
+        any:
+          - resources:
+              kinds: [Pod]
+      validate:
+        failureAction: Enforce
+        message: "The :latest tag is not allowed."
+        foreach:
+          - list: "request.object.spec.[ephemeralContainers, initContainers, containers][]"
+            deny:
+              conditions:
+                any:
+                  - key: "{{ ends_with(element.image, ':latest') }}"
+                    operator: Equals
+                    value: true

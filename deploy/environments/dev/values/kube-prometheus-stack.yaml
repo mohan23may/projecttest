@@ -1,0 +1,17 @@
+prometheus:
+  prometheusSpec:
+    retention: 3d
+    retentionSize: 40GB
+    resources:
+      limits: {memory: 4Gi}
+      requests: {cpu: 250m, memory: 2Gi}
+    storageSpec:
+      volumeClaimTemplate:
+        spec:
+          accessModes: [ReadWriteOnce]
+          resources:
+            requests:
+              storage: 50Gi
+alertmanager:
+  alertmanagerSpec:
+    replicas: 1

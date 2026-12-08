@@ -1,0 +1,17 @@
+# External Secrets (F.7 secrets handling): secrets live in the secret store (Vault or the cloud provider's) and are
+# synced into namespaces; nothing secret is committed to Git. The ClusterSecretStore is in platform-config.
+installCRDs: true
+replicaCount: 2
+processClusterStore: true
+processClusterExternalSecret: true
+resources:
+  limits: {memory: 256Mi}
+  requests: {cpu: 50m, memory: 128Mi}
+serviceMonitor:
+  enabled: true
+  additionalLabels:
+    release: kube-prometheus-stack
+webhook:
+  replicaCount: 2
+certController:
+  replicaCount: 1

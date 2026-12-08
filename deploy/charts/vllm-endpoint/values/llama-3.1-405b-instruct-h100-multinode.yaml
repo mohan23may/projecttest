@@ -1,0 +1,30 @@
+# A1.2 template: Llama 3.1 405B Instruct, BF16 (about 810 GB of weights), on two 8 x H100 nodes per replica:
+# tensor parallel 8 inside each node, pipeline parallel 2 across nodes, as a LeaderWorkerSet group of 2 pods.
+model:
+  servedName: llama-3.1-405b-instruct
+  uri: s3://models/meta-llama/Llama-3.1-405B-Instruct
+gpu:
+  product: NVIDIA-H100-80GB-HBM3
+  count: 8
+resources:
+  limits: {memory: 1600Gi}
+  requests: {cpu: "96", memory: 1200Gi}
+shmSize: 128Gi
+engine:
+  tensorParallelSize: 8
+  pipelineParallelSize: 2
+  maxModelLen: 32768
+  gpuMemoryUtilization: 0.92
+  maxNumSeqs: 128
+  kvCacheDtype: fp8
+streamer:
+  enabled: true
+  concurrency: 64
+multiNode:
+  enabled: true
+  size: 2
+autoscaling:
+  minReplicas: 1
+  maxReplicas: 2
+  waitingRequestsPerReplica: 8
+  ttftP95Seconds: 3.0

@@ -1,0 +1,79 @@
+# Prometheus, Alertmanager and Grafana (F.6). Prometheus selects every ServiceMonitor/PodMonitor in the cluster
+# (DCGM exporter, vLLM endpoints, Kyverno, Cilium). Grafana loads dashboards from ConfigMaps labelled
+# grafana_dashboard=1 in any namespace (platform-dashboards ships the per-tenant template).
+crds:
+  enabled: true
+prometheus:
+  prometheusSpec:
+    retention: 15d
+    enableRemoteWriteReceiver: true     # OpenTelemetry Collector pushes OTLP metrics here
+    retentionSize: 180GB
+    serviceMonitorSelectorNilUsesHelmValues: false
+    podMonitorSelectorNilUsesHelmValues: false
+    ruleSelectorNilUsesHelmValues: false
+    resources:
+      limits: {memory: 16Gi}
+      requests: {cpu: "1", memory: 8Gi}
+    storageSpec:
+      volumeClaimTemplate:
+        spec:
+          accessModes: [ReadWriteOnce]
+          resources:
+            requests:
+              storage: 200Gi
+alertmanager:
+  alertmanagerSpec:
+    replicas: 2
+# Expose the tenant label of namespaces and pods so dashboards and usage queries can select by tenant (F.6).
+kube-state-metrics:
+  metricLabelsAllowlist:
+    - namespaces=[platform.example/tenant]
+    - pods=[platform.example/tenant]
+grafana:
+  # The admin password comes from the secret store through External Secrets, never from Git.
+  admin:
+    existingSecret: grafana-admin
+    userKey: admin-user
+    passwordKey: admin-password
+  sidecar:
+    dashboards:
+      enabled: true
+      label: grafana_dashboard
+      labelValue: "1"
+      searchNamespace: ALL
+  additionalDataSources:
+    - name: Loki
+      type: loki
+      url: http://loki-gateway.monitoring.svc
+      access: proxy
+# Alert rules for the serving fleet (A1.16, A1.24): slow first tokens, queue build-up, GPU faults.
+additionalPrometheusRulesMap:
+  inference:
+    groups:
+      - name: vllm
+        rules:
+          - alert: VLLMTimeToFirstTokenHigh
+            expr: histogram_quantile(0.95, sum by (le, namespace, model_name) (rate(vllm:time_to_first_token_seconds_bucket[5m]))) > 2
+            for: 10m
+            labels: {severity: warning}
+            annotations:
+              summary: "p95 time to first token above 2s for {{ $labels.model_name }} in {{ $labels.namespace }}"
+          - alert: VLLMQueueBuildUp
+            expr: sum by (namespace, model_name) (vllm:num_requests_waiting) > 50
+            for: 5m
+            labels: {severity: warning}
+            annotations:
+              summary: "More than 50 requests waiting for {{ $labels.model_name }}; check autoscaling"
+      - name: gpu
+        rules:
+          - alert: GPUXidErrors
+            expr: increase(DCGM_FI_DEV_XID_ERRORS[10m]) > 0
+            labels: {severity: critical}
+            annotations:
+              summary: "GPU {{ $labels.gpu }} on {{ $labels.Hostname }} reported Xid {{ $value }}"
+          - alert: GPUNodeProblem
+            expr: kube_node_status_condition{condition="GPUProblem",status="true"} == 1
+            for: 2m
+            labels: {severity: critical}
+            annotations:
+              summary: "{{ $labels.node }} has GPUProblem; drain and replace (A1.24)"

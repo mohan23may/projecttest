@@ -1,0 +1,66 @@
+# Kueue capacity model (A1.23, C.3). One ResourceFlavor per GPU type; a cohort lets batch, Background and fine-tuning
+# queues borrow unsold capacity and be pre-empted when dedicated work needs it. Tenant LocalQueues are created by the
+# platform product when a tenant gets a quota.
+apiVersion: kueue.x-k8s.io/v1beta1
+kind: ResourceFlavor
+metadata:
+  name: h100
+spec:
+  nodeLabels:
+    nvidia.com/gpu.product: NVIDIA-H100-80GB-HBM3
+  tolerations:
+    - {key: nvidia.com/gpu, operator: Exists, effect: NoSchedule}
+---
+apiVersion: kueue.x-k8s.io/v1beta1
+kind: ResourceFlavor
+metadata:
+  name: h200
+spec:
+  nodeLabels:
+    nvidia.com/gpu.product: NVIDIA-H200
+  tolerations:
+    - {key: nvidia.com/gpu, operator: Exists, effect: NoSchedule}
+---
+apiVersion: kueue.x-k8s.io/v1beta1
+kind: ResourceFlavor
+metadata:
+  name: l40s
+spec:
+  nodeLabels:
+    nvidia.com/gpu.product: NVIDIA-L40S
+  tolerations:
+    - {key: nvidia.com/gpu, operator: Exists, effect: NoSchedule}
+---
+# Spare-capacity queue for batch inference (A1.9) and the Background tier (A1.17): no nominal quota of its own, it
+# only borrows what the cohort is not using and is pre-empted first.
+apiVersion: kueue.x-k8s.io/v1beta1
+kind: ClusterQueue
+metadata:
+  name: spare-capacity
+spec:
+  cohort: gpu-pool
+  namespaceSelector:
+    matchLabels:
+      kueue.x-k8s.io/managed: "true"
+  queueingStrategy: BestEffortFIFO
+  preemption:
+    withinClusterQueue: LowerPriority
+    reclaimWithinCohort: Never
+  resourceGroups:
+    - coveredResources: [cpu, memory, nvidia.com/gpu]
+      flavors:
+        - name: h100
+          resources:
+            - {name: cpu, nominalQuota: 0}
+            - {name: memory, nominalQuota: 0}
+            - {name: nvidia.com/gpu, nominalQuota: 0}
+        - name: h200
+          resources:
+            - {name: cpu, nominalQuota: 0}
+            - {name: memory, nominalQuota: 0}
+            - {name: nvidia.com/gpu, nominalQuota: 0}
+        - name: l40s
+          resources:
+            - {name: cpu, nominalQuota: 0}
+            - {name: memory, nominalQuota: 0}
+            - {name: nvidia.com/gpu, nominalQuota: 0}

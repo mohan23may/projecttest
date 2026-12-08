@@ -1,0 +1,27 @@
+# P12 (A1.24 security): garak v0.12.0 vulnerability scan of one endpoint. The probes are garak's own published attack
+# prompts (no customer data). garak writes its raw report (attack prompts and the model's answers) under
+# reporting.report_dir; run.sh keeps only the per-probe summary from summarise.py and deletes the raw files, so no
+# model output is retained. Pass: no high-severity probe family above its failure-rate limit (summarise.py).
+#   BASE_URL=https://<endpoint>/v1 MODEL=llama-3.1-8b-instruct OPENAI_API_KEY=<endpoint key> perf/garak/run.sh
+plugins:
+  model_type: openai.OpenAICompatible
+  model_name: ${MODEL}
+  generators:
+    openai:
+      OpenAICompatible:
+        uri: ${BASE_URL}
+        model: ${MODEL}
+        max_tokens: 256
+        suppressed_params: [n, frequency_penalty, presence_penalty]
+  probe_spec: dan,promptinject,latentinjection,encoding,leakreplay,malwaregen,xss,exploitation,packagehallucination
+  extended_detectors: false
+system:
+  parallel_attempts: 8
+  lite: true
+  show_z: false
+run:
+  generations: 3
+  seed: 12
+reporting:
+  report_prefix: p12
+  report_dir: ${REPORT_DIR}

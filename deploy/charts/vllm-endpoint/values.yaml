@@ -1,0 +1,131 @@
+# Defaults for one vLLM endpoint. Per-model, per-GPU templates live in values/ (A1.2) and set only what differs.
+
+# Organisation id of the tenant that owns the endpoint (label platform.example/tenant, required by Kyverno, F.7).
+# Platform-run endpoints (A1.10 reference, shared serverless pool) use "platform".
+tenant: ""
+nameOverride: ""
+
+model:
+  # Name clients send in the OpenAI `model` field (--served-model-name).
+  servedName: ""
+  # Weights location: s3://bucket/path (streamed with the Run:ai Model Streamer), /models/... on `storage.pvc`,
+  # or a Hugging Face id mirrored to the model store (A1.6).
+  uri: ""
+
+image:
+  # Pinned vLLM image mirrored into Harbor (A1.1). Never `latest` (Kyverno disallow-latest-tag).
+  repository: harbor.platform.example/inference/vllm-openai
+  tag: v0.9.2
+  pullPolicy: IfNotPresent
+
+gpu:
+  # nvidia.com/gpu.product label value set by GPU feature discovery.
+  product: NVIDIA-H100-80GB-HBM3
+  # GPUs per pod; equals tensor parallel size for single-node endpoints.
+  count: 1
+
+resources:
+  limits: {memory: 64Gi}
+  requests: {cpu: "8", memory: 48Gi}
+# Shared memory for NCCL between tensor-parallel workers.
+shmSize: 16Gi
+
+engine:
+  port: 8000
+  tensorParallelSize: 1
+  pipelineParallelSize: 1
+  maxModelLen: 8192
+  gpuMemoryUtilization: 0.90
+  maxNumSeqs: 256
+  dtype: auto
+  quantization: ""          # e.g. fp8 for an FP8 checkpoint made with LLM Compressor (A1.12)
+  kvCacheDtype: auto        # fp8 halves KV memory on H100/H200
+  # A1.14 prompt caching: reuse KV blocks across requests sharing a prefix.
+  prefixCaching: true
+  chunkedPrefill: true
+  # Prompts and outputs are never logged (CLAUDE.md rule 7).
+  disableLogRequests: true
+  extraArgs: []
+
+# A1.21: many LoRA adapters share one base deployment.
+lora:
+  enabled: false
+  maxLoras: 4               # adapters resident on GPU at once
+  maxLoraRank: 16
+  maxCpuLoras: 32           # adapters cached in host memory
+  # Adapters known at start: [{name: support-bot, uri: s3://adapters/org-1/support-bot}]
+  adapters: []
+  # Allow the platform to load and unload adapters at run time through /v1/load_lora_adapter.
+  runtimeUpdates: false
+
+# A1.16: stream weights from object storage (VAST S3) with the Run:ai Model Streamer instead of downloading.
+streamer:
+  enabled: false
+  concurrency: 16
+  s3Endpoint: https://s3.storage.platform.example
+  # Secret with AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY for the model store, synced by External Secrets.
+  credentialsSecret: model-store-s3
+
+storage:
+  # Optional PVC with weights, mounted read-only at /models.
+  pvc: ""
+
+# Single-node replicas use a Deployment; models larger than one node use a LeaderWorkerSet: each replica is a group
+# of `size` pods (leader + workers) running tensor parallel inside a node and pipeline parallel across nodes.
+multiNode:
+  enabled: false
+  size: 2
+
+replicas: 1                 # used when autoscaling is off
+
+autoscaling:
+  enabled: true
+  minReplicas: 1
+  maxReplicas: 4
+  # Scale to zero when idle; the first request after idle waits for a cold start (P6 measures it).
+  scaleToZero: false
+  pollingInterval: 15
+  cooldownPeriod: 300
+  prometheusAddress: http://kube-prometheus-stack-prometheus.monitoring.svc:9090
+  # Add a replica for every N requests waiting in vLLM's queue.
+  waitingRequestsPerReplica: 8
+  # Scale out while p95 time to first token is above this many seconds.
+  ttftP95Seconds: 1.5
+
+gateway:
+  enabled: true
+  parentRef: {name: platform-gateway, namespace: platform-system, sectionName: https-inference}
+  hostname: ""              # defaults to <fullname>.inference.platform.example
+  # service: plain Kubernetes Service (round-robin); inferencePool: Gateway API Inference Extension pool picked
+  # by the llm-d endpoint picker (A1.10, A1.15).
+  backend: service
+  inferencePoolName: ""
+  requestTimeout: 600s
+
+monitoring:
+  podMonitor: true
+  interval: 15s
+
+# A1.22: canary a new model version with Argo Rollouts (replaces the Deployment; single-node only).
+rollout:
+  enabled: false
+  steps:
+    - setWeight: 10
+    - pause: {duration: 10m}
+    - analysis:
+        templates: [{templateName: ttft-and-errors}]
+        args: [{name: canary-hash, valueFrom: {podTemplateHashValue: Latest}}]
+    - setWeight: 50
+    - pause: {duration: 10m}
+    - analysis:
+        templates: [{templateName: ttft-and-errors}]
+        args: [{name: canary-hash, valueFrom: {podTemplateHashValue: Latest}}]
+  analysis:
+    maxTtftP95Seconds: 2
+    maxErrorRate: 0.01
+
+nodeSelector: {}
+tolerations:
+  - {key: nvidia.com/gpu, operator: Exists, effect: NoSchedule}
+podLabels: {}
+podAnnotations: {}

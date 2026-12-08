@@ -1,0 +1,14 @@
+# Stand-ins for the Argo CD cluster secrets of each environment, used by deploy/tools/appset-render in
+# scripts/validate-deploy.sh. Real clusters are registered by infra/modules/cluster-registration.
+- name: dev-1
+  server: https://dev-1.k8s.platform.example
+  labels: {platform.example/environment: dev}
+- name: staging-1
+  server: https://staging-1.k8s.platform.example
+  labels: {platform.example/environment: staging}
+- name: prod-syd-1
+  server: https://prod-syd-1.k8s.platform.example
+  labels: {platform.example/environment: prod}
+- name: prod-mel-1
+  server: https://prod-mel-1.k8s.platform.example
+  labels: {platform.example/environment: prod}

@@ -1,0 +1,11 @@
+# NVIDIA Network Operator (C.1): RDMA shared device plugin and host-device networking for GPUDirect RDMA on the
+# InfiniBand / RoCE fabric. The NicClusterPolicy itself depends on the NIC model per site and is applied per cluster
+# once the hardware is confirmed (section 3.2, "hardware to confirm").
+nfd:
+  enabled: false          # the GPU Operator already runs Node Feature Discovery
+sriovNetworkOperator:
+  enabled: false
+operator:
+  resources:
+    limits: {memory: 512Mi}
+    requests: {cpu: 100m, memory: 128Mi}

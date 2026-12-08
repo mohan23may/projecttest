@@ -1,0 +1,15 @@
+# KServe (A1.10, section 3.6 fallback): model-serving control plane for the portability reference. Raw deployment
+# mode (no Knative or Istio); ingress through the Gateway API on the shared Envoy Gateway.
+kserve:
+  controller:
+    deploymentMode: RawDeployment
+    gateway:
+      domain: inference.platform.example
+      urlScheme: https
+      ingressGateway:
+        enableGatewayApi: true
+        kserveGateway: platform-system/platform-gateway
+        createGateway: false
+        className: envoy
+  metricsaggregator:
+    enablePrometheusScraping: "true"

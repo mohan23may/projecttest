@@ -1,0 +1,34 @@
+# Kyverno CLI test of the F.7 baseline (section 11.2 step 2): kyverno test deploy/tests/kyverno
+apiVersion: cli.kyverno.io/v1alpha1
+kind: Test
+metadata:
+  name: security-baseline
+policies:
+  - ../../components/kyverno-policies/manifests/policies.yaml
+resources:
+  - resources.yaml
+variables: values.yaml
+results:
+  # require-resource-limits
+  - {policy: require-resource-limits, rule: containers-have-limits, kind: Pod, resources: [good-pod], result: pass}
+  - {policy: require-resource-limits, rule: containers-have-limits, kind: Pod, resources: [no-limits], result: fail}
+  - {policy: require-resource-limits, rule: containers-have-limits, kind: Pod, resources: [privileged-driver], result: skip}
+  # disallow-privileged-containers
+  - {policy: disallow-privileged-containers, rule: no-privileged, kind: Pod, resources: [good-pod], result: pass}
+  - {policy: disallow-privileged-containers, rule: no-privileged, kind: Pod, resources: [privileged-tenant], result: fail}
+  - {policy: disallow-privileged-containers, rule: no-privileged, kind: Pod, resources: [privileged-driver], result: skip}
+  # require-harbor-images
+  - {policy: require-harbor-images, rule: images-from-harbor, kind: Pod, resources: [good-pod], result: pass}
+  - {policy: require-harbor-images, rule: images-from-harbor, kind: Pod, resources: [dockerhub-image], result: fail}
+  - {policy: require-harbor-images, rule: images-from-harbor, kind: Pod, resources: [privileged-driver], result: skip}
+  # require-tenant-label
+  - {policy: require-tenant-label, rule: pod-has-tenant, kind: Pod, resources: [good-pod], result: pass}
+  - {policy: require-tenant-label, rule: pod-has-tenant, kind: Pod, resources: [no-tenant-label], result: fail}
+  - {policy: require-tenant-label, rule: namespace-has-tenant, kind: Namespace, resources: [tenant-a], result: pass}
+  - {policy: require-tenant-label, rule: namespace-has-tenant, kind: Namespace, resources: [tenant-unlabelled], result: fail}
+  - {policy: require-tenant-label, rule: namespace-has-tenant, kind: Namespace, resources: [monitoring], result: skip}
+  # disallow-latest-tag
+  - {policy: disallow-latest-tag, rule: disallow-latest, kind: Pod, resources: [good-pod], result: pass}
+  - {policy: disallow-latest-tag, rule: disallow-latest, kind: Pod, resources: [latest-tag], result: fail}
+  - {policy: disallow-latest-tag, rule: require-image-tag, kind: Pod, resources: [good-pod], result: pass}
+  - {policy: disallow-latest-tag, rule: require-image-tag, kind: Pod, resources: [untagged], result: fail}

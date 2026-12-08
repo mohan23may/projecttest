@@ -1,0 +1,16 @@
+# Production keeps 30 days locally; long-term metrics go to the metrics store named in the operations runbook.
+prometheus:
+  prometheusSpec:
+    retention: 30d
+    retentionSize: 450GB
+    replicas: 2
+    storageSpec:
+      volumeClaimTemplate:
+        spec:
+          accessModes: [ReadWriteOnce]
+          resources:
+            requests:
+              storage: 500Gi
+alertmanager:
+  alertmanagerSpec:
+    replicas: 3

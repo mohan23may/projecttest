@@ -1,0 +1,12 @@
+# Target sheet for P1 / P4 / P14 (section 14.5). Placeholder figures until the first P1 run on staging GPUs replaces
+# them; product signs off each change. Keys are GuideLLM output file stems: <test>-<profile>.
+# min_output_tps: output tokens per second for the whole endpoint at the best rate that still meets the latency limits.
+# ttft_p95_ms / itl_p95_ms: limits a benchmark rate must meet to count.
+defaults:
+  ttft_p95_ms: 2000
+  itl_p95_ms: 100
+targets:
+  p1-chat: {min_output_tps: 2500}
+  p1-rag: {min_output_tps: 1200, ttft_p95_ms: 4000}
+  p1-generation: {min_output_tps: 2500}
+  # P4 and P14 are reported, not gated: P4 gives the cache gain per workload, P14 the gap to the external provider.

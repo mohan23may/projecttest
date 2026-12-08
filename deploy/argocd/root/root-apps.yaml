@@ -1,0 +1,58 @@
+# Root Applications (app-of-apps, F.2). Apply once to the management Argo CD:
+#   kubectl apply -n argocd -f deploy/argocd/root/root-apps.yaml
+# Each renders deploy/argocd/platform-apps with its environment's blueprint, which creates that environment's
+# AppProject and ApplicationSet. dev and staging follow main; prod follows the `prod` tag, moved only by
+# .github/workflows/deploy.yml after staging passes and a reviewer approves.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: platform-root-dev
+  namespace: argocd
+  finalizers: [resources-finalizer.argocd.argoproj.io]
+spec:
+  project: default
+  source:
+    repoURL: https://git.platform.example/platform/console.git
+    targetRevision: main
+    path: deploy/argocd/platform-apps
+    helm:
+      valueFiles: [../../environments/dev/blueprint.yaml]
+  destination: {server: https://kubernetes.default.svc, namespace: argocd}
+  syncPolicy:
+    automated: {prune: true, selfHeal: true}
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: platform-root-staging
+  namespace: argocd
+  finalizers: [resources-finalizer.argocd.argoproj.io]
+spec:
+  project: default
+  source:
+    repoURL: https://git.platform.example/platform/console.git
+    targetRevision: main
+    path: deploy/argocd/platform-apps
+    helm:
+      valueFiles: [../../environments/staging/blueprint.yaml]
+  destination: {server: https://kubernetes.default.svc, namespace: argocd}
+  syncPolicy:
+    automated: {prune: true, selfHeal: true}
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: platform-root-prod
+  namespace: argocd
+  finalizers: [resources-finalizer.argocd.argoproj.io]
+spec:
+  project: default
+  source:
+    repoURL: https://git.platform.example/platform/console.git
+    targetRevision: prod
+    path: deploy/argocd/platform-apps
+    helm:
+      valueFiles: [../../environments/prod/blueprint.yaml]
+  destination: {server: https://kubernetes.default.svc, namespace: argocd}
+  # No automated sync: the deploy workflow syncs production in a maintenance window (section 11.2 step 7).
+  syncPolicy: {}

@@ -1,0 +1,35 @@
+# Keycloak (F.3, section 3.8): identity broker federating customer identity providers. The realm, clients and
+# identity-provider links are managed by OpenTofu (infra/modules/keycloak); the console API validates its tokens.
+replicas: 2
+command:
+  - /opt/keycloak/bin/kc.sh
+  - start
+  - --http-enabled=true
+  - --http-port=8080
+  - --hostname-strict=false
+  - --proxy-headers=xforwarded
+  - --metrics-enabled=true
+  - --health-enabled=true
+database:
+  vendor: postgres
+  hostname: keycloak-db-rw.keycloak.svc
+  port: 5432
+  database: keycloak
+  username: keycloak
+  existingSecret: keycloak-db
+  existingSecretKey: password
+# The bootstrap admin comes from the secret store, never from Git.
+extraEnv: |
+  - name: KC_BOOTSTRAP_ADMIN_USERNAME
+    valueFrom: {secretKeyRef: {name: keycloak-admin, key: username}}
+  - name: KC_BOOTSTRAP_ADMIN_PASSWORD
+    valueFrom: {secretKeyRef: {name: keycloak-admin, key: password}}
+resources:
+  limits: {memory: 2Gi}
+  requests: {cpu: 500m, memory: 1Gi}
+podDisruptionBudget:
+  minAvailable: 1
+serviceMonitor:
+  enabled: true
+  labels:
+    release: kube-prometheus-stack

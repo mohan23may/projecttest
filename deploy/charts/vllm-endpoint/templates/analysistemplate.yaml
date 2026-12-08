@@ -1,0 +1,35 @@
+{{- if .Values.rollout.enabled }}
+{{- $sel := printf "namespace=%q,model_name=%q" .Release.Namespace (include "vllm.servedName" .) }}
+# A1.22 canary gate: the canary must keep p95 time to first token and the 5xx share under the limits, measured at
+# the gateway for the canary service, before Argo Rollouts moves more traffic to it.
+apiVersion: argoproj.io/v1alpha1
+kind: AnalysisTemplate
+metadata:
+  name: ttft-and-errors
+  labels:
+    {{- include "vllm.labels" . | nindent 4 }}
+spec:
+  args:
+    - name: canary-hash
+  metrics:
+    - name: ttft-p95
+      interval: 1m
+      count: 5
+      failureLimit: 1
+      successCondition: result[0] <= {{ .Values.rollout.analysis.maxTtftP95Seconds }}
+      provider:
+        prometheus:
+          address: {{ .Values.autoscaling.prometheusAddress }}
+          query: histogram_quantile(0.95, sum by (le) (rate(vllm:time_to_first_token_seconds_bucket{ {{- $sel -}} ,rollouts_pod_template_hash="{{`{{args.canary-hash}}`}}"}[2m])))
+    - name: error-rate
+      interval: 1m
+      count: 5
+      failureLimit: 1
+      successCondition: result[0] <= {{ .Values.rollout.analysis.maxErrorRate }}
+      provider:
+        prometheus:
+          address: {{ .Values.autoscaling.prometheusAddress }}
+          query: >-
+            sum(rate(envoy_cluster_upstream_rq_xx{envoy_response_code_class="5",envoy_cluster_name=~"httproute/{{ .Release.Namespace }}/{{ include "vllm.fullname" . }}/rule/0/backend/1"}[2m]))
+            / clamp_min(sum(rate(envoy_cluster_upstream_rq_total{envoy_cluster_name=~"httproute/{{ .Release.Namespace }}/{{ include "vllm.fullname" . }}/rule/0/backend/1"}[2m])), 1)
+{{- end }}

@@ -1,0 +1,17 @@
+# cert-manager (section 3.4): certificates for the gateway, Harbor and Keycloak. Issuers are in platform-config.
+crds:
+  enabled: true
+  keep: true
+replicaCount: 2
+podDisruptionBudget:
+  enabled: true
+  minAvailable: 1
+resources:
+  limits: {memory: 256Mi}
+  requests: {cpu: 50m, memory: 128Mi}
+prometheus:
+  enabled: true
+  servicemonitor:
+    enabled: true
+    labels:
+      release: kube-prometheus-stack

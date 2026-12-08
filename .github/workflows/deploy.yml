@@ -1,0 +1,181 @@
+# Section 11.2 steps 3 to 7 and the 11.4 release gate: checks, staging through Argo CD, end-to-end and performance
+# tests in staging, then production behind a manual approval, in a maintenance window, with a tested rollback.
+#
+# Production approval: the `production` GitHub environment must require reviewers (repository settings); the job
+# waits for them. Production is deployed by moving the `prod` Git tag, which deploy/argocd/root/root-apps.yaml
+# follows; a rollback moves the tag back (workflow_dispatch with `rollback_to`).
+name: deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      rollback_to:
+        description: "Commit SHA to roll production back to (leave empty for a normal deploy)"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+# One deployment at a time; a newer push waits instead of cancelling a production rollout half way.
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+env:
+  ARGOCD_IMAGE: quay.io/argoproj/argocd:v3.0.6
+  TOFU_VERSION: "1.9.1"
+  K6_IMAGE: grafana/k6:1.0.0
+
+jobs:
+  checks:
+    if: ${{ inputs.rollback_to == '' }}
+    uses: ./.github/workflows/ci.yml
+
+  staging:
+    name: deploy to staging
+    if: ${{ inputs.rollback_to == '' }}
+    needs: checks
+    runs-on: ubuntu-24.04
+    environment: staging
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: opentofu/setup-opentofu@592200bd4b9bbf4772ace78f887668b1aee8f716 # v1.0.5
+        with:
+          tofu_version: ${{ env.TOFU_VERSION }}
+          tofu_wrapper: false
+      - name: Infrastructure (OpenTofu apply, staging)
+        working-directory: infra/environments/staging
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.STATE_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.STATE_SECRET_ACCESS_KEY }}
+          HARBOR_URL: ${{ vars.HARBOR_URL }}
+          HARBOR_USERNAME: ${{ secrets.HARBOR_USERNAME }}
+          HARBOR_PASSWORD: ${{ secrets.HARBOR_PASSWORD }}
+          KEYCLOAK_URL: ${{ vars.KEYCLOAK_URL }}
+          KEYCLOAK_CLIENT_ID: ${{ secrets.KEYCLOAK_CLIENT_ID }}
+          KEYCLOAK_CLIENT_SECRET: ${{ secrets.KEYCLOAK_CLIENT_SECRET }}
+          DNS_UPDATE_SERVER: ${{ vars.DNS_UPDATE_SERVER }}
+          DNS_UPDATE_KEYNAME: ${{ secrets.DNS_UPDATE_KEYNAME }}
+          DNS_UPDATE_KEYALGORITHM: hmac-sha256
+          DNS_UPDATE_KEYSECRET: ${{ secrets.DNS_UPDATE_KEYSECRET }}
+        run: |
+          tofu init -input=false
+          tofu apply -input=false -auto-approve
+      - name: Argo CD sync (staging root, then every staging Application)
+        env:
+          ARGOCD_SERVER: ${{ vars.ARGOCD_SERVER }}
+          ARGOCD_AUTH_TOKEN: ${{ secrets.ARGOCD_AUTH_TOKEN }}
+        run: |
+          argocd() { docker run --rm -e ARGOCD_SERVER -e ARGOCD_AUTH_TOKEN "$ARGOCD_IMAGE" argocd --grpc-web "$@"; }
+          argocd app sync platform-root-staging --revision "$GITHUB_SHA"
+          argocd app wait platform-root-staging --health --timeout 600
+          argocd app sync -l platform.example/environment=staging --async
+          argocd app wait -l platform.example/environment=staging --sync --health --timeout 1800
+
+  e2e-staging:
+    name: end-to-end and performance tests in staging
+    needs: staging
+    runs-on: ubuntu-24.04
+    environment: staging
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 2
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.12"
+      - name: E2 thin slice (F.8) - tenant, cluster, endpoint, one request, one ledger record
+        env:
+          API_URL: ${{ vars.STAGING_API_URL }}
+          OPERATOR_KEY: ${{ secrets.STAGING_OPERATOR_KEY }}
+          THIN_SLICE_TOKEN: ${{ secrets.STAGING_E2E_TOKEN }}
+        run: scripts/thin-slice.sh
+      - name: Did this change touch serving or scheduling? (section 11.2 step 5)
+        id: serving
+        run: |
+          if git diff --name-only HEAD^ HEAD | grep -qE '^(deploy/charts/vllm-endpoint|deploy/components/(keda|kueue|lws|inference-reference|envoy-gateway|ai-gateway)|deploy/argocd/platform-apps/values.yaml|perf/)'; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: P9 API conformance (promptfoo)
+        if: steps.serving.outputs.changed == 'true'
+        env:
+          BASE_URL: ${{ vars.STAGING_INFERENCE_URL }}
+          OPENAI_API_KEY: ${{ secrets.STAGING_INFERENCE_KEY }}
+          MODEL: llama-3.1-8b-instruct
+          PROMPTFOO_DISABLE_TELEMETRY: "1"
+          PROMPTFOO_DISABLE_SHARING: "1"
+        run: npx --yes promptfoo@0.127.0 eval -c perf/promptfoo/promptfooconfig.yaml --no-cache --no-progress-bar
+      - name: P6 step load and cold start (k6), short form
+        if: steps.serving.outputs.changed == 'true'
+        env:
+          BASE_URL: ${{ vars.STAGING_INFERENCE_URL }}
+          API_KEY: ${{ secrets.STAGING_INFERENCE_KEY }}
+        run: |
+          docker run --rm -v "$PWD/perf/k6:/scripts:ro" -e BASE_URL -e API_KEY -e MODEL=llama-3.1-8b-instruct \
+            -e STEP_SECONDS=60 "$K6_IMAGE" run /scripts/p6-step-load-cold-start.js
+
+  production:
+    name: deploy to production (manual approval)
+    needs: e2e-staging
+    if: ${{ always() && (needs.e2e-staging.result == 'success' || inputs.rollback_to != '') }}
+    runs-on: ubuntu-24.04
+    environment: production
+    permissions:
+      contents: write          # moves the `prod` tag
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 0
+      - name: Maintenance window (section 11.2 step 7)
+        if: ${{ inputs.rollback_to == '' }}
+        env:
+          WINDOW: ${{ vars.PROD_MAINTENANCE_WINDOW_UTC }}   # e.g. "13-17": deploys only between 13:00 and 17:00 UTC
+        run: |
+          start=${WINDOW%-*}; end=${WINDOW#*-}; hour=$(date -u +%H)
+          if [ -n "$WINDOW" ] && { [ "$((10#$hour))" -lt "$start" ] || [ "$((10#$hour))" -ge "$end" ]; }; then
+            echo "::error::outside the production maintenance window ($WINDOW UTC)"; exit 1
+          fi
+      - name: Move the prod tag
+        env:
+          TARGET: ${{ inputs.rollback_to != '' && inputs.rollback_to || github.sha }}
+        run: |
+          git rev-parse --verify "$TARGET^{commit}"
+          echo "previous prod: $(git rev-parse --verify -q prod || echo none)"
+          git tag -f prod "$TARGET"
+          git push -f origin refs/tags/prod
+      - uses: opentofu/setup-opentofu@592200bd4b9bbf4772ace78f887668b1aee8f716 # v1.0.5
+        with:
+          tofu_version: ${{ env.TOFU_VERSION }}
+          tofu_wrapper: false
+      - name: Infrastructure (OpenTofu apply, prod, at the prod tag)
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.STATE_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.STATE_SECRET_ACCESS_KEY }}
+          HARBOR_URL: ${{ vars.HARBOR_URL }}
+          HARBOR_USERNAME: ${{ secrets.HARBOR_USERNAME }}
+          HARBOR_PASSWORD: ${{ secrets.HARBOR_PASSWORD }}
+          KEYCLOAK_URL: ${{ vars.KEYCLOAK_URL }}
+          KEYCLOAK_CLIENT_ID: ${{ secrets.KEYCLOAK_CLIENT_ID }}
+          KEYCLOAK_CLIENT_SECRET: ${{ secrets.KEYCLOAK_CLIENT_SECRET }}
+          DNS_UPDATE_SERVER: ${{ vars.DNS_UPDATE_SERVER }}
+          DNS_UPDATE_KEYNAME: ${{ secrets.DNS_UPDATE_KEYNAME }}
+          DNS_UPDATE_KEYALGORITHM: hmac-sha256
+          DNS_UPDATE_KEYSECRET: ${{ secrets.DNS_UPDATE_KEYSECRET }}
+        run: |
+          git checkout prod
+          cd infra/environments/prod
+          tofu init -input=false
+          tofu apply -input=false -auto-approve
+      - name: Argo CD sync (production root, then every production Application)
+        env:
+          ARGOCD_SERVER: ${{ vars.ARGOCD_SERVER }}
+          ARGOCD_AUTH_TOKEN: ${{ secrets.ARGOCD_AUTH_TOKEN }}
+        run: |
+          argocd() { docker run --rm -e ARGOCD_SERVER -e ARGOCD_AUTH_TOKEN "$ARGOCD_IMAGE" argocd --grpc-web "$@"; }
+          argocd app sync platform-root-prod
+          argocd app wait platform-root-prod --health --timeout 600
+          argocd app sync -l platform.example/environment=prod
+          argocd app wait -l platform.example/environment=prod --sync --health --timeout 3600

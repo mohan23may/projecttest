@@ -1,0 +1,32 @@
+# NVIDIA GPU Operator (C.1, A1.24). Drivers, container toolkit, device plugin, MIG manager and GPU feature discovery.
+# DCGM metrics come from the standalone dcgm-exporter component (custom metric list for the tenant dashboards), so
+# the operator's own exporter is off; the DCGM host engine runs here so the exporter and diagnostics share it.
+cdi:
+  enabled: true
+driver:
+  enabled: true
+  # Pinned driver branch for H100/H200/L40S; upgraded on the monthly cycle after staging (section 3.10).
+  version: "570.124.06"
+  upgradePolicy:
+    autoUpgrade: true
+    maxParallelUpgrades: 1
+    drain:
+      enable: true
+      deleteEmptyDir: true
+      timeoutSeconds: 900
+toolkit:
+  enabled: true
+devicePlugin:
+  enabled: true
+dcgm:
+  enabled: true
+dcgmExporter:
+  enabled: false
+migManager:
+  enabled: true
+nfd:
+  enabled: true
+operator:
+  resources:
+    limits: {memory: 512Mi}
+    requests: {cpu: 100m, memory: 256Mi}

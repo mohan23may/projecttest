@@ -1,0 +1,20 @@
+{{- if .Values.monitoring.podMonitor }}
+# vLLM's Prometheus metrics (queue depth, time to first token, tokens, KV and prefix cache) feed the tenant
+# dashboard (F.6), the autoscaler (A1.16) and the canary analysis (A1.22).
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: {{ include "vllm.fullname" . }}
+  labels:
+    {{- include "vllm.labels" . | nindent 4 }}
+spec:
+  selector:
+    matchLabels:
+      {{- include "vllm.selectorLabels" . | nindent 6 }}
+  podMetricsEndpoints:
+    - port: http
+      path: /metrics
+      interval: {{ .Values.monitoring.interval }}
+  # rollouts-pod-template-hash lets the canary analysis read the canary's own metrics.
+  podTargetLabels: [platform.example/tenant, rollouts-pod-template-hash]
+{{- end }}

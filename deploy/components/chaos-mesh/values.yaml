@@ -1,0 +1,10 @@
+# Chaos Mesh (P11, staging only): pod-kill and GPU-node failure experiments in perf/chaos run against staging
+# endpoints under load. Only namespaces annotated chaos-mesh.org/inject=enabled can be targeted.
+controllerManager:
+  replicaCount: 1
+  enableFilterNamespace: true
+chaosDaemon:
+  runtime: containerd
+  socketPath: /run/containerd/containerd.sock
+dashboard:
+  create: false

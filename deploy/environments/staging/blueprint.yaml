@@ -1,0 +1,39 @@
+# Staging (section 11.1): a small real GPU pool mirroring the production blueprint. Every change passes here first.
+# It also runs the A1.10 portability reference and Chaos Mesh for the P5 and P11 tests.
+environment: staging
+revision: main
+clusterSelector:
+  platform.example/environment: staging
+syncPolicy: {automated: true, prune: true, selfHeal: true}
+enabled:
+  - cilium
+  - gpu-operator
+  - network-operator
+  - dcgm-exporter
+  - node-problem-detector
+  - kyverno
+  - kyverno-policies
+  - cert-manager
+  - external-secrets
+  - platform-config
+  - kube-prometheus-stack
+  - loki
+  - opentelemetry-collector
+  - platform-dashboards
+  - envoy-gateway
+  - harbor
+  - keycloak
+  - kueue
+  - slurm-operator
+  - jupyterhub
+  - mlflow
+  - keda
+  - lws
+  - argo-rollouts
+  - ai-gateway-crds
+  - ai-gateway
+  - kserve-crd
+  - kserve
+  - inference-reference
+  - inference-reference-pool
+  - chaos-mesh

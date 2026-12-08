@@ -1,0 +1,23 @@
+# A1.10 portability reference (staging): four Llama 3.1 8B replicas behind the Gateway API Inference Extension
+# pool `reference-llama-8b`, scheduled by the llm-d endpoint picker (deploy/components/inference-reference).
+# Fixed replica count so P5 compares routing, not autoscaling.
+tenant: platform
+model:
+  servedName: llama-3.1-8b-instruct
+  uri: s3://models/meta-llama/Llama-3.1-8B-Instruct
+gpu:
+  product: NVIDIA-H100-80GB-HBM3
+  count: 1
+engine:
+  maxModelLen: 32768
+  kvCacheDtype: fp8
+  prefixCaching: true
+streamer:
+  enabled: true
+replicas: 4
+autoscaling:
+  enabled: false
+gateway:
+  hostname: reference-llmd.inference.platform.example
+  backend: inferencePool
+  inferencePoolName: reference-llama-8b

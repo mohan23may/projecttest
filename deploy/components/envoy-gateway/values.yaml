@@ -1,0 +1,23 @@
+# Envoy Gateway (section 3.2): ingress and API gateway for platform services and the HTTPRoutes of vLLM endpoints.
+# The GatewayClass and the shared Gateway are in platform-config. The Gateway API Inference Extension needs the
+# backend extension for InferencePool; Envoy Gateway enables it through extensionApis.
+deployment:
+  replicas: 2
+  envoyGateway:
+    resources:
+      limits: {memory: 1Gi}
+      requests: {cpu: 100m, memory: 256Mi}
+podDisruptionBudget:
+  minAvailable: 1
+config:
+  envoyGateway:
+    gateway:
+      controllerName: gateway.envoyproxy.io/gatewayclass-controller
+    provider:
+      type: Kubernetes
+    logging:
+      level:
+        default: info
+    extensionApis:
+      enableBackend: true
+      enableEnvoyPatchPolicy: true

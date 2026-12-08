@@ -1,0 +1,39 @@
+# node-problem-detector (A1.24): turns GPU Xid errors and kernel faults into node conditions. The fleet controller
+# (or the Cluster API / Rafay remediation) cordons, drains and replaces nodes with GPUProblem=True under live traffic;
+# the P11 Chaos Mesh drain experiment exercises the same path.
+settings:
+  custom_monitor_definitions:
+    gpu-xid-monitor.json: |
+      {
+        "plugin": "kmsg",
+        "logPath": "/dev/kmsg",
+        "lookback": "5m",
+        "bufferSize": 10,
+        "source": "gpu-xid-monitor",
+        "conditions": [
+          {"type": "GPUProblem", "reason": "GPUIsHealthy", "message": "no fatal Xid seen"}
+        ],
+        "rules": [
+          {"type": "permanent", "condition": "GPUProblem", "reason": "GPUFellOffBus",
+           "pattern": "NVRM: Xid \\(PCI:[^)]*\\): 79,.*"},
+          {"type": "permanent", "condition": "GPUProblem", "reason": "GPUUncorrectableECC",
+           "pattern": "NVRM: Xid \\(PCI:[^)]*\\): (48|63|64|94|95),.*"},
+          {"type": "temporary", "reason": "GPUXidError",
+           "pattern": "NVRM: Xid \\(PCI:[^)]*\\): [0-9]+,.*"}
+        ]
+      }
+  log_monitors:
+    - /config/kernel-monitor.json
+    - /config/readonly-monitor.json
+    - /custom-config/gpu-xid-monitor.json
+resources:
+  limits: {memory: 160Mi}
+  requests: {cpu: 20m, memory: 64Mi}
+tolerations:
+  - operator: Exists
+metrics:
+  enabled: true
+  serviceMonitor:
+    enabled: true
+    additionalLabels:
+      release: kube-prometheus-stack

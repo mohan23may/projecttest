@@ -1,0 +1,24 @@
+# A1.2 template: Qwen2.5 7B Instruct on one L40S 48GB (the lower-cost GPU for small models).
+model:
+  servedName: qwen2.5-7b-instruct
+  uri: s3://models/Qwen/Qwen2.5-7B-Instruct
+gpu:
+  product: NVIDIA-L40S
+  count: 1
+resources:
+  limits: {memory: 48Gi}
+  requests: {cpu: "8", memory: 32Gi}
+shmSize: 8Gi
+engine:
+  tensorParallelSize: 1
+  maxModelLen: 16384
+  gpuMemoryUtilization: 0.92
+  maxNumSeqs: 128
+  kvCacheDtype: fp8
+streamer:
+  enabled: true
+autoscaling:
+  minReplicas: 1
+  maxReplicas: 6
+  waitingRequestsPerReplica: 8
+  ttftP95Seconds: 1.0

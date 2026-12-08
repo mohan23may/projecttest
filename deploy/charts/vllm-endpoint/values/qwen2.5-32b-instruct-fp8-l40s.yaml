@@ -1,0 +1,25 @@
+# A1.2 / A1.12 template: Qwen2.5 32B Instruct quantised to FP8 with LLM Compressor (about 33 GB of weights), tensor
+# parallel over 2 L40S. Ships only after the A1.13 quality gate (perf/lm-eval) passes against the BF16 model.
+model:
+  servedName: qwen2.5-32b-instruct
+  uri: s3://models/platform/Qwen2.5-32B-Instruct-FP8-dynamic
+gpu:
+  product: NVIDIA-L40S
+  count: 2
+resources:
+  limits: {memory: 96Gi}
+  requests: {cpu: "16", memory: 64Gi}
+engine:
+  tensorParallelSize: 2
+  maxModelLen: 16384
+  gpuMemoryUtilization: 0.92
+  maxNumSeqs: 128
+  quantization: fp8
+  kvCacheDtype: fp8
+streamer:
+  enabled: true
+autoscaling:
+  minReplicas: 1
+  maxReplicas: 4
+  waitingRequestsPerReplica: 8
+  ttftP95Seconds: 2.0

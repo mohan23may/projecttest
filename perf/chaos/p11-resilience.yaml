@@ -1,0 +1,111 @@
+# P11: resilience under load with Chaos Mesh v2.7.2 (staging only; the chaos-mesh component is not enabled in prod).
+# Run while k6 P13 (or P6 steps) loads the reference endpoint; pass when the service level holds and the endpoint
+# recovers without a person (replica restarted by the Deployment, pods rescheduled after the node drain).
+#   kubectl apply -f perf/chaos/p11-resilience.yaml     # creates the experiments in namespace chaos-mesh
+#   kubectl -n chaos-mesh get workflow p11-gpu-node-loss -o yaml   # status per step
+# TARGET_NODE_LABEL: the drain step takes the first Ready node with the label below (a staging GPU node).
+---
+# 1. Replica loss: kill one vLLM pod of the reference endpoint every 10 minutes for an hour.
+apiVersion: chaos-mesh.org/v1alpha1
+kind: Schedule
+metadata:
+  name: p11-replica-kill
+  namespace: chaos-mesh
+spec:
+  schedule: "*/10 * * * *"
+  historyLimit: 6
+  concurrencyPolicy: Forbid
+  type: PodChaos
+  podChaos:
+    action: pod-kill
+    mode: one
+    selector:
+      namespaces: [inference-reference]
+      labelSelectors:
+        app.kubernetes.io/name: vllm-endpoint
+---
+# 2. GPU node loss: drain one GPU node (evicting its vLLM pods), hold, then uncordon. Chaos Mesh has no node-drain
+# fault, so the workflow runs kubectl in a Task step with a service account limited to node cordon and pod eviction.
+apiVersion: chaos-mesh.org/v1alpha1
+kind: Workflow
+metadata:
+  name: p11-gpu-node-loss
+  namespace: chaos-mesh
+spec:
+  entry: entry
+  templates:
+    - name: entry
+      templateType: Serial
+      deadline: 60m
+      children: [drain-gpu-node, hold, uncordon-gpu-node]
+    - name: drain-gpu-node
+      templateType: Task
+      deadline: 15m
+      task:
+        container:
+          name: drain
+          image: harbor.platform.example/dockerhub/bitnami/kubectl:1.33.1
+          command:
+            - /bin/sh
+            - -ec
+            - |
+              node=$(kubectl get nodes -l nvidia.com/gpu.present=true,platform.example/chaos-target=true \
+                -o jsonpath='{.items[0].metadata.name}')
+              test -n "$node"
+              echo "draining $node"
+              kubectl drain "$node" --ignore-daemonsets --delete-emptydir-data --timeout=10m
+          resources:
+            requests: {cpu: 50m, memory: 64Mi}
+            limits: {memory: 128Mi}
+    - name: hold
+      templateType: Suspend
+      deadline: 20m
+    - name: uncordon-gpu-node
+      templateType: Task
+      deadline: 5m
+      task:
+        container:
+          name: uncordon
+          image: harbor.platform.example/dockerhub/bitnami/kubectl:1.33.1
+          command:
+            - /bin/sh
+            - -ec
+            - |
+              for node in $(kubectl get nodes -l nvidia.com/gpu.present=true,platform.example/chaos-target=true \
+                -o jsonpath='{.items[*].metadata.name}'); do kubectl uncordon "$node"; done
+          resources:
+            requests: {cpu: 50m, memory: 64Mi}
+            limits: {memory: 128Mi}
+---
+# The Task pods run with the namespace's default service account (Chaos Mesh v2.7 Task containers take no
+# serviceAccountName), so the drain rights are bound to that account in chaos-mesh only.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: p11-node-drain
+rules:
+  - apiGroups: [""]
+    resources: [nodes]
+    verbs: [get, list, patch]
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [get, list]
+  - apiGroups: [""]
+    resources: [pods/eviction]
+    verbs: [create]
+  - apiGroups: [apps]
+    resources: [daemonsets]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: p11-node-drain
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: p11-node-drain
+subjects:
+  - kind: ServiceAccount
+    name: default
+    namespace: chaos-mesh

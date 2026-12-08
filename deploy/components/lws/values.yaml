@@ -1,0 +1,10 @@
+# LeaderWorkerSet (A1.2): multi-node vLLM replicas (tensor parallel inside a node, pipeline parallel across nodes)
+# for models that do not fit one node. Used by deploy/charts/vllm-endpoint when `multiNode.enabled`.
+enablePrometheus: true
+enableCertManager: true
+replicaCount: 2
+image:
+  manager:
+    repository: registry.k8s.io/lws/lws
+    tag: v0.6.2
+    pullPolicy: IfNotPresent
