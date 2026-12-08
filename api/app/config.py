@@ -40,3 +40,23 @@ LOCAL_TRAINER = os.getenv("LOCAL_TRAINER", "")             # path to train_lora.
 LOCAL_TRAIN_PYTHON = os.getenv("LOCAL_TRAIN_PYTHON", "")   # Python with torch, transformers, peft; empty: this one
 LOCAL_DEVICE = os.getenv("LOCAL_DEVICE", "auto")           # auto | cuda | mps | cpu
 MAX_UPLOAD_MB = int(os.getenv("MAX_UPLOAD_MB", "500"))
+
+# AI workloads (app/products/workloads, programme document section 8, A2.1 to A2.8).
+SLURM_ADAPTER = os.getenv("SLURM_ADAPTER", "mock")                 # mock | slurmrestd
+SLURM_REST_URL = os.getenv("SLURM_REST_URL", "http://localhost:6820")
+SLURM_REST_API_VERSION = os.getenv("SLURM_REST_API_VERSION", "v0.0.40")
+SLURM_REST_USER = os.getenv("SLURM_REST_USER", "slurm")
+SLURM_REST_TOKEN_ENV = os.getenv("SLURM_REST_TOKEN_ENV", "SLURM_JWT")   # NAME of the variable holding the JWT; not stored
+MOCK_SLURM_QUEUED_SECONDS = float(os.getenv("MOCK_SLURM_QUEUED_SECONDS", "2"))
+MOCK_SLURM_RUNNING_SECONDS = float(os.getenv("MOCK_SLURM_RUNNING_SECONDS", "30"))
+SHARED_FS_ADAPTER = os.getenv("SHARED_FS_ADAPTER", "mock")         # mock | vast
+WORKLOAD_JOB_ADAPTER = os.getenv("WORKLOAD_JOB_ADAPTER", "mock")   # mock | k8s
+KUBE_API_URL = os.getenv("KUBE_API_URL", "https://kubernetes.default.svc")
+KUBE_TOKEN_ENV = os.getenv("KUBE_TOKEN_ENV", "KUBE_TOKEN")         # NAME of the variable holding the bearer token
+MOCK_WORKLOAD_RUNNING_SECONDS = float(os.getenv("MOCK_WORKLOAD_RUNNING_SECONDS", "30"))
+WORKSPACE_ADAPTER = os.getenv("WORKSPACE_ADAPTER", "mock")         # mock | jupyterhub
+JUPYTERHUB_URL = os.getenv("JUPYTERHUB_URL", "http://localhost:8081")
+JUPYTERHUB_TOKEN_ENV = os.getenv("JUPYTERHUB_TOKEN_ENV", "JUPYTERHUB_API_TOKEN")
+TRACKING_ADAPTER = os.getenv("TRACKING_ADAPTER", "mock")           # mock | mlflow (uses MLFLOW_TRACKING_URI)
+EMBEDDING_ADAPTER = os.getenv("EMBEDDING_ADAPTER", "hashing")      # hashing (deterministic, local)
+VECTOR_STORE = os.getenv("VECTOR_STORE", "sql")                    # sql (JSON vectors in the console DB) | pgvector | vast

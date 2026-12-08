@@ -1,0 +1,41 @@
+{
+  "jobs": [
+    {
+      "account": "root",
+      "cluster": "lab",
+      "comment": {"administrator": "", "job": "console:job-abc", "system": ""},
+      "job_id": 4242,
+      "name": "pretrain",
+      "partition": "gpu",
+      "state": {"current": ["COMPLETED"], "reason": "None"},
+      "time": {"elapsed": 3600, "eligible": 1765180790, "end": 1765184400, "start": 1765180800, "submission": 1765180790,
+               "suspended": 0, "limit": {"set": true, "infinite": false, "number": 60}},
+      "tres": {
+        "allocated": [
+          {"type": "cpu", "name": "", "id": 1, "count": 64},
+          {"type": "mem", "name": "", "id": 2, "count": 524288},
+          {"type": "node", "name": "", "id": 4, "count": 2},
+          {"type": "gres", "name": "gpu", "id": 1001, "count": 16}
+        ],
+        "requested": [{"type": "gres", "name": "gpu", "id": 1001, "count": 16}]
+      },
+      "user": "dev-1a2b3c"
+    },
+    {
+      "account": "root",
+      "cluster": "lab",
+      "comment": {"administrator": "", "job": "", "system": ""},
+      "job_id": 4243,
+      "name": "interactive",
+      "partition": "gpu",
+      "state": {"current": ["RUNNING"], "reason": "None"},
+      "time": {"elapsed": 600, "end": 0, "start": 1765184000, "submission": 1765183990, "suspended": 0,
+               "limit": {"set": true, "infinite": false, "number": 120}},
+      "tres": {"allocated": [{"type": "gres", "name": "gpu:h200", "id": 1002, "count": 8}, {"type": "cpu", "name": "", "id": 1, "count": 32}]},
+      "user": "dev-1a2b3c"
+    }
+  ],
+  "meta": {"plugin": {"type": "openapi/slurmdbd", "data_parser": "data_parser/v0.0.40"}},
+  "errors": [],
+  "warnings": []
+}

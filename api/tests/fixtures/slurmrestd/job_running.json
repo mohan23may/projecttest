@@ -1,0 +1,26 @@
+{
+  "jobs": [
+    {
+      "account": "",
+      "batch_flag": true,
+      "comment": "console:job-abc",
+      "job_id": 4242,
+      "job_state": ["RUNNING"],
+      "name": "pretrain",
+      "nodes": "gpu-[0-1]",
+      "node_count": {"set": true, "infinite": false, "number": 2},
+      "partition": "gpu",
+      "start_time": {"set": true, "infinite": false, "number": 1765180800},
+      "end_time": {"set": true, "infinite": false, "number": 1765184400},
+      "submit_time": {"set": true, "infinite": false, "number": 1765180790},
+      "time_limit": {"set": true, "infinite": false, "number": 60},
+      "tres_alloc_str": "cpu=64,mem=512G,node=2,billing=64,gres/gpu=16",
+      "user_name": "dev-1a2b3c"
+    }
+  ],
+  "last_backfill": {"set": true, "infinite": false, "number": 1765180795},
+  "last_update": {"set": true, "infinite": false, "number": 1765180900},
+  "meta": {"plugin": {"type": "openapi/slurmctld", "data_parser": "data_parser/v0.0.40"}},
+  "errors": [],
+  "warnings": []
+}
