@@ -5,7 +5,7 @@ from .conftest import ADMIN, DEV, OTHER
 from .inference_helpers import BASE, chat, clock, dedicated, new_key, q, rival, signup  # noqa: F401
 
 
-def own_model(client, project, name="support-bot", base="meta-llama/Llama-3.1-8B-Instruct", uri="s3://acme/bot/v1"):
+def own_model(client, project, name="support-bot", base="meta-llama/Llama-3.1-8B-Instruct", uri="s3://harbour/bot/v1"):
     body = {"name": name, **({"base_model": base} if base else {})}
     m = client.post("/v1/models", params=q(project), json=body, headers=DEV).json()
     v = client.post(f"/v1/models/{m['id']}/versions", params=q(project), json={"artifact_uri": uri}, headers=DEV).json()
@@ -37,7 +37,7 @@ def test_unapproved_licence_cannot_be_deployed(client, project):
     client.put(f"{BASE}/models/{m['id']}/provenance", params=q(project), json={"licence_id": "CC-BY-NC-4.0"}, headers=DEV)
     assert deploy(client, project, ep["id"], v["id"]).json()["error"]["code"] == "licence_not_approved"
     p = client.put(f"{BASE}/models/{m['id']}/provenance", params=q(project), headers=DEV, json={
-        "licence_id": "Apache-2.0", "source_repo": "acme/nc-model", "revision": "v1", "sha256": "a" * 64,
+        "licence_id": "Apache-2.0", "source_repo": "harbour/nc-model", "revision": "v1", "sha256": "a" * 64,
         "model_card": {"intended_use": "triage notes"}}).json()
     assert p["approved"] and p["basis"] == "provenance_record"
     assert deploy(client, project, ep["id"], v["id"]).status_code == 200
@@ -107,7 +107,7 @@ def test_a1_22_pipeline_runs_every_step_to_a_canary(client, project):
         ("licence_gate", "passed"), ("quantise", "passed"), ("benchmark", "passed"), ("quality_gate", "passed"),
         ("parser_tests", "passed"), ("canary_release", "passed")]
     steps = {s["step"]: s["detail"] for s in run["steps"]}
-    assert steps["quantise"]["artifact_uri"] == "s3://acme/bot/v1-fp8"
+    assert steps["quantise"]["artifact_uri"] == "s3://harbour/bot/v1-fp8"
     assert steps["quality_gate"]["delta"] == 0.004 and steps["parser_tests"]["parser"] == "llama3_json"
     endpoint = client.get(f"/v1/endpoints/{ep['id']}", params=q(project), headers=DEV).json()
     assert endpoint["canary"]["canary_version_id"] == run["candidate_version_id"]
@@ -126,7 +126,7 @@ def test_pipeline_stops_at_the_first_failure(client, project):
     versions = client.get(f"/v1/models/{m['id']}/versions", params=q(project), headers=DEV).json()["items"]
     assert {x["stage"] for x in versions if x["id"] == run["candidate_version_id"]} == {"candidate"}   # never approved
 
-    run = onboard(client, project, ep, v, licence={"licence_id": "CC-BY-NC-4.0", "source_repo": "acme/bot"})
+    run = onboard(client, project, ep, v, licence={"licence_id": "CC-BY-NC-4.0", "source_repo": "harbour/bot"})
     assert [s["status"] for s in run["steps"]] == ["failed"] + ["not_run"] * 5
     assert run["steps"][0]["error"]["code"] == "licence_not_approved" and run["candidate_version_id"] is None
 

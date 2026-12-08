@@ -72,7 +72,7 @@ def test_error_envelope_becomes_typed_exceptions(world, sdk, http, client_for):
     with pytest.raises(ValidationError) as e:                       # the envelope with 422
         sdk.clusters.create(p["id"], "c9", "no-such-shape")
     assert e.value.code == "invalid_request"
-    outsider = client_for(token="dev:app@acme.test")         # no role in the project: it stays hidden
+    outsider = client_for(token="dev:app@harbourbank.test")         # no role in the project: it stays hidden
     with pytest.raises(NotFound):
         outsider.endpoints.list(p["id"])
     with pytest.raises(PermissionDenied) as e:                      # a service outside the organisation's plan
@@ -152,7 +152,7 @@ def test_batch_submit_status_results(world, sdk, http, client_for):
 
 
 def test_tenant_isolation(world, sdk, http, client_for):
-    """Another organisation's token sees none of Acme's resources (house rule 2)."""
+    """Another organisation's token sees none of Harbour Bank's resources (house rule 2)."""
     p = world["project"]
     ep = sdk.endpoints.create(p["id"], "chat", gpu_type="H200")
     a = sdk.bare_metal.order(p["id"], "box", "H200")

@@ -9,7 +9,7 @@ from app.products.platform import adapters as pa
 from app.products.platform.catalogue import get_catalogue
 
 from .conftest import ADMIN, APP, DEV, OTHER
-from .platform_util import OPERATOR, acme_project, clock, err, get_cluster, make_cluster, q  # noqa: F401
+from .platform_util import OPERATOR, bank_project, clock, err, get_cluster, make_cluster, q  # noqa: F401
 
 
 def advance(clock, seconds=31):
@@ -17,7 +17,7 @@ def advance(clock, seconds=31):
 
 
 def test_cluster_lifecycle_leaves_no_orphans(client, clock):                                      # E4
-    p = acme_project(client)
+    p = bank_project(client)
     mock = pa.get_clusters()
     c = make_cluster(client, p, shape="k8s-h200-small")
     assert (c["status"], c["nodes"], c["gpus"], c["region"], c["version"]) == ("provisioning", 1, 8, "au-syd-1", "1.32")
@@ -54,7 +54,7 @@ def test_cluster_lifecycle_leaves_no_orphans(client, clock):                    
 
 
 def test_two_clusters_delete_one_keeps_the_other(client, clock):
-    p = acme_project(client)
+    p = bank_project(client)
     a = make_cluster(client, p, name="aa")
     b = make_cluster(client, p, name="bb", shape="k8s-h100-small")
     client.delete(f"/v1/platform/clusters/{a['id']}", params=q(p), headers=ADMIN)
@@ -63,7 +63,7 @@ def test_two_clusters_delete_one_keeps_the_other(client, clock):
 
 
 def test_shape_version_and_name_validation(client, clock):
-    p = acme_project(client)
+    p = bank_project(client)
     assert err(client.post("/v1/platform/clusters", params=q(p), json={"name": "x1", "shape": "huge"}, headers=ADMIN)) == "invalid_request"
     assert err(client.post("/v1/platform/clusters", params=q(p), json={"name": "x1", "shape": "k8s-h200-small", "nodes": 9}, headers=ADMIN)) == "invalid_request"
     assert err(client.post("/v1/platform/clusters", params=q(p), json={"name": "x1", "shape": "k8s-h200-small", "version": "1.20"}, headers=ADMIN)) == "invalid_request"
@@ -74,7 +74,7 @@ def test_shape_version_and_name_validation(client, clock):
 
 
 def test_roles(client, clock):
-    p = acme_project(client)
+    p = bank_project(client)
     groups = {g["name"]: g["id"] for g in client.get("/v1/groups", headers=ADMIN).json()}
     client.post(f"/v1/projects/{p['id']}/role-bindings", json={"principal_type": "group", "principal_id": groups["Applications"],
                                                                 "role": "viewer"}, headers=ADMIN)
@@ -85,7 +85,7 @@ def test_roles(client, clock):
 
 
 def test_upgrade_failure_and_rollback(client, clock):                                               # C.7
-    p = acme_project(client)
+    p = bank_project(client)
     c = make_cluster(client, p)
     advance(clock)
     url = f"/v1/platform/clusters/{c['id']}"
@@ -110,7 +110,7 @@ def test_upgrade_failure_and_rollback(client, clock):                           
 
 
 def test_node_failure_drill_recovers_within_slo(client, clock):                                       # E10
-    p = acme_project(client)
+    p = bank_project(client)
     c = make_cluster(client, p, shape="k8s-h200-medium")
     advance(clock)
     nodes_before = {r for r, v in pa.get_clusters().inventory.items() if v["kind"] == "node"}
@@ -131,7 +131,7 @@ def test_node_failure_drill_recovers_within_slo(client, clock):                 
 
 
 def test_region_outage_and_failover(client, clock):                                                   # C.12, E10
-    p = acme_project(client)
+    p = bank_project(client)
     c = make_cluster(client, p)
     advance(clock)
     client.post("/v1/internal/platform/drills/region-outage", json={"region": "au-syd-1"}, headers=OPERATOR)
@@ -152,7 +152,7 @@ def test_region_outage_and_failover(client, clock):                             
 
 
 def test_placement_in_second_region(client, clock):                                                    # C.12
-    p = acme_project(client)
+    p = bank_project(client)
     c = make_cluster(client, p, region="au-mel-1")
     assert c["region"] == "au-mel-1"
     assert err(client.post("/v1/platform/clusters", params=q(p), json={"name": "x9", "shape": "k8s-h200-small", "region": "mars-1"},
@@ -160,7 +160,7 @@ def test_placement_in_second_region(client, clock):                             
 
 
 def test_tenant_isolation_for_clusters(client, clock):                                                 # E3
-    p = acme_project(client)
+    p = bank_project(client)
     c = make_cluster(client, p)
     for call in (lambda: client.get("/v1/platform/clusters", params=q(p), headers=OTHER),
                  lambda: client.get(f"/v1/platform/clusters/{c['id']}", params=q(p), headers=OTHER),

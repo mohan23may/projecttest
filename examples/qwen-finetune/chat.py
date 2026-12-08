@@ -1,7 +1,7 @@
 """Ask the fine-tuned model a question: the base model with the LoRA adapter from train_lora.py.
 
-    python chat.py "How do I change my appointment?"
-    python chat.py --no-adapter "How do I change my appointment?"     # the base model, for comparison
+    python chat.py "How do I order a replacement card?"
+    python chat.py --no-adapter "How do I order a replacement card?"     # the base model, for comparison
 """
 import argparse
 import json

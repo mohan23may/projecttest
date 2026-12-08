@@ -33,11 +33,11 @@ def count(table) -> int:
 
 @pytest.fixture()
 def bm_project(client, clock):
-    """Acme entitled to bare metal; a project with bare metal, inference and serverless, and a 24-GPU quota."""
+    """Harbour Bank entitled to bare metal; a project with bare metal, inference and serverless, and a 24-GPU quota."""
     orc.get_orchestration().clock = clock
-    acme = client.get("/v1/organisation", headers=ADMIN).json()["id"]
+    harbour = client.get("/v1/organisation", headers=ADMIN).json()["id"]
     services = ["bare_metal", "k8s", "slurm", "gpu_instances", "jobs", "models", "inference", "serverless"]
-    assert client.put(f"/v1/internal/organisations/{acme}/entitlements", json={"services": services}, headers=OPERATOR).status_code == 200
+    assert client.put(f"/v1/internal/organisations/{harbour}/entitlements", json={"services": services}, headers=OPERATOR).status_code == 200
     groups = {g["name"]: g["id"] for g in client.get("/v1/groups", headers=ADMIN).json()}
     cluster = client.get("/v1/clusters", headers=ADMIN).json()[0]
     p = client.post("/v1/projects", headers=ADMIN, json={
@@ -156,13 +156,13 @@ def test_unrated_usage_shows_as_pending(client, project, clock):
 
 
 def test_synced_contract_price_for_one_organisation_only(client, project, clock):            # test 22
-    acme = client.get("/v1/organisation", headers=ADMIN).json()["id"]
-    bl.get_billing().set_contract_price(acme, "gpu.H200.serving", Decimal("2.00"))
+    harbour = client.get("/v1/organisation", headers=ADMIN).json()["id"]
+    bl.get_billing().set_contract_price(harbour, "gpu.H200.serving", Decimal("2.00"))
     org, p, who = rival_org(client)
     collect(client)
     with SessionLocal() as db:
         contract = list(db.scalars(select(models.PriceCache).where(models.PriceCache.organisation_id.is_not(None))))
-        assert [(c.organisation_id, c.sku, c.unit_price) for c in contract] == [(acme, "gpu.H200.serving", "2.00")]
+        assert [(c.organisation_id, c.sku, c.unit_price) for c in contract] == [(harbour, "gpu.H200.serving", "2.00")]
     mine = {x["sku"]: x for x in client.get("/v1/prices", headers=DEV).json()["prices"]}
     theirs = {x["sku"]: x for x in client.get("/v1/prices", headers=who).json()["prices"]}
     assert (mine["gpu.H200.serving"]["unit_price"], mine["gpu.H200.serving"]["contract_price"]) == (2.0, True)
@@ -195,7 +195,7 @@ def test_bare_metal_access_and_quota(client, bm_project, project, clock):
 
 def test_ledger_never_takes_another_tenants_usage(client, project, clock):
     """A metering adapter that returned another organisation's line must not put it in this organisation's ledger."""
-    acme = client.get("/v1/organisation", headers=ADMIN).json()["id"]
+    harbour = client.get("/v1/organisation", headers=ADMIN).json()["id"]
 
     class Leaky:
         def compute_usage(self, org_id, start, end):
@@ -208,7 +208,7 @@ def test_ledger_never_takes_another_tenants_usage(client, project, clock):
 
     mt._instance = Leaky()
     out = collect(client)
-    assert out["usage"][acme]["events"] == 0
+    assert out["usage"][harbour]["events"] == 0
     assert count(models.UsageEvent) == 0
 
 

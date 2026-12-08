@@ -61,7 +61,7 @@ Start-Process "http://localhost:$WebPort"
 
 Write-Host ""
 Write-Host "The console is at http://localhost:$WebPort" -ForegroundColor Green
-Write-Host "Sign in as dev@acme.test, open the project my-lab, and follow the six steps at the top of the page."
+Write-Host "Sign in as dev@harbourbank.test, open the project my-lab, and follow the six steps at the top of the page."
 Write-Host "Press Enter here to stop everything."
 Read-Host | Out-Null
 taskkill /T /F /PID $web.Id 2>$null | Out-Null

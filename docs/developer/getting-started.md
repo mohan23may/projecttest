@@ -8,17 +8,17 @@ Production: your organisation's API URL and an access token from the console. De
     python -m venv .venv && .venv/bin/pip install -r requirements.txt
     AUTH_MODE=mock .venv/bin/uvicorn app.main:app --port 8000
 
-The development API seeds an organisation "Acme Health" with an admin `admin@acme.test`; its token is
-`dev:admin@acme.test`. An operator entitles the organisation to the services you will use (on the development API):
+The development API seeds an organisation "Harbour Bank" with an admin `admin@harbourbank.test`; its token is
+`dev:admin@harbourbank.test`. An operator entitles the organisation to the services you will use (on the development API):
 
-    ORG=$(curl -s -H "Authorization: Bearer dev:admin@acme.test" localhost:8000/v1/organisation | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')
+    ORG=$(curl -s -H "Authorization: Bearer dev:admin@harbourbank.test" localhost:8000/v1/organisation | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')
     curl -s -X PUT localhost:8000/v1/internal/organisations/$ORG/entitlements -H "X-Operator-Key: dev-operator-key" \
       -H "Content-Type: application/json" -d '{"services": ["k8s", "slurm", "gpu_instances", "models", "inference", "serverless", "bare_metal"]}'
 
 ## 2. Point the tools at it
 
     export AICLOUD_API_URL=http://localhost:8000
-    export AICLOUD_TOKEN=dev:admin@acme.test          # never commit tokens; use your shell or a secret manager
+    export AICLOUD_TOKEN=dev:admin@harbourbank.test          # never commit tokens; use your shell or a secret manager
 
 ## 3. Deploy a model and call it
 

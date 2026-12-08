@@ -7,7 +7,7 @@ LLAMA = "llama-3.1-8b-instruct"
 def test_login_stores_url_and_env_name_but_no_secret(cli, tmp_path):
     code, out, err = cli("login", "--api-url", "http://testserver")
     assert code == 0, err
-    assert "Acme Health" in out and "$AICLOUD_TOKEN" in err
+    assert "Harbour Bank" in out and "$AICLOUD_TOKEN" in err
     cfg = json.loads((tmp_path / "config.json").read_text())
     assert cfg == {"api_url": "http://testserver", "token_env": "AICLOUD_TOKEN"}       # no token on disk
     assert "dev:admin" not in (tmp_path / "config.json").read_text()
@@ -17,10 +17,10 @@ def test_login_stores_url_and_env_name_but_no_secret(cli, tmp_path):
 
 
 def test_login_with_explicit_token_is_stored_owner_only(cli, tmp_path):
-    code, _, err = cli("login", "--token", "dev:dev@acme.test", env={"AICLOUD_TOKEN": ""})
+    code, _, err = cli("login", "--token", "dev:dev@harbourbank.test", env={"AICLOUD_TOKEN": ""})
     assert code == 0 and "config file" in err, err
     path = tmp_path / "config.json"
-    assert json.loads(path.read_text())["token"] == "dev:dev@acme.test" and oct(path.stat().st_mode & 0o777) == "0o600"
+    assert json.loads(path.read_text())["token"] == "dev:dev@harbourbank.test" and oct(path.stat().st_mode & 0o777) == "0o600"
     code, out, _ = cli("projects", "list", env={"AICLOUD_TOKEN": ""})                   # uses the stored token
     assert code == 0 and out.startswith("id")
 
@@ -83,7 +83,7 @@ def test_clusters_create_scale_delete(cli, project):
 def test_slurm_submit_from_stdin_and_list(cli, http, project):
     r = http.post("/v1/workloads/slurm/clusters", params={"project_id": project["id"]},
                   json={"name": "hpc", "host_cluster_id": project["cluster_id"]},
-                  headers={"Authorization": "Bearer dev:admin@acme.test"})
+                  headers={"Authorization": "Bearer dev:admin@harbourbank.test"})
     assert r.status_code == 201, r.text
     job = cli.json("slurm", "submit", "-p", "cli-demo", "--cluster", "hpc", "--name", "train", "--script", "-",
                    "--gpus-per-node", "2", stdin="#!/bin/bash\nsrun hostname\n")
@@ -97,7 +97,7 @@ def test_batch_submit_and_status(cli, http, project, tmp_path):
     t = [1_800_000_000.0]
     gw.get_gateway().clock = lambda: t[0]
     http.post("/v1/inference/serverless/signup", params={"project_id": project["id"]}, json={"accept_terms": True},
-              headers={"Authorization": "Bearer dev:admin@acme.test"})
+              headers={"Authorization": "Bearer dev:admin@harbourbank.test"})
     key = cli.json("keys", "create", "-p", "cli-demo", "batch")
     env = {"AICLOUD_API_KEY": key["secret"]}
     f = tmp_path / "in.jsonl"

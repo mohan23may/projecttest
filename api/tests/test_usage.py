@@ -205,8 +205,8 @@ def test_contract_mode_shows_no_amounts(client, clock):                         
 
 
 def test_contract_price_for_one_organisation_only(client, project, activity, clock):         # test 22
-    acme = client.get("/v1/organisation", headers=ADMIN).json()["id"]
-    bl.get_billing().contract_prices[(acme, "gpu.H200.serving")] = Decimal("2.00")
+    harbour = client.get("/v1/organisation", headers=ADMIN).json()["id"]
+    bl.get_billing().contract_prices[(harbour, "gpu.H200.serving")] = Decimal("2.00")
     org, p, who = rival_org(client)
     clock.t += 3600
     mine = by(collected(client).get("/v1/usage", params=q(project, **window()), headers=DEV).json()["lines"], sku="gpu.H200.serving")[0]

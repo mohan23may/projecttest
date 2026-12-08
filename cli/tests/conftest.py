@@ -38,7 +38,7 @@ class Cli:
 
     def __init__(self, http, tmp_path):
         self.http = http
-        self.env = {"AICLOUD_CONFIG": str(tmp_path / "config.json"), "AICLOUD_TOKEN": "dev:admin@acme.test",
+        self.env = {"AICLOUD_CONFIG": str(tmp_path / "config.json"), "AICLOUD_TOKEN": "dev:admin@harbourbank.test",
                     "AICLOUD_API_URL": "http://testserver"}
 
     def __call__(self, *argv, stdin="", env=None):
@@ -60,14 +60,14 @@ def cli(http, tmp_path):
 
 @pytest.fixture()
 def project(http, cli):
-    """Acme entitled to everything the CLI covers, and a project `cli-demo` on the seeded ready H200 cluster."""
-    org = http.get("/v1/organisation", headers={"Authorization": "Bearer dev:admin@acme.test"}).json()["id"]
+    """Harbour Bank entitled to everything the CLI covers, and a project `cli-demo` on the seeded ready H200 cluster."""
+    org = http.get("/v1/organisation", headers={"Authorization": "Bearer dev:admin@harbourbank.test"}).json()["id"]
     assert http.put(f"/v1/internal/organisations/{org}/entitlements", json={"services": SERVICES},
                     headers=OPERATOR).status_code == 200
-    cluster = next(c for c in http.get("/v1/clusters", headers={"Authorization": "Bearer dev:admin@acme.test"}).json()
+    cluster = next(c for c in http.get("/v1/clusters", headers={"Authorization": "Bearer dev:admin@harbourbank.test"}).json()
                    if c["name"] == "shared-serve")
     r = http.post("/v1/projects", json={"name": "cli-demo", "gpu_quota": 16, "services": SERVICES,
                                         "cluster_id": cluster["id"]},
-                  headers={"Authorization": "Bearer dev:admin@acme.test"})
+                  headers={"Authorization": "Bearer dev:admin@harbourbank.test"})
     assert r.status_code == 201, r.text
     return {**r.json(), "cluster_id": cluster["id"]}

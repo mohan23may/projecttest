@@ -35,9 +35,9 @@ def as_user(email):
     return {"Authorization": f"Bearer dev:{email}"}
 
 
-ADMIN = as_user("admin@acme.test")
-DEV = as_user("dev@acme.test")
-APP = as_user("app@acme.test")
+ADMIN = as_user("admin@harbourbank.test")
+DEV = as_user("dev@harbourbank.test")
+APP = as_user("app@harbourbank.test")
 OTHER = as_user("admin@other.test")
 
 

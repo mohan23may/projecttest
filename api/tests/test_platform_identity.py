@@ -86,7 +86,7 @@ def org_id(client, name):
         return db.scalar(select(models.Organisation.id).where(models.Organisation.name == name))
 
 
-def claims(tenant, email="new.user@acme.test", groups=("/ML engineering",), **extra):
+def claims(tenant, email="new.user@harbourbank.test", groups=("/ML engineering",), **extra):
     now = time.time()
     return {"iss": ISSUER, "aud": [AUDIENCE, "account"], "exp": now + 300, "iat": now, "email": email,
             "email_verified": True, "tenant_id": tenant, "groups": list(groups), **extra}
@@ -97,25 +97,25 @@ def bearer(token):
 
 
 def test_valid_token_signs_in_and_maps_claims(client, oidc, keys):
-    acme = org_id(client, "Acme Health")
-    token = keys[0].sign(claims(acme))
+    harbour = org_id(client, "Harbour Bank")
+    token = keys[0].sign(claims(harbour))
     me = client.get("/v1/organisation", headers=bearer(token))
     assert me.status_code == 200, me.text
-    assert me.json()["name"] == "Acme Health" and me.json()["is_org_admin"] is False
+    assert me.json()["name"] == "Harbour Bank" and me.json()["is_org_admin"] is False
     # the ML engineering group came from the token: the user now sees projects bound to it
-    admin_token = keys[0].sign(claims(acme, email="lead@acme.test", groups=["org-admins"]))
+    admin_token = keys[0].sign(claims(harbour, email="lead@harbourbank.test", groups=["org-admins"]))
     assert client.get("/v1/organisation", headers=bearer(admin_token)).json()["is_org_admin"] is True
 
 
 def test_group_claims_give_project_access(client, oidc, keys):
-    acme = org_id(client, "Acme Health")
-    groups = {g["name"]: g["id"] for g in client.get("/v1/groups", headers=bearer(keys[0].sign(claims(acme, "a@acme.test", ["org-admins"])))).json()}
-    admin = bearer(keys[0].sign(claims(acme, "a@acme.test", ["org-admins"])))
+    harbour = org_id(client, "Harbour Bank")
+    groups = {g["name"]: g["id"] for g in client.get("/v1/groups", headers=bearer(keys[0].sign(claims(harbour, "a@harbourbank.test", ["org-admins"])))).json()}
+    admin = bearer(keys[0].sign(claims(harbour, "a@harbourbank.test", ["org-admins"])))
     p = client.post("/v1/projects", json={"name": "oidc-proj", "services": ["k8s"],
                                           "grants": [{"principal_type": "group", "principal_id": groups["ML engineering"], "role": "viewer"}]},
                     headers=admin).json()
-    in_group = bearer(keys[0].sign(claims(acme, "x@acme.test", ["/ML engineering"])))
-    not_in_group = bearer(keys[0].sign(claims(acme, "y@acme.test", [])))
+    in_group = bearer(keys[0].sign(claims(harbour, "x@harbourbank.test", ["/ML engineering"])))
+    not_in_group = bearer(keys[0].sign(claims(harbour, "y@harbourbank.test", [])))
     assert [x["name"] for x in client.get("/v1/projects", headers=in_group).json()] == ["oidc-proj"]
     assert client.get("/v1/projects", headers=not_in_group).json() == []
     assert client.get(f"/v1/projects/{p['id']}", headers=not_in_group).status_code == 404
@@ -128,18 +128,18 @@ def test_group_claims_give_project_access(client, oidc, keys):
     ({"nbf": time.time() + 3600}, "not yet valid"),
 ])
 def test_bad_claims_are_refused(client, oidc, keys, change, reason):
-    acme = org_id(client, "Acme Health")
-    r = client.get("/v1/organisation", headers=bearer(keys[0].sign(claims(acme, **change))))
+    harbour = org_id(client, "Harbour Bank")
+    r = client.get("/v1/organisation", headers=bearer(keys[0].sign(claims(harbour, **change))))
     assert r.status_code == 401 and reason in r.json()["error"]["message"]
 
 
 def test_forged_and_unsigned_tokens_are_refused(client, oidc, keys):
-    acme = org_id(client, "Acme Health")
-    good = keys[0].sign(claims(acme))
+    harbour = org_id(client, "Harbour Bank")
+    good = keys[0].sign(claims(harbour))
     head, body, sig = good.split(".")
-    other_body = b64(json.dumps(claims(acme, email="admin@acme.test", groups=["org-admins"])).encode())
+    other_body = b64(json.dumps(claims(harbour, email="admin@harbourbank.test", groups=["org-admins"])).encode())
     for token in (f"{head}.{other_body}.{sig}",                                       # changed claims
-                  keys[1].sign(claims(acme), header={"kid": "k1"}),                     # signed by another key
+                  keys[1].sign(claims(harbour), header={"kid": "k1"}),                     # signed by another key
                   f"{b64(json.dumps({'alg': 'none', 'kid': 'k1'}).encode())}.{body}.",  # alg none
                   f"{b64(json.dumps({'alg': 'HS256', 'kid': 'k1'}).encode())}.{body}.{sig}",
                   "not-a-jwt", ""):
@@ -148,30 +148,30 @@ def test_forged_and_unsigned_tokens_are_refused(client, oidc, keys):
 
 
 def test_tenant_a_user_cannot_reach_tenant_b(client, oidc, keys):                                # E3
-    acme, other = org_id(client, "Acme Health"), org_id(client, "Other Co")
-    # a token for an existing user of Acme claiming Other Co's tenant is refused
-    r = client.get("/v1/organisation", headers=bearer(keys[0].sign(claims(other, email="dev@acme.test"))))
+    harbour, other = org_id(client, "Harbour Bank"), org_id(client, "Other Co")
+    # a token for an existing user of Harbour Bank claiming Other Co's tenant is refused
+    r = client.get("/v1/organisation", headers=bearer(keys[0].sign(claims(other, email="dev@harbourbank.test"))))
     assert r.status_code == 403 and r.json()["error"]["code"] == "tenant_mismatch"
     r = client.get("/v1/organisation", headers=bearer(keys[0].sign(claims("no-such-tenant"))))
     assert r.status_code == 401
     b = bearer(keys[0].sign(claims(other, email="ops@other.test", groups=["org-admins"])))
     assert client.get("/v1/organisation", headers=b).json()["name"] == "Other Co"
     a_project = client.post("/v1/projects", json={"name": "only-a"}, headers=bearer(keys[0].sign(
-        claims(acme, email="boss@acme.test", groups=["org-admins"])))).json()
+        claims(harbour, email="boss@harbourbank.test", groups=["org-admins"])))).json()
     assert client.get(f"/v1/projects/{a_project['id']}", headers=b).status_code == 404
 
 
 def test_jwks_is_cached_and_rotated(client, oidc, keys):
-    acme = org_id(client, "Acme Health")
+    harbour = org_id(client, "Harbour Bank")
     for _ in range(3):
-        assert client.get("/v1/organisation", headers=bearer(keys[0].sign(claims(acme)))).status_code == 200
+        assert client.get("/v1/organisation", headers=bearer(keys[0].sign(claims(harbour)))).status_code == 200
     assert auth._jwks.fetches == 1                       # one discovery and JWKS fetch for three requests
     oidc.keys.append(keys[1])                            # the issuer rotates in a new key
     auth._jwks.fetched_at -= 31                          # past the minimum refresh interval
-    assert client.get("/v1/organisation", headers=bearer(keys[1].sign(claims(acme)))).status_code == 200
+    assert client.get("/v1/organisation", headers=bearer(keys[1].sign(claims(harbour)))).status_code == 200
     assert auth._jwks.fetches == 2
     unknown = Key("k9", keys[1].private)
-    assert client.get("/v1/organisation", headers=bearer(unknown.sign(claims(acme)))).status_code == 401
+    assert client.get("/v1/organisation", headers=bearer(unknown.sign(claims(harbour)))).status_code == 401
     assert auth._jwks.fetches == 2                       # an unknown kid does not force a refetch within 30 s
 
 

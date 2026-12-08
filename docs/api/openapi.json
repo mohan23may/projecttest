@@ -300,6 +300,75 @@
         "title": "CollectionIn",
         "type": "object"
       },
+      "CreateIn": {
+        "properties": {
+          "gpu_type": {
+            "anyOf": [
+              {
+                "pattern": "^(H100|H200|B200)$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gpu Type"
+          },
+          "load": {
+            "$ref": "#/components/schemas/LoadIn",
+            "default": {
+              "output_tokens": 200,
+              "prompt_tokens": 500,
+              "requests_per_minute": 60
+            }
+          },
+          "name": {
+            "maxLength": 40,
+            "minLength": 2,
+            "pattern": "^[a-z0-9][a-z0-9-]*$",
+            "title": "Name",
+            "type": "string"
+          },
+          "precision": {
+            "anyOf": [
+              {
+                "pattern": "^(bf16|fp8|nvfp4|mxfp4)$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Precision"
+          },
+          "project_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Id"
+          },
+          "source": {
+            "$ref": "#/components/schemas/SourceIn"
+          },
+          "tier": {
+            "pattern": "^(serverless|dedicated|shared|bare_metal)$",
+            "title": "Tier",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "tier",
+          "name"
+        ],
+        "title": "CreateIn",
+        "type": "object"
+      },
       "DatasetIn": {
         "properties": {
           "filename": {
@@ -808,6 +877,32 @@
         "title": "GroupIn",
         "type": "object"
       },
+      "GuardrailsIn": {
+        "additionalProperties": false,
+        "properties": {
+          "input": {
+            "$ref": "#/components/schemas/InputRails",
+            "default": {
+              "content_safety": false,
+              "jailbreak": false,
+              "pii_masking": false,
+              "topic_control": {
+                "allowed_topics": [],
+                "enabled": false
+              }
+            }
+          },
+          "output": {
+            "$ref": "#/components/schemas/OutputRails",
+            "default": {
+              "content_safety": false,
+              "pii_masking": false
+            }
+          }
+        },
+        "title": "GuardrailsIn",
+        "type": "object"
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -1030,6 +1125,35 @@
         "title": "ImageIn",
         "type": "object"
       },
+      "InputRails": {
+        "additionalProperties": false,
+        "properties": {
+          "content_safety": {
+            "default": false,
+            "title": "Content Safety",
+            "type": "boolean"
+          },
+          "jailbreak": {
+            "default": false,
+            "title": "Jailbreak",
+            "type": "boolean"
+          },
+          "pii_masking": {
+            "default": false,
+            "title": "Pii Masking",
+            "type": "boolean"
+          },
+          "topic_control": {
+            "$ref": "#/components/schemas/TopicIn",
+            "default": {
+              "allowed_topics": [],
+              "enabled": false
+            }
+          }
+        },
+        "title": "InputRails",
+        "type": "object"
+      },
       "InstanceIn": {
         "properties": {
           "name": {
@@ -1138,6 +1262,33 @@
           "hosts"
         ],
         "title": "LegacyIn",
+        "type": "object"
+      },
+      "LoadIn": {
+        "properties": {
+          "output_tokens": {
+            "default": 200,
+            "maximum": 100000.0,
+            "minimum": 1.0,
+            "title": "Output Tokens",
+            "type": "integer"
+          },
+          "prompt_tokens": {
+            "default": 500,
+            "maximum": 1000000.0,
+            "minimum": 1.0,
+            "title": "Prompt Tokens",
+            "type": "integer"
+          },
+          "requests_per_minute": {
+            "default": 60,
+            "maximum": 1000000.0,
+            "minimum": 1.0,
+            "title": "Requests Per Minute",
+            "type": "integer"
+          }
+        },
+        "title": "LoadIn",
         "type": "object"
       },
       "MigrationIn": {
@@ -1483,6 +1634,23 @@
         "title": "OrgIn",
         "type": "object"
       },
+      "OutputRails": {
+        "additionalProperties": false,
+        "properties": {
+          "content_safety": {
+            "default": false,
+            "title": "Content Safety",
+            "type": "boolean"
+          },
+          "pii_masking": {
+            "default": false,
+            "title": "Pii Masking",
+            "type": "boolean"
+          }
+        },
+        "title": "OutputRails",
+        "type": "object"
+      },
       "PartitionIn": {
         "properties": {
           "gpus_per_node": {
@@ -1518,6 +1686,67 @@
           "gpus_per_node"
         ],
         "title": "PartitionIn",
+        "type": "object"
+      },
+      "PlanIn": {
+        "properties": {
+          "gpu_type": {
+            "anyOf": [
+              {
+                "pattern": "^(H100|H200|B200)$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gpu Type"
+          },
+          "load": {
+            "$ref": "#/components/schemas/LoadIn",
+            "default": {
+              "output_tokens": 200,
+              "prompt_tokens": 500,
+              "requests_per_minute": 60
+            }
+          },
+          "precision": {
+            "anyOf": [
+              {
+                "pattern": "^(bf16|fp8|nvfp4|mxfp4)$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Precision"
+          },
+          "project_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Id"
+          },
+          "source": {
+            "$ref": "#/components/schemas/SourceIn"
+          },
+          "tier": {
+            "pattern": "^(serverless|dedicated|shared|bare_metal)$",
+            "title": "Tier",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "tier"
+        ],
+        "title": "PlanIn",
         "type": "object"
       },
       "PlatformImageIn": {
@@ -2294,6 +2523,27 @@
         "title": "SlurmJobIn",
         "type": "object"
       },
+      "SourceIn": {
+        "properties": {
+          "id": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "pattern": "^(nim|model_version|hf)$",
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "id"
+        ],
+        "title": "SourceIn",
+        "type": "object"
+      },
       "SovereigntyIn": {
         "properties": {
           "control_plane_region": {
@@ -2374,6 +2624,46 @@
           }
         },
         "title": "TemplateParams",
+        "type": "object"
+      },
+      "TestIn": {
+        "properties": {
+          "project_id": {
+            "title": "Project Id",
+            "type": "string"
+          },
+          "text": {
+            "maxLength": 4000,
+            "minLength": 1,
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "project_id",
+          "text"
+        ],
+        "title": "TestIn",
+        "type": "object"
+      },
+      "TopicIn": {
+        "properties": {
+          "allowed_topics": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 20,
+            "title": "Allowed Topics",
+            "type": "array"
+          },
+          "enabled": {
+            "default": false,
+            "title": "Enabled",
+            "type": "boolean"
+          }
+        },
+        "title": "TopicIn",
         "type": "object"
       },
       "TrainingJobIn": {
@@ -4197,6 +4487,300 @@
         ]
       }
     },
+    "/v1/deployments": {
+      "get": {
+        "operationId": "list_deployments_v1_deployments_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Authorization",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Deployments",
+        "tags": [
+          "deployments"
+        ]
+      },
+      "post": {
+        "operationId": "create_deployment_v1_deployments_post",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "project_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Project Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Authorization",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Deployment",
+        "tags": [
+          "deployments"
+        ]
+      }
+    },
+    "/v1/deployments/plan": {
+      "post": {
+        "description": "Sizing, price and manifests for a deployment. Creates nothing.",
+        "operationId": "plan_deployment_v1_deployments_plan_post",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "project_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Project Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Authorization",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlanIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Plan Deployment",
+        "tags": [
+          "deployments"
+        ]
+      }
+    },
+    "/v1/deployments/{deployment_id}": {
+      "delete": {
+        "operationId": "delete_deployment_v1_deployments__deployment_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "deployment_id",
+            "required": true,
+            "schema": {
+              "title": "Deployment Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Authorization",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Deployment",
+        "tags": [
+          "deployments"
+        ]
+      },
+      "get": {
+        "operationId": "get_deployment_v1_deployments__deployment_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "deployment_id",
+            "required": true,
+            "schema": {
+              "title": "Deployment Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Authorization",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Deployment",
+        "tags": [
+          "deployments"
+        ]
+      }
+    },
     "/v1/endpoints": {
       "get": {
         "operationId": "list_endpoints_v1_endpoints_get",
@@ -4841,6 +5425,216 @@
         "summary": "Get Evaluation",
         "tags": [
           "evaluations"
+        ]
+      }
+    },
+    "/v1/gateway/config": {
+      "get": {
+        "operationId": "gateway_config_v1_gateway_config_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Authorization",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Gateway Config",
+        "tags": [
+          "ai gateway"
+        ]
+      }
+    },
+    "/v1/gateway/guardrails": {
+      "get": {
+        "operationId": "get_guardrails_v1_gateway_guardrails_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Authorization",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Guardrails",
+        "tags": [
+          "ai gateway"
+        ]
+      },
+      "put": {
+        "operationId": "set_guardrails_v1_gateway_guardrails_put",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Authorization",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GuardrailsIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Set Guardrails",
+        "tags": [
+          "ai gateway"
+        ]
+      }
+    },
+    "/v1/gateway/guardrails/test": {
+      "post": {
+        "description": "Runs the project's input rails, then its output rails, over the text. The text is neither stored nor logged.",
+        "operationId": "test_guardrails_v1_gateway_guardrails_test_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Authorization",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TestIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Test Guardrails",
+        "tags": [
+          "ai gateway"
         ]
       }
     },
@@ -6015,6 +6809,81 @@
         "summary": "Set Provenance",
         "tags": [
           "inference"
+        ]
+      }
+    },
+    "/v1/inference/nim-catalogue": {
+      "get": {
+        "description": "Public catalogue facts only; nothing about the caller's organisation.",
+        "operationId": "nim_catalogue_v1_inference_nim_catalogue_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "task",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Task"
+            }
+          },
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 80,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Q"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Authorization",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Nim Catalogue",
+        "tags": [
+          "deployments"
         ]
       }
     },
@@ -11884,6 +12753,56 @@
         "summary": "Patch Project",
         "tags": [
           "projects"
+        ]
+      }
+    },
+    "/v1/projects/{project_id}/journeys": {
+      "get": {
+        "operationId": "get_journeys_v1_projects__project_id__journeys_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Authorization",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Journeys",
+        "tags": [
+          "guide"
         ]
       }
     },

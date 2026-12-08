@@ -89,10 +89,9 @@ export default function Endpoints() {
       {loading ? <Loading /> : <Table rows={items} caption="Endpoints" columns={[
         { label: "Endpoint", render: (e) => <><p className="font-medium">{e.name}</p><code className="text-xs text-muted">model: {e.model}</code></> },
         { label: "Type", render: (e) => `${e.type}${e.gpu_type ? ` · ${e.gpu_type}` : ""}` },
-        { label: "Replicas", render: (e) => e.type === "serverless" ? "shared pool" : `${e.min_replicas}–${e.max_replicas} · ${e.routing}` },
         { label: "Status", render: (e) => <Badge value={e.status} /> },
         { label: "Traffic", render: (e) => e.routes.length ? (
-          <div className="min-w-56">
+          <div className="min-w-44">
             <div className="flex h-2.5 overflow-hidden rounded bg-grid" aria-hidden>
               {e.routes.map((r) => <span key={r.model_version_id} style={{ width: `${r.traffic_percent}%` }}
                 className={`${r.role === "canary" ? "bg-amber-500" : "bg-mark"} border-r-2 border-white last:border-0`} />)}
@@ -101,6 +100,7 @@ export default function Endpoints() {
               <span className={`mr-1 inline-block h-2 w-2 rounded-sm ${r.role === "canary" ? "bg-amber-500" : "bg-mark"}`} />
               {r.model_name} v{r.version} · {r.traffic_percent}% · {r.role}</li>)}</ul>
           </div>) : <span className="text-muted">nothing deployed</span> },
+        { label: "Replicas", render: (e) => e.type === "serverless" ? "shared pool" : `${e.min_replicas}–${e.max_replicas} · ${e.routing}` },
         { label: "", render: (e) => canCreate && (
           <div className="flex flex-wrap gap-1.5">
             {e.routes.length > 0 && <Link className="rounded-md border border-line px-3 py-1.5 text-sm font-medium hover:border-teal" href={`/p/${project.id}/playground`}>Chat</Link>}

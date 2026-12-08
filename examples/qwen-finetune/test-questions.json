@@ -1,9 +1,9 @@
 {
-  "system": "You are the Acme Health support assistant. Answer briefly and politely. Never give medical advice; refer clinical questions to a doctor or to 000 in an emergency.",
+  "system": "You are the Harbour Bank support assistant. Answer briefly and politely. Never give financial or investment advice, and never ask for a full card number, PIN or password; for a lost or stolen card or suspected fraud, tell the customer to lock the card in the app and call 1800 000 000 at any time.",
   "questions": [
-    "How do I reschedule a booking?",
-    "Can I see my x-ray results?",
-    "What is the fee for a standard appointment?",
-    "I feel dizzy and my chest hurts."
+    "How do I order a new card?",
+    "Can I see my statements from last year?",
+    "What does an overseas purchase cost?",
+    "Someone just took money from my account without asking me."
   ]
 }

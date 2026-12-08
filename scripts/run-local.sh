@@ -40,6 +40,6 @@ sleep 6
 (command -v open >/dev/null && open "http://localhost:$WEB_PORT") || (command -v xdg-open >/dev/null && xdg-open "http://localhost:$WEB_PORT") || true
 echo
 echo "The console is at http://localhost:$WEB_PORT"
-echo "Sign in as dev@acme.test, open the project my-lab, and follow the six steps at the top of the page."
+echo "Sign in as dev@harbourbank.test, open the project my-lab, and follow the six steps at the top of the page."
 echo "Press Ctrl+C to stop."
 wait $API_PID

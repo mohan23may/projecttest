@@ -291,8 +291,8 @@ def test_changes_are_audited(client, project, dataset, clock):
     with SessionLocal() as db:
         rows = db.query(models.AuditLog).order_by(models.AuditLog.at).all()
     actions = [(a.actor, a.action) for a in rows if a.action.startswith(("dataset", "training", "model"))]
-    assert actions == [("dev@acme.test", "dataset.create"), ("dev@acme.test", "dataset.validate"),
-                       ("dev@acme.test", "training_job.create"), ("reconciler", "training_job.status"),
+    assert actions == [("dev@harbourbank.test", "dataset.create"), ("dev@harbourbank.test", "dataset.validate"),
+                       ("dev@harbourbank.test", "training_job.create"), ("reconciler", "training_job.status"),
                        ("reconciler", "model_version.register")]
 
 

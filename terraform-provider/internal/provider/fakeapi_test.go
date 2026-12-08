@@ -26,7 +26,7 @@ type fakeAPI struct {
 	calls        []string
 }
 
-const fakeToken = "dev:admin@acme.test"
+const fakeToken = "dev:admin@harbourbank.test"
 
 func newFakeAPI() *fakeAPI {
 	f := &fakeAPI{projects: map[string]map[string]any{}, endpoints: map[string]map[string]any{},
@@ -162,7 +162,7 @@ func (f *fakeAPI) handle(w http.ResponseWriter, r *http.Request) {
 		}
 	case route == "POST api-keys":
 		k := map[string]any{"id": f.id("key"), "project_id": pid, "name": body["name"], "last_four": "wxyz", "scopes": body["scopes"],
-			"created_at": "2026-12-08T00:00:00", "created_by": "admin@acme.test", "revoked_at": nil}
+			"created_at": "2026-12-08T00:00:00", "created_by": "admin@harbourbank.test", "revoked_at": nil}
 		f.keys[k["id"].(string)] = k
 		out := map[string]any{"secret": "sk-test-abcdwxyz"}
 		for kk, v := range k {

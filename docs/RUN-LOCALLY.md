@@ -51,12 +51,12 @@ Apple Silicon Macs train on the GPU (MPS). Press Ctrl+C to stop.
 
 ## Walk through it
 
-1. **Sign in.** Click *Sign in* next to `dev@acme.test` (a developer), then open the project **my-lab**. The script
+1. **Sign in.** Click *Sign in* next to `dev@harbourbank.test` (a developer), then open the project **my-lab**. The script
    created it.
-   - To create your own project, sign in as `admin@acme.test`. You will see a *New project* form.
+   - To create your own project, sign in as `admin@harbourbank.test`. You will see a *New project* form.
    - The six steps at the top of the project page are links. Follow them in order.
 2. **Upload a dataset.** On *Datasets*, choose a file and press *Upload*. You can use any of these:
-   - `examples\qwen-finetune\support-chats.jsonl`: 48 invented clinic-support chats. Use it for a first run.
+   - `examples\qwen-finetune\support-chats.jsonl`: 48 invented banking-support chats. Use it for a first run.
    - Your own folder: zip it (right-click, then *Send to > Compressed (zipped) folder*) and upload the zip. Every PDF,
      Word, text, Markdown, HTML, CSV and JSON file inside it is read. Other files are listed as skipped, with the
      reason.

@@ -18,7 +18,7 @@ from app.main import app  # noqa: E402
 from aicloud import Client  # noqa: E402
 
 OPERATOR = {"X-Operator-Key": "dev-operator-key"}
-ADMIN_TOKEN = "dev:admin@acme.test"
+ADMIN_TOKEN = "dev:admin@harbourbank.test"
 SERVICES = ["k8s", "slurm", "gpu_instances", "models", "inference", "serverless", "bare_metal"]
 
 
@@ -49,7 +49,7 @@ def sdk(http):
 
 @pytest.fixture()
 def world(http, sdk):
-    """Acme entitled to every service the SDK covers (an operator action), and a project `sdk-demo` on the seeded
+    """Harbour Bank entitled to every service the SDK covers (an operator action), and a project `sdk-demo` on the seeded
     ready H200 cluster with 16 GPUs of quota."""
     org = sdk.organisation()["id"]
     r = http.put(f"/v1/internal/organisations/{org}/entitlements", json={"services": SERVICES}, headers=OPERATOR)
