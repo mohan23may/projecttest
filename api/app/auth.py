@@ -11,17 +11,18 @@ cached for `OIDC_JWKS_TTL` seconds), name `OIDC_ISSUER` as `iss` and `OIDC_AUDIE
   membership of `OIDC_ADMIN_GROUP` makes the user an organisation admin.
 A user seen for the first time is created in the tenant (just-in-time provisioning). The token is not stored.
 
-RS256 (RSASSA-PKCS1-v1_5 with SHA-256, RFC 7518 3.3) is verified here with the standard library, so the API needs no
-cryptography package for it; only public keys are involved.
+RS256 (RSASSA-PKCS1-v1_5 with SHA-256, RFC 7518 3.3) is verified with the `cryptography` package; keys under 2048 bits
+are refused.
 """
 import base64
-import hashlib
-import hmac
 import json
 import threading
 import time
 
 import httpx
+from cryptography.exceptions import InvalidSignature
+from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives.asymmetric import padding, rsa
 from fastapi import Depends, Header, HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -31,8 +32,6 @@ from .db import get_db
 
 # ------------------------------------------------------------------ JWT and JWKS (OIDC)
 
-# DER prefix of the DigestInfo for SHA-256 (RFC 8017 9.2).
-_SHA256_PREFIX = bytes.fromhex("3031300d060960864801650304020105000420")
 MIN_RSA_BITS = 2048
 
 
@@ -53,16 +52,13 @@ def _b64int(s: str) -> int:
 
 def rs256_verify(signing_input: bytes, signature: bytes, n: int, e: int) -> bool:
     """RSASSA-PKCS1-v1_5 verification with SHA-256."""
-    k = (n.bit_length() + 7) // 8
-    if n.bit_length() < MIN_RSA_BITS or len(signature) != k:
+    if n.bit_length() < MIN_RSA_BITS:
         return False
-    s = int.from_bytes(signature, "big")
-    if s >= n:
+    try:
+        rsa.RSAPublicNumbers(e, n).public_key().verify(signature, signing_input, padding.PKCS1v15(), hashes.SHA256())
+        return True
+    except (InvalidSignature, ValueError):
         return False
-    em = pow(s, e, n).to_bytes(k, "big")
-    t = _SHA256_PREFIX + hashlib.sha256(signing_input).digest()
-    expected = b"\x00\x01" + b"\xff" * (k - len(t) - 3) + b"\x00" + t
-    return hmac.compare_digest(em, expected)
 
 
 def _http_json(url: str) -> dict:

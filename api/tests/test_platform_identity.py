@@ -2,12 +2,12 @@
 The RSA key is generated locally for the test. Covers E3 for sign-in: a user of tenant A cannot reach tenant B.
 """
 import base64
-import hashlib
 import json
-import random
 import time
 
 import pytest
+from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives.asymmetric import padding, rsa
 
 from app import auth, config
 
@@ -17,43 +17,10 @@ ISSUER = "https://keycloak.test/realms/console"
 AUDIENCE = "console-api"
 
 
-# ---------------------------------------------------------------- a test RSA key, generated here
+# ---------------------------------------------------------------- test RSA keys, generated here (never used elsewhere)
 
-def _is_probable_prime(n: int, rng: random.Random) -> bool:
-    small = (3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47)
-    if any(n % p == 0 for p in small):
-        return n in small
-    d, s = n - 1, 0
-    while d % 2 == 0:
-        d, s = d // 2, s + 1
-    for _ in range(24):
-        x = pow(rng.randrange(2, n - 2), d, n)
-        if x in (1, n - 1):
-            continue
-        for _ in range(s - 1):
-            x = pow(x, 2, n)
-            if x == n - 1:
-                break
-        else:
-            return False
-    return True
-
-
-def _prime(bits: int, rng: random.Random) -> int:
-    while True:
-        c = rng.getrandbits(bits) | (1 << bits - 1) | (1 << bits - 2) | 1
-        if _is_probable_prime(c, rng):
-            return c
-
-
-def generate_rsa(bits=2048, seed=7):
-    rng = random.Random(seed)            # deterministic test key; never used outside tests
-    e = 65537
-    while True:
-        p, q = _prime(bits // 2, rng), _prime(bits // 2, rng)
-        phi = (p - 1) * (q - 1)
-        if p != q and phi % e and (p * q).bit_length() == bits:
-            return p * q, e, pow(e, -1, phi)
+def generate_rsa(bits=2048):
+    return rsa.generate_private_key(public_exponent=65537, key_size=bits)
 
 
 def b64(data: bytes) -> str:
@@ -65,26 +32,24 @@ def int_b64(i: int) -> str:
 
 
 class Key:
-    def __init__(self, kid, seed):
+    def __init__(self, kid, private=None):
         self.kid = kid
-        self.n, self.e, self.d = generate_rsa(seed=seed)
+        self.private = private or generate_rsa()
 
     def jwk(self):
-        return {"kty": "RSA", "kid": self.kid, "use": "sig", "alg": "RS256", "n": int_b64(self.n), "e": int_b64(self.e)}
+        pub = self.private.public_key().public_numbers()
+        return {"kty": "RSA", "kid": self.kid, "use": "sig", "alg": "RS256", "n": int_b64(pub.n), "e": int_b64(pub.e)}
 
     def sign(self, claims, header=None):
         h = {"alg": "RS256", "typ": "JWT", "kid": self.kid, **(header or {})}
         signing_input = f"{b64(json.dumps(h).encode())}.{b64(json.dumps(claims).encode())}"
-        k = (self.n.bit_length() + 7) // 8
-        t = auth._SHA256_PREFIX + hashlib.sha256(signing_input.encode()).digest()
-        em = b"\x00\x01" + b"\xff" * (k - len(t) - 3) + b"\x00" + t
-        sig = pow(int.from_bytes(em, "big"), self.d, self.n).to_bytes(k, "big")
+        sig = self.private.sign(signing_input.encode(), padding.PKCS1v15(), hashes.SHA256())
         return f"{signing_input}.{b64(sig)}"
 
 
 @pytest.fixture(scope="module")
 def keys():
-    return Key("k1", 7), Key("k2", 11)
+    return Key("k1"), Key("k2")
 
 
 class StubIssuer:
@@ -205,8 +170,7 @@ def test_jwks_is_cached_and_rotated(client, oidc, keys):
     auth._jwks.fetched_at -= 31                          # past the minimum refresh interval
     assert client.get("/v1/organisation", headers=bearer(keys[1].sign(claims(acme)))).status_code == 200
     assert auth._jwks.fetches == 2
-    unknown = Key.__new__(Key)
-    unknown.kid, unknown.n, unknown.e, unknown.d = "k9", keys[1].n, keys[1].e, keys[1].d
+    unknown = Key("k9", keys[1].private)
     assert client.get("/v1/organisation", headers=bearer(unknown.sign(claims(acme)))).status_code == 401
     assert auth._jwks.fetches == 2                       # an unknown kid does not force a refetch within 30 s
 
