@@ -1,14 +1,20 @@
 "use client";
-// Operator view of the bare-metal fleet (B.1 inventory, B.2 lifecycle, B.9 break-fix, B.10 migration) and the platform's
+// Operator views: fleet utilisation, token economics, the weekly report and the data centres (docs/FLEET.md), and the
+// bare-metal fleet (B.1 inventory, B.2 lifecycle, B.9 break-fix, B.10 migration) and the platform's
 // daily reconciliation (C.6). These routes sit under /v1/internal behind the operator key, not a tenant role: the key
 // is typed here, kept for this browser tab only (sessionStorage) and sent as X-Operator-Key.
-import { useEffect, useState } from "react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { Suspense, useEffect, useState } from "react";
 import { api, qs } from "@/lib/api";
 import { when } from "@/lib/format";
 import { BmHostDetail, BmOperatorHost, BmTicket, send } from "@/lib/platform";
 import { useAction } from "@/lib/useAction";
 import { useLoad } from "@/lib/useLoad";
-import { Badge, Button, Card, Code, ErrorBox, Field, inputCls, Loading, Note, PageHeader, Section, Table } from "@/components/ui";
+import { Badge, Button, Card, Code, ErrorBox, Field, inputCls, Loading, Note, PageHeader, Section, Segmented, Table } from "@/components/ui";
+import { Dcim } from "@/components/operator/Dcim";
+import { FleetOps } from "@/components/operator/FleetOps";
+import { opApi } from "@/components/operator/opApi";
+import { WeeklyReport } from "@/components/operator/WeeklyReport";
 
 const KEY = "console.operatorKey";
 const STATES = ["", "discovered", "firmware_baseline", "burn_in", "tenant_ready", "allocated", "sanitising", "failed", "maintenance"];
@@ -17,16 +23,44 @@ const MOVES: Record<string, string[]> = {
   tenant_ready: ["maintenance", "failed"], sanitising: ["failed"], failed: ["maintenance"], maintenance: ["firmware_baseline"],
 };
 
+const VIEWS = [
+  { key: "bare-metal", label: "Bare metal" },
+  { key: "fleet", label: "Fleet" },
+  { key: "weekly", label: "Weekly report" },
+  { key: "dcim", label: "Data centre" },
+] as const;
+type View = (typeof VIEWS)[number]["key"];
+const SUBTITLE: Record<View, string> = {
+  "bare-metal": "Fleet inventory, host lifecycle and break-fix tickets across all tenants.",
+  fleet: "Allocation, utilisation and token economics across every tenant and pool.",
+  weekly: "A one-page summary of the last 7 days, to print or share.",
+  dcim: "Sites, racks, power and cooling from the DCIM, the capacity left and the alerts.",
+};
+
 export default function Operator() {
+  return <Suspense fallback={<Loading />}><OperatorInner /></Suspense>;
+}
+
+function OperatorInner() {
   const [key, setKey] = useState("");
   // Read after mount so the server render and the first client render agree (see lib/useUser.ts).
   useEffect(() => { setKey(window.sessionStorage.getItem(KEY) ?? ""); }, []);
   const [draft, setDraft] = useState("");
+  const params = useSearchParams();
+  const pathname = usePathname();
+  const router = useRouter();
+  const view: View = VIEWS.find((v) => v.key === params.get("view"))?.key ?? "bare-metal";
+  const go = (v: View) => {
+    const next = new URLSearchParams(params.toString());
+    if (v === "bare-metal") next.delete("view"); else next.set("view", v);
+    router.push(`${pathname}?${next.toString()}`, { scroll: false });
+  };
   const save = () => { window.sessionStorage.setItem(KEY, draft); setKey(draft); setDraft(""); };
   const forget = () => { window.sessionStorage.removeItem(KEY); setKey(""); };
+  const op = opApi(key);
   return (
     <>
-      <PageHeader title="Operator: bare metal" subtitle="Fleet inventory, host lifecycle and break-fix tickets across all tenants. Platform staff only."
+      <PageHeader title="Operator" subtitle={`${SUBTITLE[view]} Platform staff only.`}
         actions={key && <Button variant="secondary" onClick={forget}>Forget operator key</Button>} />
       {!key ? (
         <Card className="max-w-xl">
@@ -37,7 +71,15 @@ export default function Operator() {
             <Button type="submit" disabled={!draft}>Use key</Button>
           </form>
         </Card>
-      ) : <Fleet opKey={key} />}
+      ) : <>
+        <div className="print:hidden"><Segmented label="Operator view" value={view} onChange={go} options={[...VIEWS]} /></div>
+        <div className="mt-5">
+          {view === "bare-metal" && <Fleet opKey={key} />}
+          {view === "fleet" && <FleetOps op={op} />}
+          {view === "weekly" && <WeeklyReport op={op} />}
+          {view === "dcim" && <Dcim op={op} />}
+        </div>
+      </>}
     </>
   );
 }

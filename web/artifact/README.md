@@ -40,6 +40,9 @@ cd artifact/dist && python3 -m http.server 8790    # then open http://127.0.0.1:
   analytics and overview; the rails themselves are `guardrails.ts`, the mock of `adapters/guardrails.py`, and run in
   the gateway data plane in `inference.ts`; `analytics.ts` is `products/gateway/analytics.py`, over the data plane's
   per-request records and refusals with the mock's timings),
+  `fleet.ts` (`products/fleet`: GPU utilisation of a project's resources and its token economics, the operator's fleet
+  utilisation and token economics, and the DCIM: sites, racks and their elevation, power feeds, capacity, alerts and
+  sync runs, with the mock DCGM telemetry and mock DCIM of the API),
   `guide.ts` (journey states), `inference.ts` (+ `infcatalogue.ts`), `platform.ts` (catalogue in `data/skus.json`,
   made from `api/app/products/platform/skus.yaml`), `workloads.ts`.
 - `seed.ts`: sample data (see below).
@@ -69,9 +72,12 @@ sources, prices) and `reconcile()`; add it to `PRODUCTS` in `index.ts`. Then add
    (inference user) and `admin@other.test` (another organisation);
 2. `api/scripts/demo.py` replayed through the API's own routes: project `support-assistant` with a week of traffic,
    a fine-tune on banking support chats, its evaluation and a 10% canary, an API key, and Northwind Labs
-   (`admin@northwind.test`, billed on contract);
+   (`admin@northwind.test`, billed on contract), and the fleet step: project `risk-models` with an 8-GPU H200 server
+   (`risk-train`, busy, with an Xid error on `h200-01`), a Kubernetes cluster (`risk-batch`, 14% busy: rightsize) and an
+   idle half-H100 notebook (`analyst-notebook`: release), the DCIM synced and rack `syd1-h200-r1` at a 28.5 °C inlet;
 3. the setup of `docs/TEST-SCENARIO.md` D2 (every service entitled, `platform-lab` with 24 GPUs, the fleet read) and a
-   `my-lab` project with 8 GPUs. Harbour Bank has 40 GPUs so all three projects fit.
+   `my-lab` project with 8 GPUs. Harbour Bank has 72 GPUs so all four projects fit with 12 to spare for the New
+   project form.
 
 State lives in memory: reloading the page starts again from the sample data.
 
@@ -79,7 +85,7 @@ State lives in memory: reloading the page starts again from the sample data.
 
 - **Contract** (`contract/compare.mjs`): runs one request sequence (D2 setup and every screen's calls, including the
   journeys, NIM catalogue, deployment planner and tiers, guardrails and the rails in the data plane, gateway analytics
-  and overview, deployment metrics and autoscaling; 234 requests) against the real API in MOCK mode and against the
+  and overview, deployment metrics and autoscaling, project services, GPU utilisation, fleet and DCIM; 274 requests) against the real API in MOCK mode and against the
   in-browser API in Node, and compares status codes and JSON shapes (keys, recursively; ids, timestamps and values
   ignored). Steps can also check a value on both sides (`expect`, such as `timing` on chat replies) or require the
   same values from both (`same`, such as the analytics totals and the scaled plan).
@@ -94,7 +100,10 @@ State lives in memory: reloading the page starts again from the sample data.
   `sandbox="allow-scripts allow-forms"` and does the key flows there: Home journeys, the model library (search,
   sources, Try into the playground), a playground key and a streamed chat with TTFT, Compare, the gateway overview
   counting that traffic, the deployment wizard (plan and create), the deployment detail (autoscaling save) and
-  guardrails (save and test). Each project's deployments are also opened at `/deployments/[id]`. Fails on page errors,
+  guardrails (save and test). Each project's deployments are also opened at `/deployments/[id]`. On the top-level page
+  it also opens GPU utilisation of `risk-models` and a resource's detail, token economics, the operator's Fleet, Weekly
+  report and Data centre views (rack elevation, sync, capacity, alerts), and creates a project with six services in
+  the New project form. Fails on page errors,
   console errors, requests to other hosts and red error boxes.
 
   ```bash

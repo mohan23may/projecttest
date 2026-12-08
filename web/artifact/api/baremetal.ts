@@ -6,6 +6,7 @@ import { bool, deny, int, iso, list, MAX_LIMIT, obj, opt, page, parseTime, pyLis
   uuid, def, Schema } from "./core";
 import { b64, ed25519PublicKey, ed25519Sign, ed25519Verify, fromB64, randomBytes, sha256, utf8, hex } from "./hash";
 import * as P from "./perm";
+import { hostLocation } from "./fleet";
 import * as Sv from "./services";
 import { ad, byId, find, insert, mclock, where } from "./state";
 
@@ -847,7 +848,7 @@ export function register(R: Router) {
     const h = host(r.params.host_id);
     const events = where("bm_host_events", (e) => e.host_id === h.id).sort((a, b) => a.seq - b.seq);
     const runs = where("bm_burn_in_results", (x) => x.host_id === h.id).sort((a, b) => a.at - b.at);
-    return { ...hostOut(h), events: events.map((e) => ({ from: e.from_state, to: e.to_state, reason: e.reason, at: iso(e.at) })),
+    return { ...hostOut(h), location: hostLocation(h.id), events: events.map((e) => ({ from: e.from_state, to: e.to_state, reason: e.reason, at: iso(e.at) })),
       burn_in: runs.map((x) => ({ suite: x.suite, passed: x.passed, checks: x.checks, at: iso(x.at) })) };
   });
   R.post(`${I}/hosts/import`, (r) => {

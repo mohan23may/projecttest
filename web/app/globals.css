@@ -48,3 +48,11 @@ td code { display: inline-block; max-width: 16rem; overflow: hidden; text-overfl
 .animate-fade { animation: fade-in 160ms ease-out; }
 
 td button { text-align: left; }
+
+/* Printing the operator's weekly report: only the report, on one A4 page, without the navigation. */
+@media print {
+  @page { size: A4; margin: 12mm; }
+  body:has(.weekly-report) * { visibility: hidden; }
+  body:has(.weekly-report) .weekly-report, body:has(.weekly-report) .weekly-report * { visibility: visible; }
+  body:has(.weekly-report) .weekly-report { position: absolute; inset: 0 auto auto 0; width: 100%; font-size: 11px; }
+}

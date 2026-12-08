@@ -270,7 +270,7 @@ function endAllocation(orgId: string, resourceId: string, at: number) {
   for (const a of where("platform_allocations", (x) => x.organisation_id === orgId && x.resource_id === resourceId && x.ended_at === null)) a.ended_at = at;
 }
 
-type Holding = { reserved: number; in_use: number; preemptible: number };
+export type Holding = { reserved: number; in_use: number; preemptible: number };
 const held = (h: Holding) => Math.max(h.reserved, h.in_use);
 const H = (): Holding => ({ reserved: 0, in_use: 0, preemptible: 0 });
 
@@ -284,7 +284,7 @@ function activeReservations(orgId: string | null = null): Row[] {
   return out;
 }
 
-function holdings(region: string, gpuType: string): Record<string, Holding> {
+export function holdings(region: string, gpuType: string): Record<string, Holding> {
   const h: Record<string, Holding> = {};
   const get = (o: string) => (h[o] ??= H());
   for (const r of activeReservations()) if (r.region === region && r.gpu_type === gpuType) get(r.organisation_id).reserved += r.gpus;

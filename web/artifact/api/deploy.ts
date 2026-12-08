@@ -15,7 +15,7 @@ const SERVICES = ["inference", "serverless"];
 // ------------------------------------------------------------------ planner.py
 
 const GPU_MEMORY_GB: Record<string, number> = { H100: 80, H200: 141, B200: 180 };
-const GPU_SPEED: Record<string, number> = { H100: 1.0, H200: 1.3, B200: 2.2 };
+export const GPU_SPEED: Record<string, number> = { H100: 1.0, H200: 1.3, B200: 2.2 };
 const BYTES: Record<string, number> = { bf16: 2.0, fp8: 1.0, nvfp4: 0.5, mxfp4: 0.55 };
 const TP_SIZES = [1, 2, 4, 8];
 const HOURS_PER_MONTH = 730;
@@ -52,7 +52,7 @@ export function tiersFor(modelName: string, task: string): string[] {
 
 const defaultPrecision = (params: number, native: string | null) => native || (params >= 30 ? "fp8" : "bf16");
 
-const replicaTps = (active: number, gpu: string, tp: number) =>
+export const replicaTps = (active: number, gpu: string, tp: number) =>
   2500.0 * (8.0 / Math.max(active, 0.5)) ** 0.8 * GPU_SPEED[gpu] * (tp > 1 ? 0.8 * tp : 1.0);
 
 class PlanError extends Error {}
@@ -383,7 +383,7 @@ const planFields = {
 const PlanIn = obj(planFields);
 const CreateIn = obj({ ...planFields, name: str({ min: 2, max: 40, pattern: "^[a-z0-9][a-z0-9-]*$" }) });
 
-function paramsFrom(text: string, dflt = 8.0): number {
+export function paramsFrom(text: string, dflt = 8.0): number {
   const m = /(\d+(?:\.\d+)?)\s*[bB]\b/.exec(text.replace(/-/g, " ").replace(/_/g, " "));
   return m ? parseFloat(m[1]) : dflt;
 }

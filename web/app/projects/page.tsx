@@ -5,44 +5,69 @@ import { useState } from "react";
 import { api, Project, signOut } from "@/lib/api";
 import { useUser } from "@/lib/useUser";
 import { useLoad } from "@/lib/useLoad";
-import { Badge, Button, Card, ErrorBox, Field, inputCls, Loading, PageHeader, Table } from "@/components/ui";
+import { Badge, Button, Card, ErrorBox, Field, inputCls, Loading, PageHeader, Table, Tag } from "@/components/ui";
 import { Logo } from "@/components/icons";
 
-const SERVICES = [["models", "Models and fine-tuning"], ["inference", "Dedicated inference"], ["k8s", "Kubernetes"]];
+// The services the organisation's plan includes (GET /v1/organisation/entitlements), grouped by layer in this order.
+type Entitlement = { key: string; name: string; layer: string; package: string; screens: string; entitled: boolean };
+const LAYERS = ["Infrastructure", "AI workloads", "LLMOps", "Inference", "Operate"];
+const APPLICATION_SERVICES = ["inference", "serverless"];
 
 function NewProject({ onCreated }: { onCreated: (p: Project) => void }) {
   const clusters = useLoad(() => api<{ id: string; name: string; gpu_type: string }[]>("/v1/clusters"), []);
   const groups = useLoad(() => api<{ id: string; name: string }[]>("/v1/groups"), []);
+  const plan = useLoad(() => api<Entitlement[]>("/v1/organisation/entitlements"), []);
   const [name, setName] = useState("my-lab");
   const [quota, setQuota] = useState(8);
-  const [services, setServices] = useState<string[]>(["models", "inference", "k8s"]);
+  // Every entitled service starts ticked; the admin unticks what the project does not need.
+  const [unticked, setUnticked] = useState<string[]>([]);
+  // The cluster the project runs on: the shared serving cluster unless the admin picks another.
+  const [picked, setPicked] = useState("");
+  const clusterId = picked || (clusters.data?.find((c) => c.name === "shared-serve") ?? clusters.data?.[0])?.id || "";
   const [err, setErr] = useState<unknown>(null);
+  const entitled = (plan.data ?? []).filter((e) => e.entitled);
+  const services = entitled.map((e) => e.key).filter((k) => !unticked.includes(k));
+  const layers = [...LAYERS, ...entitled.map((e) => e.layer).filter((l, i, all) => !LAYERS.includes(l) && all.indexOf(l) === i)]
+    .map((layer) => ({ layer, items: entitled.filter((e) => e.layer === layer) })).filter((g) => g.items.length);
   const create = async () => {
     const g = Object.fromEntries((groups.data ?? []).map((x) => [x.name, x.id]));
+    const apps = APPLICATION_SERVICES.filter((k) => services.includes(k));
     const grants = [
       ...(g["ML engineering"] ? [{ principal_type: "group", principal_id: g["ML engineering"], role: "developer" }] : []),
-      ...(g["Applications"] ? [{ principal_type: "group", principal_id: g["Applications"], role: "inference_user", services: ["inference"] }] : []),
+      ...(g["Applications"] && apps.length ? [{ principal_type: "group", principal_id: g["Applications"], role: "inference_user", services: apps }] : []),
     ];
     try {
       onCreated(await api<Project>("/v1/projects", { method: "POST", body: JSON.stringify({ name, environment: "development",
-        cluster_id: clusters.data?.[0]?.id, gpu_quota: quota, services, grants }) }));
+        cluster_id: clusterId, gpu_quota: quota, services, grants }) }));
     } catch (e) { setErr(e); }
   };
   return (
     <Card className="mb-6">
       <h2 className="mb-3 text-[15px] font-semibold">New project</h2>
-      <ErrorBox error={err || clusters.error || groups.error} />
-      <div className="grid gap-4 md:grid-cols-[2fr_1fr_3fr_auto] md:items-end">
+      <ErrorBox error={err || clusters.error || groups.error || plan.error} />
+      <div className="grid gap-4 sm:grid-cols-[2fr_1fr_1.5fr_auto] sm:items-end">
         <Field label="Name" htmlFor="pname"><input id="pname" className={inputCls} value={name} onChange={(e) => setName(e.target.value)} /></Field>
         <Field label="GPU quota" htmlFor="pquota"><input id="pquota" type="number" min={1} className={inputCls} value={quota} onChange={(e) => setQuota(Number(e.target.value))} /></Field>
-        <fieldset><legend className="text-[13px] font-medium">Services</legend>
-          <div className="mt-3 flex flex-wrap gap-3 text-[13px]">{SERVICES.map(([k, label]) => (
-            <label key={k} className="flex items-center gap-1.5"><input type="checkbox" checked={services.includes(k)}
-              onChange={(e) => setServices(e.target.checked ? [...services, k] : services.filter((s) => s !== k))} />{label}</label>))}</div>
-        </fieldset>
-        <Button onClick={create} disabled={name.length < 2 || !clusters.data?.length}>Create</Button>
+        <Field label="Cluster" htmlFor="pcluster"><select id="pcluster" className={inputCls} value={clusterId} onChange={(e) => setPicked(e.target.value)}>
+          {(clusters.data ?? []).map((c) => <option key={c.id} value={c.id}>{c.name} · {c.gpu_type}</option>)}</select></Field>
+        <Button onClick={create} disabled={name.length < 2 || !clusterId || !plan.data}>Create</Button>
       </div>
-      <p className="mt-2 text-xs text-muted">The ML engineering group gets the developer role; Applications gets inference only. Uses cluster {clusters.data?.[0]?.name ?? "–"}.</p>
+      <fieldset className="mt-5">
+        <legend className="text-[13px] font-medium">Services <span className="font-normal text-muted">· {services.length} of {entitled.length} in your plan</span></legend>
+        {plan.loading && !plan.data ? <Loading rows={2} /> : !entitled.length ? <p className="mt-2 text-[13px] text-muted">Your organisation&apos;s plan has no services yet.</p> : (
+          <div className="mt-3 grid gap-x-6 gap-y-4 sm:grid-cols-2 lg:grid-cols-5">
+            {layers.map(({ layer, items }) => (
+              <div key={layer} role="group" aria-label={layer}>
+                <p className="mb-1.5 text-[11px] font-medium uppercase tracking-wider text-muted">{layer}</p>
+                <div className="space-y-1.5 text-[13px]">{items.map((e) => (
+                  <label key={e.key} className="flex items-center gap-2"><input type="checkbox" checked={services.includes(e.key)}
+                    onChange={(ev) => setUnticked(ev.target.checked ? unticked.filter((k) => k !== e.key) : [...unticked, e.key])} />{e.name}</label>))}</div>
+              </div>
+            ))}
+          </div>
+        )}
+      </fieldset>
+      <p className="mt-4 text-xs text-muted">The ML engineering group gets the developer role; Applications gets inference and serverless only. Only services in your plan are offered; change a project&apos;s services later in its settings.</p>
     </Card>
   );
 }
@@ -51,6 +76,8 @@ export default function Projects() {
   const router = useRouter();
   const user = useUser();
   const { data, error, loading, reload } = useLoad(() => api<Project[]>("/v1/projects"), []);
+  const plan = useLoad(() => api<Entitlement[]>("/v1/organisation/entitlements"), []);
+  const names = Object.fromEntries((plan.data ?? []).map((e) => [e.key, e.name]));
   const org = useLoad(() => api<{ name: string; billing_mode: string; gpu_quota_total: number; gpu_quota_free: number; is_org_admin: boolean }>("/v1/organisation"), []);
   return (
     <div className="min-h-screen">
@@ -71,7 +98,9 @@ export default function Projects() {
             columns={[
               { label: "Project", render: (p) => <Link className="font-semibold text-ink hover:text-accent" href={`/p/${p.id}`}>{p.name}</Link> },
               { label: "Environment", render: (p) => <Badge value={p.environment} tone={p.environment === "production" ? "ok" : "warn"} /> },
-              { label: "Services", render: (p) => <span className="block max-w-xs truncate text-muted" title={p.services.join(", ")}>{p.services.length} enabled · {p.services.slice(0, 3).join(", ")}{p.services.length > 3 ? "…" : ""}</span> },
+              { label: "Services", render: (p) => <div className="min-w-[14rem]" title={p.services.map((k) => names[k] ?? k).join(", ")}>
+                <p className="mb-1 text-xs text-muted">{p.services.length} enabled</p>
+                <div className="flex flex-wrap gap-1">{p.services.map((k) => <Tag key={k}>{names[k] ?? k}</Tag>)}</div></div> },
               { label: "Clusters", render: (p) => p.clusters.map((c) => c.name).join(", ") || "Serverless only" },
               { label: "GPU quota", render: (p) => p.gpu_quota, align: "right" },
             ]} />

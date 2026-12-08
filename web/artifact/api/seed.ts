@@ -176,6 +176,33 @@ export async function seedDemo(handle: Handle) {
     await call("POST", "/v1/endpoints", { as: nw, params: { project_id: np.id }, json: { name: "assistant", type: "dedicated", gpu_type: "H100", gpus_per_replica: 2 } });
     await clock(0);
   }
+  // 7. Fleet (demo.py step 7): project risk-models with an 8-GPU H200 server training for six days, a Kubernetes cluster
+  // for four and a half-H100 notebook instance left idle for two; the DCIM layout synced, an Xid error on the server
+  // and a warm rack inlet. The cluster is pinned at 14% busy here so it reads "rightsize" (the API leaves its level to
+  // the mock's hash of the cluster id).
+  const orgId = (await call("GET", "/v1/organisation")).id;
+  const entitled = (await call("GET", "/v1/organisation/entitlements")).filter((e: Row) => e.entitled).map((e: Row) => e.key);
+  await call("PUT", `/v1/internal/organisations/${orgId}/entitlements`, { operator: true,
+    json: { services: Array.from(new Set([...entitled, "bare_metal", "k8s", "gpu_instances"])).sort() } });
+  await call("PUT", `/v1/internal/platform/organisations/${orgId}/quotas`, { operator: true, json: { quotas: { H200: 32, H100: 16 } } });
+  const risk = await call("POST", "/v1/projects", { json: { name: "risk-models", environment: "production", gpu_quota: 20,
+    services: ["bare_metal", "k8s", "gpu_instances"], grants: [{ principal_type: "group", principal_id: groups["ML engineering"], role: "developer" }] } });
+  const rq = { project_id: risk.id };
+  await clock(6);
+  const server = await call("POST", "/v1/bare-metal", { params: rq, json: { name: "risk-train", gpu_type: "H200", nodes: 1 } });
+  await clock(4);
+  const k8s = await call("POST", "/v1/platform/clusters", { params: rq, json: { name: "risk-batch", shape: "k8s-h200-small" } });
+  await clock(2);
+  const vm = await call("POST", "/v1/platform/instances", { params: rq, json: { name: "analyst-notebook", sku_id: "vm-h100-half" } });
+  await clock(0);
+  for (const [rid, body] of [[server.id, { sm: 0.78 }], [vm.id, { sm: 0.03 }], [k8s.id, { sm: 0.14, temp_add: 14 }]] as [string, Row][])
+    await call("PUT", `/v1/dev/fleet/telemetry/${rid}`, { as: null, json: body, ok: [200, 404] });
+  await call("POST", "/v1/internal/dcim/sync", { operator: true });
+  const host = (await call("GET", `/v1/bare-metal/${server.id}`, { params: rq })).hosts[0];
+  await call("POST", "/v1/internal/bare-metal/health-events", { operator: true, json: { events: [{ serial: host.serial, code: "XID_13", gpu_index: 5 }] } });
+  const where_ = (await call("GET", `/v1/internal/bare-metal/hosts/${host.id}`, { operator: true })).location ?? {};
+  if (where_.rack_id) await call("PUT", `/v1/dev/fleet/racks/${where_.rack_id}`, { as: null, json: { inlet_c: 28.5 }, ok: [200, 404] });
+
   await call("POST", "/v1/internal/usage/collect", { operator: true, json: {} });
   return project;
 }
@@ -195,10 +222,10 @@ export async function seedD2(handle: Handle, opts: { supportAssistant?: string |
   return { lab, myLab };
 }
 
-// The artifact's full sample data. Harbour Bank's quota is 40 GPUs so support-assistant (8), platform-lab (24) and
-// my-lab (8) all fit.
+// The artifact's full sample data. Harbour Bank's quota is 72 GPUs so support-assistant (8), risk-models (20), platform-lab (24) and
+// my-lab (8) all fit, with 12 left for a project made in the New project form.
 export async function seedAll(handle: Handle) {
-  seedBase(40);
+  seedBase(72);
   const sa = await seedDemo(handle);
   await seedD2(handle, { supportAssistant: sa.id });
 }

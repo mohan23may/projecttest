@@ -193,3 +193,102 @@ export function Sparkline({ values, color = SERIES[0], height = 28 }: { values: 
   return <svg viewBox={`0 0 ${W} ${height}`} className="h-7 w-full" aria-hidden preserveAspectRatio="none">
     <polyline points={pts} fill="none" stroke={color} strokeWidth={2} vectorEffect="non-scaling-stroke" strokeLinejoin="round" strokeLinecap="round" /></svg>;
 }
+
+// Lines on one axis (percentages, readings over time): 1.5px strokes, a hairline grid, a crosshair with a tooltip
+// listing every series at the hovered point, a legend only for two or more series (or a dashed target line), and a
+// table view.
+export type LinePoint = { key: string; label: string; values: (number | null)[] };
+
+export function LineChart({ points, series, format, title, height = 200, max: fixedMax, target, bare }: {
+  points: LinePoint[]; series: Series[]; format: (v: number) => string; title: string; height?: number; max?: number;
+  target?: { value: number; label: string }; bare?: boolean }) {
+  const [hover, setHover] = useState<number | null>(null);
+  const [asTable, setAsTable] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  const [W, setW] = useState(720);
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const ro = new ResizeObserver(([e]) => setW(Math.max(240, Math.round(e.contentRect.width))));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [asTable, points.length]);
+  const H = height, left = 44, right = 12, top = 12, bottom = 26;
+  const all = points.flatMap((p) => p.values.filter((v): v is number => v !== null));
+  const max = fixedMax ?? niceMax(Math.max(0, ...all, target?.value ?? 0));
+  const n = Math.max(points.length - 1, 1);
+  const x = (i: number) => left + ((W - left - right) * i) / n;
+  const y = (v: number) => top + (H - top - bottom) * (1 - Math.min(v, max) / max);
+  const ticks = [0, max / 2, max];
+  const slot = Math.max(90, Math.max(0, ...points.map((p) => p.label.length)) * 6.5 + 24);   // px an axis label needs
+  const every = Math.max(1, Math.ceil(points.length / Math.max(2, Math.floor(W / slot))));
+  const path = (k: number) => {
+    let d = "", pen = false;
+    points.forEach((p, i) => {
+      const v = p.values[k];
+      if (v === null || v === undefined) { pen = false; return; }
+      d += `${pen ? "L" : "M"}${x(i).toFixed(1)},${y(v).toFixed(1)}`;
+      pen = true;
+    });
+    return d;
+  };
+  const onMove = (e: React.MouseEvent<SVGRectElement>) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    setHover(Math.max(0, Math.min(points.length - 1, Math.round(((e.clientX - r.left) / r.width) * n))));
+  };
+  return (
+    <figure>
+      <div className={`mb-3 flex flex-wrap items-center gap-2 ${bare ? "justify-end" : "justify-between"}`}>
+        <figcaption className={bare ? "sr-only" : "text-[13px] font-semibold text-ink"}>{title}</figcaption>
+        <div className="flex items-center gap-3">
+          {(series.length > 1 || target) && <ul className="flex items-center gap-3 text-xs text-muted" aria-label="Legend">
+            {series.length > 1 && series.map((s) => <li key={s.key} className="flex items-center gap-1.5"><span aria-hidden className="h-0.5 w-3 rounded" style={{ background: s.color }} />{s.label}</li>)}
+            {target && <li className="flex items-center gap-1.5"><span aria-hidden className="w-3 border-t border-dashed border-slate-400" />{target.label}</li>}
+          </ul>}
+          <button className="rounded-md px-2 py-1 text-xs font-medium text-muted hover:bg-slate-100 hover:text-ink" onClick={() => setAsTable(!asTable)}>{asTable ? "Chart" : "Table"}</button>
+        </div>
+      </div>
+      {asTable ? (
+        <div className="max-h-64 overflow-auto"><table className="w-full text-[13px]"><thead><tr className="text-left text-xs text-muted"><th className="py-1 font-medium">When</th>
+          {series.map((s) => <th key={s.key} className="py-1 text-right font-medium">{s.label}</th>)}</tr></thead>
+          <tbody>{points.map((p) => <tr key={p.key} className="border-t border-line"><td className="py-1">{p.label}</td>
+            {p.values.map((v, i) => <td key={i} className="py-1 text-right tabular">{v === null ? "–" : format(v)}</td>)}</tr>)}</tbody></table></div>
+      ) : !points.length ? (
+        <div className="grid place-items-center rounded-lg bg-slate-50 text-[13px] text-muted" style={{ height: H * 0.8 }}>No data in this window.</div>
+      ) : (
+        <div className="relative" ref={box}>
+          <svg viewBox={`0 0 ${W} ${H}`} width={W} height={H} className="block w-full" role="img" aria-label={title}>
+            {ticks.map((t) => (
+              <g key={t}>
+                <line x1={left} x2={W - right} y1={y(t)} y2={y(t)} stroke="var(--color-grid)" strokeWidth={1} />
+                <text x={left - 8} y={y(t) + 4} textAnchor="end" fontSize={11} fill="var(--color-muted)">{format(t)}</text>
+              </g>
+            ))}
+            {target && <line x1={left} x2={W - right} y1={y(target.value)} y2={y(target.value)} stroke="#94a3b8" strokeWidth={1} strokeDasharray="4 4" />}
+            {points.map((p, i) => i % every === 0 &&
+              <text key={p.key} x={x(i)} y={H - 8} textAnchor={i === 0 ? "start" : i === points.length - 1 ? "end" : "middle"} fontSize={11} fill="var(--color-muted)">{p.label}</text>)}
+            <line x1={left} x2={W - right} y1={H - bottom} y2={H - bottom} stroke="var(--color-line)" strokeWidth={1} />
+            {series.map((s, k) => <path key={s.key} d={path(k)} fill="none" stroke={s.color} strokeWidth={1.5} strokeLinejoin="round" strokeLinecap="round" />)}
+            {points.length === 1 && series.map((s, k) => points[0].values[k] !== null &&
+              <circle key={s.key} cx={x(0)} cy={y(points[0].values[k]!)} r={3} fill={s.color} />)}
+            {hover !== null && <>
+              <line x1={x(hover)} x2={x(hover)} y1={top} y2={H - bottom} stroke="#cbd5e1" strokeWidth={1} />
+              {series.map((s, k) => { const v = points[hover]?.values[k]; return v === null || v === undefined ? null :
+                <circle key={s.key} cx={x(hover)} cy={y(v)} r={3.5} fill="white" stroke={s.color} strokeWidth={1.5} />; })}
+            </>}
+            <rect x={left} y={top} width={W - left - right} height={H - top - bottom} fill="transparent" onMouseMove={onMove} onMouseLeave={() => setHover(null)} />
+          </svg>
+          {hover !== null && points[hover] && (
+            <div className="pointer-events-none absolute z-10 min-w-36 -translate-x-1/2 rounded-lg border border-line bg-white px-3 py-2 text-xs shadow-[var(--shadow-pop)]"
+              style={{ left: `${Math.min(88, Math.max(12, (x(hover) / W) * 100))}%`, top: 0 }}>
+              <div className="mb-1 font-medium text-ink">{points[hover].label}</div>
+              {series.map((s, k) => <div key={s.key} className="flex items-center justify-between gap-4 text-body">
+                <span className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-sm" style={{ background: s.color }} />{s.label}</span>
+                <span className="tabular">{points[hover].values[k] === null ? "–" : format(points[hover].values[k]!)}</span></div>)}
+            </div>
+          )}
+        </div>
+      )}
+    </figure>
+  );
+}

@@ -154,6 +154,89 @@ let current = "start";
       if ((await g.getAttribute("aria-pressed")) !== "true") { await g.click(); await h.settle(); }
       return `${screens} screens walked`;
     });
+
+    // GPU utilisation (docs/FLEET.md) on the seeded risk-models project, and the operator's fleet and data centre views.
+    const risk = await projectId(h, "risk-models");
+    await step(h, page, "risk-models GPU utilisation: recommendations", async () => {
+      if (!risk) throw new Error("project risk-models missing");
+      await h.go(`/p/${risk}/utilisation`);
+      for (const t of ["risk-train", "risk-batch", "analyst-notebook", "Health check", "Rightsize", "Release", "Utilisation by day"]) await h.expect(t);
+      return `utilisation ${await kpi(h, "Utilisation")}, idle cost ${await kpi(h, "Idle cost \\(USD\\)")}`;
+    });
+    await step(h, page, "risk-models resource detail", async () => {
+      await h.click("button", "analyst-notebook");
+      const hash = await page.evaluate(() => window.location.hash);
+      if (!/\/utilisation\/instance\/[0-9a-f-]{36}/.test(hash)) throw new Error(`row went to ${hash}`);
+      for (const t of ["GPUs now", "Hourly readings", "Where it runs"]) await h.expect(t);
+      await h.click("radio", "30 days");
+      await h.expect("GPUs now");
+      return hash;
+    });
+    await step(h, page, "support-assistant token economics", async () => {
+      await h.go(`/p/${await projectId(h, "support-assistant")}/utilisation?tab=tokens`);
+      await h.expect("Tokens per GPU-hour");
+      await h.expect("support-chat");
+    });
+    await step(h, page, "operator key and fleet view", async () => {
+      await h.go(`/p/${risk}/operator?view=fleet`);
+      const key = page.locator("#opkey");
+      if (await key.count()) { await key.fill("dev-operator-key"); await h.click("button", "Use key"); }
+      for (const t of ["By pool", "By product", "By tenant", "Token economics by pool", "Token economics by model", "Scenarios"]) await h.expect(t);
+      await page.getByLabel("GPU type").selectOption("H200");
+      await h.settle();
+      await h.expect("By pool");
+      return `allocation ${await kpi(h, "Allocation")}, utilisation ${await kpi(h, "Utilisation")}`;
+    });
+    await step(h, page, "operator weekly report", async () => {
+      await h.click("radio", "Weekly report");
+      for (const t of ["Weekly fleet report", "Most idle tenants", "Most idle resources", "Open data centre alerts", /inlet at 28\.5/]) await h.expect(t);
+    });
+    await step(h, page, "operator data centre: rack elevation", async () => {
+      await h.click("radio", "Data centre");
+      await h.expect("Sydney DC1");
+      await h.click("button", "syd1-h200-r1");
+      for (const t of ["Elevation: syd1-h200-r1", "Power feeds", "Rack alerts", "h200-01"]) await h.expect(t);
+      await h.click("button", "Sync from DCIM");
+      await h.expect(/^Synced: /, "sync result");
+    });
+    await step(h, page, "operator data centre: capacity, alerts, sync runs", async () => {
+      await h.click("radio", "Capacity");
+      await h.expect("Fits, limited by");
+      await h.click("radio", "B200");
+      await h.expect(/HGX B200/);
+      await h.click("radio", "Alerts");
+      await h.expect(/h200-01: 1 Xid error/);
+      await h.click("radio", "Sync runs");
+      const rows = await page.locator("table[aria-label], table").filter({ hasText: "Unplaced hosts" }).locator("tbody tr").count();
+      if (rows < 2) throw new Error(`expected 2 sync runs or more, saw ${rows}`);
+      return `${rows} sync runs`;
+    });
+
+    // The New project form offers every entitled service, grouped by layer; a project with six of them.
+    await step(h, page, "new project with six services", async () => {
+      await h.go("/projects");
+      const plan = (await apiGet(h, "/v1/organisation/entitlements")).filter((e) => e.entitled);
+      const boxes = page.locator("fieldset input[type=checkbox]");
+      if ((await boxes.count()) !== plan.length) throw new Error(`form offers ${await boxes.count()} services, plan has ${plan.length}`);
+      for (const l of ["Infrastructure", "AI workloads", "LLMOps", "Inference", "Operate"]) await h.expect(l);
+      const keep = ["Bare metal", "Managed Kubernetes", "Jobs and queues", "Models", "Inference endpoints", "Serverless tokens"];
+      for (const e of plan) if (!keep.includes(e.name)) await page.getByRole("checkbox", { name: e.name, exact: true }).uncheck();
+      await h.expect(/6 of \d+ in your plan/);
+      await page.locator("#pname").fill("walk-six");
+      await page.locator("#pquota").fill("1");
+      await h.click("button", "Create");
+      await h.expect("What do you want to do?").catch(async (e) => {
+        throw new Error(`${e.message}; ${(await page.locator('[role="alert"]').allInnerTexts()).join(" ") || "no error shown"}`);
+      });
+      const p = (await apiGet(h, "/v1/projects")).find((x) => x.name === "walk-six");
+      if (!p || p.services.length !== 6) throw new Error(`walk-six services: ${p && p.services.join(", ")}`);
+      const groups = Object.fromEntries((await apiGet(h, "/v1/groups")).map((g) => [g.id, g.name]));
+      const apps = (await apiGet(h, `/v1/projects/${p.id}/role-bindings`)).find((b) => groups[b.principal_id] === "Applications");
+      if (!apps || [...apps.services].sort().join() !== "inference,serverless") throw new Error(`Applications binding: ${JSON.stringify(apps)}`);
+      await h.go("/projects");
+      await h.expect("6 enabled");
+      return p.services.join(", ");
+    });
   }
 
   // ---------------------------------------------------------------- 2. key flows in the sandboxed iframe

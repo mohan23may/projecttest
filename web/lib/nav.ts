@@ -79,6 +79,10 @@ export const NAV: NavGroup[] = [
       { key: "invoices", label: "Invoices and reconciliation", admin: true, legacy: "/billing" },
       { key: "skus", label: "Catalogue and SKUs", legacy: "/catalogue" },
     ] },
+    { label: "GPU utilisation", href: "/utilisation", icon: "gpu", description: "How busy the GPUs you hold are, what idle time costs, what to change, and tokens per GPU-hour.", tabs: [
+      { key: "overview", label: "Overview" },
+      { key: "tokens", label: "Token economics" },
+    ] },
     { label: "Capacity", href: "/capacity", icon: "capacity", description: "GPU quotas, reservations, regions and sovereignty.", tabs: [
       { key: "quotas", label: "Quotas and reservations", admin: true },
       { key: "regions", label: "Regions and sovereignty", legacy: "/regions" },
