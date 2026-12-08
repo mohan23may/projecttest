@@ -1,0 +1,16 @@
+{
+  "partitions": [
+    {
+      "name": "gpu",
+      "cluster": "lab",
+      "nodes": {"allowed_allocation": "", "configured": "gpu-[0-3]", "total": 4},
+      "tres": {"billing_weights": "", "configured": "cpu=512,mem=4000G,node=4,billing=512,gres/gpu=32"},
+      "maximums": {"time": {"set": true, "infinite": false, "number": 1440}, "nodes": {"set": true, "infinite": true, "number": 0}},
+      "state": ["UP"]
+    }
+  ],
+  "last_update": {"set": true, "infinite": false, "number": 1765180000},
+  "meta": {"plugin": {"type": "openapi/slurmctld", "data_parser": "data_parser/v0.0.40"}},
+  "errors": [],
+  "warnings": []
+}

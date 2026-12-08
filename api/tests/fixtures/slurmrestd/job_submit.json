@@ -1,0 +1,13 @@
+{
+  "job_id": 4242,
+  "step_id": "batch",
+  "job_submit_user_msg": "",
+  "meta": {
+    "plugin": {"type": "openapi/slurmctld", "name": "Slurm OpenAPI slurmctld", "data_parser": "data_parser/v0.0.40", "accounting_storage": "accounting_storage/slurmdbd"},
+    "client": {"source": "[10.0.0.5]:51322", "user": "slurm", "group": "slurm"},
+    "command": [],
+    "slurm": {"version": {"major": "24", "micro": "5", "minor": "05"}, "release": "24.05.5", "cluster": "lab"}
+  },
+  "errors": [],
+  "warnings": []
+}

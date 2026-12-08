@@ -1,0 +1,8 @@
+{
+  "job_id": 0,
+  "meta": {"plugin": {"type": "openapi/slurmctld", "data_parser": "data_parser/v0.0.40"}},
+  "errors": [
+    {"description": "Invalid partition name specified", "error_number": 2000, "error": "Invalid partition name specified", "source": "slurm_submit_batch_job()"}
+  ],
+  "warnings": []
+}
