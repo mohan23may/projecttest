@@ -2,9 +2,9 @@
 NeMo Guardrails configuration a real gateway would load."""
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from ... import permissions as perm
@@ -149,3 +149,80 @@ def gateway_config(project_id: str, user=Depends(current_user), db: Session = De
     project, _ = perm.require_any(db, user, project_id, "read", SERVICES)
     row = _row(db, user, project)
     return {"config_yml": render_config(merged(row.config if row else {}))}
+
+
+# ---- analytics and overview ----
+
+def _window_ts(days: int) -> tuple[float, float]:
+    g = get_gateway()
+    now = g.clock() if hasattr(g, "clock") else datetime.now(timezone.utc).timestamp()
+    return now - days * 86400, now + 1
+
+
+def _records(project, days: int, organisation_id: str):
+    g = get_gateway()
+    start, end = _window_ts(days)
+    recs = [r for r in getattr(g, "token_records", []) if r["organisation_id"] == organisation_id
+            and r["project_id"] == project.id and start <= r["ts"] < end]
+    refs = [r for r in getattr(g, "refusals", []) if r["organisation_id"] == organisation_id
+            and r["project_id"] == project.id and start <= r["ts"] < end]
+    return recs, refs
+
+
+def _key_names(db: Session, project) -> dict[str, str]:
+    from ... import models
+    return {k.external_id: k.name for k in db.scalars(select(models.ApiKey).where(
+        models.ApiKey.organisation_id == project.organisation_id, models.ApiKey.project_id == project.id))}
+
+
+@router.get("/analytics")
+def gateway_analytics(project_id: str, days: int = Query(default=7, ge=1, le=90), user=Depends(current_user),
+                      db: Session = Depends(get_db)):
+    """Traffic through the gateway for the project: counts and timings only."""
+    from .analytics import summarise
+    project, _ = perm.require_any(db, user, project_id, "read", SERVICES)
+    recs, refs = _records(project, days, user.organisation_id)
+    return {"days": days, **summarise(recs, refs, {}, _key_names(db, project))}
+
+
+@router.get("/overview")
+def gateway_overview(project_id: str, user=Depends(current_user), db: Session = Depends(get_db)):
+    """Everything the gateway applies to this project, in one place (programme A1.3, A1.14, A1.17 to A1.20)."""
+    from ... import models
+    from ...adapters.gateway_dataplane import SHED_ORDER, TIERS
+    from ..inference.catalogue import BATCH_MULTIPLIER, CACHED_FRACTION, TIER_MULTIPLIER
+    from ..inference.tables import GatewayPolicy, Reservation, RoutingRule
+    project, _ = perm.require_any(db, user, project_id, "read", SERVICES)
+    org, pid = user.organisation_id, project.id
+    count = lambda table, *w: db.scalar(select(func.count()).select_from(table).where(
+        table.organisation_id == org, table.project_id == pid, *w)) or 0
+    project_policy = db.scalar(select(GatewayPolicy).where(GatewayPolicy.organisation_id == org, GatewayPolicy.project_id == pid,
+                                                           GatewayPolicy.api_key_id.is_(None)))
+    row = _row(db, user, project)
+    rails = merged(row.config if row else {})
+    rails_on = sum([rails["input"]["jailbreak"], rails["input"]["content_safety"], rails["input"]["topic_control"]["enabled"],
+                    rails["input"]["pii_masking"], rails["output"]["content_safety"], rails["output"]["pii_masking"]])
+    from ...config import PUBLIC_API_URL
+    base = PUBLIC_API_URL.rstrip("/") + "/v1/inference"
+    return {
+        "base_url": base,
+        "formats": [
+            {"name": "OpenAI Chat Completions", "path": "/chat/completions", "stream": True},
+            {"name": "OpenAI Responses", "path": "/responses", "stream": False},
+            {"name": "Anthropic Messages", "path": "/anthropic/v1/messages", "stream": False},
+            {"name": "Embeddings", "path": "/embeddings", "stream": False},
+            {"name": "Rerank", "path": "/rerank", "stream": False},
+            {"name": "Batch (files)", "path": "/batches", "stream": False},
+        ],
+        "keys": count(models.ApiKey, models.ApiKey.revoked_at.is_(None)),
+        "key_policies": count(GatewayPolicy, GatewayPolicy.api_key_id.is_not(None)),
+        "project_policy": None if project_policy is None else {
+            "requests_per_minute": project_policy.requests_per_minute, "tokens_per_minute": project_policy.tokens_per_minute,
+            "token_budget": project_policy.token_budget, "approved_models": project_policy.approved_models},
+        "routes": count(RoutingRule),
+        "reservations": count(Reservation, Reservation.status == "active"),
+        "guardrails_on": rails_on,
+        "service_tiers": [{"tier": t, "price_multiplier": str(TIER_MULTIPLIER[t]), "shed_rank": SHED_ORDER.index(t) + 1} for t in TIERS]
+        + [{"tier": "batch", "price_multiplier": str(BATCH_MULTIPLIER), "shed_rank": SHED_ORDER.index("batch") + 1}],
+        "cached_input_price_fraction": str(CACHED_FRACTION),
+    }

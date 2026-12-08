@@ -141,6 +141,10 @@ class MockServing:
             return EndpointStatus("failed", detail={"reason": "not found"})
         return EndpointStatus("ready", replicas=ep["spec"].min_replicas)
 
+    def scale(self, external_id, min_replicas: int, max_replicas: int) -> None:
+        """Autoscaling bounds for an endpoint (programme A1.16); min 0 means scale to zero when idle."""
+        self.calls.append(("scale", external_id, min_replicas, max_replicas))
+
     def delete(self, external_id):
         self.calls.append(("delete", external_id))
         if external_id in self.endpoints:

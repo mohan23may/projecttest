@@ -33,6 +33,14 @@ RETRYABLE = {"capacity_exceeded", "reservation_exceeded", "model_not_found", "mo
              "model_not_approved", "rate_limit_exceeded", "serverless_not_enabled", "runtime_error"}
 
 
+def mock_latency(n_in: int, n_cached: int, n_out: int, tier: str) -> tuple[int, int]:
+    """Deterministic timings for the mock engine: prefill grows with uncached prompt tokens, decode with output tokens;
+    Priority runs a little faster and Background slower. Real gateways report measured values."""
+    factor = {"priority": 0.85, "standard": 1.0, "background": 1.6, "batch": 2.0}.get(tier, 1.0)
+    ttft = (45 + 0.08 * n_in + 0.01 * n_cached) * factor
+    return round(ttft), round(ttft + 11 * n_out * factor)
+
+
 @dataclass
 class InferenceRequest:
     """A request in the gateway's own terms; the product's routers translate the OpenAI and Anthropic formats into it."""
@@ -240,6 +248,7 @@ class DataPlaneMixin:
         self.adapters: dict[str, dict] = {}       # "<endpoint model>:<adapter>" -> {adapter_id, endpoint_id, organisation_id, project_id}
         self.blocked: dict[str, str] = {}         # endpoint id -> reason (licence gate, A1.6)
         self.guardrails: dict[str, dict] = {}     # project id -> rail switches (docs/REDESIGN.md section 5)
+        self.refusals: list[dict] = []            # refused requests: time, organisation, project, key, model, code (counts only)
         self._seq = 0
 
     # ---- configuration pushed by the console ----
@@ -354,10 +363,15 @@ class DataPlaneMixin:
             raise GatewayError(403, "scope_not_allowed", "Key does not allow inference")
         if req.service_tier not in TIERS:
             raise GatewayError(400, "invalid_service_tier", f"service_tier must be one of {list(TIERS)}")
-        rails = self.guardrails.get(key["project_id"]) if req.kind == "chat" else None
-        if rails:
-            req = self._input_rails(rails, req)
-        out = self._routed(key, req, serverless_allowed) if req.model.startswith("route/") else self._serve(key, req, serverless_allowed)
+        try:
+            rails = self.guardrails.get(key["project_id"]) if req.kind == "chat" else None
+            if rails:
+                req = self._input_rails(rails, req)
+            out = self._routed(key, req, serverless_allowed) if req.model.startswith("route/") else self._serve(key, req, serverless_allowed)
+        except GatewayError as e:
+            self.refusals.append({"ts": self.clock(), "organisation_id": key["organisation_id"], "project_id": key["project_id"],
+                                  "key_id": key["external_id"], "model": req.model, "code": e.code, "status": e.status})
+            raise
         if rails and out.get("text"):
             from .guardrails import get_rails
             res = get_rails().check_output(rails, out["text"])
@@ -543,7 +557,10 @@ class DataPlaneMixin:
         for bucket, what, _ in limits:
             bucket.take(1 if what == "requests_per_minute" else n_in + n_cached + n_out)
         self.pool(lane.pool).add(n_in + n_cached + n_out)
-        self.token_records.append({"ts": self.clock(), "organisation_id": key["organisation_id"], "project_id": key["project_id"],
+        ttft_ms, latency_ms = mock_latency(n_in, n_cached, n_out, tier)
+        out["timing"] = {"ttft_ms": ttft_ms, "latency_ms": latency_ms}
+        self.token_records.append({"ts": self.clock(), "ttft_ms": ttft_ms, "latency_ms": latency_ms,
+                                   "organisation_id": key["organisation_id"], "project_id": key["project_id"],
                                    "key_id": key["external_id"], "resource_id": lane.resource_id, "kind": lane.kind,
                                    "sku_prefix": lane.sku_prefix, "service_key": lane.service_key, "model": target.model,
                                    "service_tier": tier, "input_tokens": n_in, "cache_read_input_tokens": n_cached,

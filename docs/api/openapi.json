@@ -2361,20 +2361,6 @@
         "title": "RunIn",
         "type": "object"
       },
-      "ScaleIn": {
-        "properties": {
-          "nodes": {
-            "minimum": 1.0,
-            "title": "Nodes",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "nodes"
-        ],
-        "title": "ScaleIn",
-        "type": "object"
-      },
       "SearchIn": {
         "properties": {
           "query": {
@@ -2869,6 +2855,29 @@
         "title": "WorkspaceSettingsIn",
         "type": "object"
       },
+      "app__products__deploy__routes__ScaleIn": {
+        "additionalProperties": false,
+        "properties": {
+          "max_replicas": {
+            "maximum": 64.0,
+            "minimum": 1.0,
+            "title": "Max Replicas",
+            "type": "integer"
+          },
+          "min_replicas": {
+            "maximum": 64.0,
+            "minimum": 0.0,
+            "title": "Min Replicas",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "min_replicas",
+          "max_replicas"
+        ],
+        "title": "ScaleIn",
+        "type": "object"
+      },
       "app__products__inference__control__ReservationIn": {
         "properties": {
           "model": {
@@ -2926,6 +2935,20 @@
           "months"
         ],
         "title": "ReservationIn",
+        "type": "object"
+      },
+      "app__products__platform__schemas__ScaleIn": {
+        "properties": {
+          "nodes": {
+            "minimum": 1.0,
+            "title": "Nodes",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "nodes"
+        ],
+        "title": "ScaleIn",
         "type": "object"
       }
     },
@@ -4779,6 +4802,146 @@
         "tags": [
           "deployments"
         ]
+      },
+      "patch": {
+        "description": "Autoscaling bounds (programme A1.16). min_replicas 0 scales to zero when idle; the quota counts max_replicas.",
+        "operationId": "scale_deployment_v1_deployments__deployment_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "deployment_id",
+            "required": true,
+            "schema": {
+              "title": "Deployment Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Authorization",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/app__products__deploy__routes__ScaleIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Scale Deployment",
+        "tags": [
+          "deployments"
+        ]
+      }
+    },
+    "/v1/deployments/{deployment_id}/metrics": {
+      "get": {
+        "description": "Requests, tokens, latency and cache hits for one deployment, from the gateway's per-request counts.",
+        "operationId": "deployment_metrics_v1_deployments__deployment_id__metrics_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "deployment_id",
+            "required": true,
+            "schema": {
+              "title": "Deployment Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "days",
+            "required": false,
+            "schema": {
+              "default": 7,
+              "maximum": 90,
+              "minimum": 1,
+              "title": "Days",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Authorization",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Deployment Metrics",
+        "tags": [
+          "deployments"
+        ]
       }
     },
     "/v1/endpoints": {
@@ -5428,6 +5591,69 @@
         ]
       }
     },
+    "/v1/gateway/analytics": {
+      "get": {
+        "description": "Traffic through the gateway for the project: counts and timings only.",
+        "operationId": "gateway_analytics_v1_gateway_analytics_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "days",
+            "required": false,
+            "schema": {
+              "default": 7,
+              "maximum": 90,
+              "minimum": 1,
+              "title": "Days",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Authorization",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Gateway Analytics",
+        "tags": [
+          "ai gateway"
+        ]
+      }
+    },
     "/v1/gateway/config": {
       "get": {
         "operationId": "gateway_config_v1_gateway_config_get",
@@ -5633,6 +5859,57 @@
           }
         },
         "summary": "Test Guardrails",
+        "tags": [
+          "ai gateway"
+        ]
+      }
+    },
+    "/v1/gateway/overview": {
+      "get": {
+        "description": "Everything the gateway applies to this project, in one place (programme A1.3, A1.14, A1.17 to A1.20).",
+        "operationId": "gateway_overview_v1_gateway_overview_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Authorization",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Gateway Overview",
         "tags": [
           "ai gateway"
         ]
@@ -11403,7 +11680,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/ScaleIn"
+                "$ref": "#/components/schemas/app__products__platform__schemas__ScaleIn"
               }
             }
           },

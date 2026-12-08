@@ -81,3 +81,18 @@ def test_deployments_tenant_isolation(client, project):
     assert client.delete(f"/v1/deployments/{d['id']}", params=q(project), headers=OTHER).status_code == 404
     assert client.post("/v1/deployments/plan", params=q(project), headers=OTHER,
                        json={"source": {"kind": "nim", "id": "meta/llama-3.1-8b-instruct"}, "tier": "dedicated"}).status_code == 404
+
+
+def test_metrics_and_scaling(client, project):
+    d = client.post("/v1/deployments", params=q(project), headers=ADMIN,
+                    json={"name": "scaled", "source": {"kind": "nim", "id": "meta/llama-3.1-8b-instruct"}, "tier": "dedicated"}).json()
+    r = client.patch(f"/v1/deployments/{d['id']}", params=q(project), json={"min_replicas": 0, "max_replicas": 2}, headers=ADMIN)
+    assert r.status_code == 200, r.text
+    assert r.json()["plan"]["min_replicas"] == 0 and r.json()["plan"]["replicas"] == 2
+    assert client.patch(f"/v1/deployments/{d['id']}", params=q(project), json={"min_replicas": 0, "max_replicas": 64},
+                        headers=ADMIN).json()["error"]["code"] == "quota_exceeded"
+    m = client.get(f"/v1/deployments/{d['id']}/metrics", params=q(project), headers=ADMIN)
+    assert m.status_code == 200 and m.json()["totals"]["requests"] == 0
+    assert client.get(f"/v1/deployments/{d['id']}/metrics", params=q(project), headers=OTHER).status_code == 404
+    assert client.patch(f"/v1/deployments/{d['id']}", params=q(project), json={"min_replicas": 0, "max_replicas": 1},
+                        headers=OTHER).status_code == 404

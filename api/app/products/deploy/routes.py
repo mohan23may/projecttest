@@ -248,3 +248,59 @@ def delete_deployment(deployment_id: str, project_id: str, user=Depends(current_
     d.status, d.deleted_at = "deleted", datetime.now(timezone.utc)
     audit(db, user, "deployment.delete", d.id, {"before": {"tier": d.tier}, "after": {"status": "deleted"}})
     db.commit()
+
+
+# ---- metrics and autoscaling ----
+
+@router.get("/{deployment_id}/metrics")
+def deployment_metrics(deployment_id: str, project_id: str, days: int = Query(default=7, ge=1, le=90),
+                       user=Depends(current_user), db: Session = Depends(get_db)):
+    """Requests, tokens, latency and cache hits for one deployment, from the gateway's per-request counts."""
+    from ..gateway.analytics import summarise
+    from ..gateway.routes import _key_names, _records
+    project, _ = perm.require_any(db, user, project_id, "read", SERVICES)
+    d = _load(db, user, project, deployment_id)
+    recs, _ = _records(project, days, user.organisation_id)
+    if d.endpoint_id:
+        recs = [r for r in recs if r.get("resource_id") == d.endpoint_id]
+    else:
+        recs = [r for r in recs if r.get("model") == (d.source.get("serverless_name") or d.source.get("name"))]
+    out = summarise(recs, [], {}, _key_names(db, project))
+    endpoint = db.get(models.Endpoint, d.endpoint_id) if d.endpoint_id else None
+    hours = days * 24
+    tokens = out["totals"]["output_tokens"]
+    gpu_hours = (endpoint.max_replicas * endpoint.gpus_per_replica * hours) if endpoint else 0
+    out["efficiency"] = {"output_tokens_per_gpu_hour": round(tokens / gpu_hours, 1) if gpu_hours else None,
+                         "gpu_hours_in_window": gpu_hours}
+    return {"days": days, "deployment_id": d.id, **out}
+
+
+class ScaleIn(BaseModel):
+    model_config = {"extra": "forbid"}
+    min_replicas: int = Field(ge=0, le=64)
+    max_replicas: int = Field(ge=1, le=64)
+
+
+@router.patch("/{deployment_id}")
+def scale_deployment(deployment_id: str, body: ScaleIn, project_id: str, user=Depends(current_user), db: Session = Depends(get_db)):
+    """Autoscaling bounds (programme A1.16). min_replicas 0 scales to zero when idle; the quota counts max_replicas."""
+    project = perm.require(db, user, project_id, "create", "inference")
+    d = _load(db, user, project, deployment_id)
+    if not d.endpoint_id:
+        perm.deny("not_scalable", "Only dedicated and shared deployments have replicas", 422)
+    if body.min_replicas > body.max_replicas:
+        perm.deny("invalid_request", "min_replicas is more than max_replicas", 422)
+    e = db.get(models.Endpoint, d.endpoint_id)
+    extra = (body.max_replicas - e.max_replicas) * e.gpus_per_replica
+    if extra > 0 and lifecycle.gpus_in_use(db, project) + extra > project.gpu_quota:
+        perm.deny("quota_exceeded", "The new maximum needs more GPUs than the project has left", 403)
+    before = {"min_replicas": e.min_replicas, "max_replicas": e.max_replicas}
+    e.min_replicas, e.max_replicas = body.min_replicas, body.max_replicas
+    serving = get_serving()
+    if hasattr(serving, "scale"):
+        serving.scale(e.external_id, body.min_replicas, body.max_replicas)
+    d.plan = {**d.plan, "replicas": body.max_replicas, "min_replicas": body.min_replicas,
+              "gpu_count": body.max_replicas * e.gpus_per_replica}
+    audit(db, user, "deployment.scale", d.id, {"before": before, "after": body.model_dump()})
+    db.commit()
+    return deployment_out(db, d)

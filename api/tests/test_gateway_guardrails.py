@@ -71,3 +71,24 @@ def test_pii_masked_on_chat(client):
     r = client.post("/v1/inference/chat/completions", headers={"Authorization": f"Bearer {secret}"},
                     json={"model": model, "messages": [{"role": "user", "content": "My card is 4111 1111 1111 1111"}]})
     assert r.status_code == 200
+
+
+def test_gateway_analytics_and_overview(client):
+    p = _project(client, "gw-stats")
+    secret = client.post(f"/v1/api-keys?project_id={p}", json={"name": "web-app"}, headers=ADMIN).json()["secret"]
+    model = client.get("/v1/inference/serverless/models").json()["items"][0]["model"]
+    h = {"Authorization": f"Bearer {secret}"}
+    for text in ["How do I order a card?", "What are the fees?", "How long does a transfer take?"]:
+        assert client.post("/v1/inference/chat/completions", headers=h,
+                           json={"model": model, "messages": [{"role": "user", "content": text}]}).status_code == 200
+    assert client.post("/v1/inference/chat/completions", headers=h,
+                       json={"model": "no-such-model", "messages": [{"role": "user", "content": "x"}]}).status_code == 404
+    a = client.get(f"/v1/gateway/analytics?project_id={p}", headers=ADMIN).json()
+    assert a["totals"]["requests"] == 3 and a["totals"]["errors"] == 1
+    assert a["totals"]["p50_latency_ms"] > 0 and a["by_key"][0]["key"] == "web-app"
+    assert a["errors_by_code"][0]["code"] == "model_not_found"
+    o = client.get(f"/v1/gateway/overview?project_id={p}", headers=ADMIN).json()
+    assert o["keys"] == 1 and {t["tier"] for t in o["service_tiers"]} == {"standard", "priority", "background", "batch"}
+    assert any(f["path"] == "/anthropic/v1/messages" for f in o["formats"])
+    assert client.get(f"/v1/gateway/analytics?project_id={p}", headers=OTHER).status_code == 404
+    assert client.get(f"/v1/gateway/overview?project_id={p}", headers=OTHER).status_code == 404
