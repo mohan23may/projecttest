@@ -128,7 +128,10 @@ endpoints(){const opts=deployable();return head("Endpoints","An endpoint serves 
 ${S.endpoints.length?`<table><thead><tr><th>Endpoint</th><th>Model name</th><th>Serving</th><th>Status</th></tr></thead><tbody>${S.endpoints.map(e=>`<tr><td><b>${esc(e.name)}</b></td><td><code>my-lab/${esc(e.name)}</code></td><td>${e.route?esc(e.route.label)+" · 100%":"nothing deployed"}</td><td>${badge(e.route?"live":"ready")}</td></tr>`).join("")}</tbody></table>`:""}`},
 
 playground(){const eps=S.endpoints.filter(e=>e.route);return head("Playground","Chat with a deployed endpoint. The model runs in this browser; nothing you type leaves your computer.")+(eps.length?`
-<div class="card"><h2>Qwen2.5-0.5B-Instruct, running for real in your browser</h2><div class="bar"><div id="qbar" style="width:${qwen?100:0}%"></div></div><p class="hint" id="qst">${qwen?"Qwen2.5-0.5B-Instruct is loaded and runs on this computer's processor.":"The first message downloads the model once per visit (512 MB, 8-bit weights), then it answers in a few seconds. Use a desktop or laptop."}</p>${qwen?"":`<button class="sec" id="qload">Load the model now</button>`}</div>
+<div class="card"><h2>Qwen2.5-0.5B-Instruct, running for real in your browser</h2><div class="bar"><div id="qbar" style="width:${qwen?100:0}%"></div></div><p class="hint" id="qst">${qwen?"Qwen2.5-0.5B-Instruct is loaded and runs on this computer's processor.":"Two steps: download two files once, then choose them here. They are read in this browser and never uploaded. Use a desktop or laptop."}</p>
+${qwen?"":`<ol style="margin:8px 0 0;padding-left:20px"><li>Download these three files. From Hugging Face (onnx-community/Qwen2.5-0.5B-Instruct): <a href="https://huggingface.co/onnx-community/Qwen2.5-0.5B-Instruct/resolve/main/onnx/model_quantized.onnx">model_quantized.onnx</a> (512 MB, 8-bit weights) and <a href="https://huggingface.co/onnx-community/Qwen2.5-0.5B-Instruct/resolve/main/tokenizer.json">tokenizer.json</a> (7 MB), and the in-browser runtime <a href="https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.8.1/dist/ort-wasm-simd-threaded.jsep.wasm">ort-wasm-simd-threaded.jsep.wasm</a> (21 MB, from jsDelivr).</li>
+<li><label for="qfile" style="display:inline">Choose all three downloaded files together:</label> <input id="qfile" type="file" multiple accept=".onnx,.json,.wasm" style="width:auto;display:inline-block"></li></ol>
+<p class="hint">If this page is served with the model next to it (see docs/demo/README.md), <button class="sec" id="qload" style="min-height:32px;padding:4px 10px">load it from the site</button> instead.</p>`}</div>
 <div class="two"><div class="card"><div class="row"><div style="flex:1"><label for="pe">Endpoint</label><select id="pe">${eps.map(e=>`<option value="${e.name}">${esc(e.name)}: ${esc(e.route.label)}</option>`).join("")}</select></div><button class="sec" id="clear" style="align-self:flex-end">New chat</button></div>
 <div class="chat" id="chat" aria-live="polite" style="margin-top:12px"><p class="hint">Ask something your training data covers, for example “Can I change my appointment?”. Deploy the base model to a second endpoint to compare.</p></div>
 <div class="row" style="margin-top:10px;flex-wrap:nowrap"><textarea id="msg" rows="2" aria-label="Message" placeholder="Type a message; Enter sends"></textarea><button id="send">Send</button></div></div>
@@ -197,15 +200,17 @@ function prompt(e,q,hist){const r=e.route,sys=$("#psys")?.value.trim();
  const ps=d.chunks.map(c=>[sc(c),c]).sort((a,b)=>b[0]-a[0]).slice(0,2).map(x=>words(x[1]).slice(0,180).join(" "));
  return{msgs:[{role:"system",content:(sys||"Answer the question using the passages below from the user's documents. If they do not contain the answer, say so.")+"\n\n"+ps.map((p,i)=>`Passage ${i+1}: ${p}`).join("\n\n")},...hist,{role:"user",content:q}],how:`+ 2 closest passages from ${d.name}`}}
 
-async function getQwen(){if(qwen)return qwen;const st=$("#qst"),bar=$("#qbar");if(st)st.textContent="Loading the model library…";
- const m=await import("./lib/qwen.js");await m.load((g,t)=>{const b=$("#qbar"),s=$("#qst");if(b)b.style.width=100*g/t+"%";if(s)s.textContent=g<t?`Downloading Qwen2.5-0.5B-Instruct: ${n(g/1048576)} of ${n(t/1048576)} MB`:"Starting the model…"});
+let qp=null;
+function getQwen(file){qp??=loadQwen(file);qp.catch(()=>{qp=null});return qp}
+async function loadQwen(file){const st=$("#qst");if(st)st.textContent=file?"Reading the files you chose and starting the model…":"Loading the model library…";
+ const m=await import("./lib/qwen.js");if(file){const miss=m.setFiles(file);if(miss.length)throw new Error("also choose "+miss.join(" and "))}await m.load((g,t)=>{const b=$("#qbar"),s=$("#qst");if(b)b.style.width=100*g/t+"%";if(s)s.textContent=g<t?`Downloading Qwen2.5-0.5B-Instruct: ${n(g/1048576)} of ${n(t/1048576)} MB`:"Starting the model…"});
  qwen=m;const s2=$("#qst");if(s2)s2.textContent="Qwen2.5-0.5B-Instruct is loaded and runs on this computer's processor.";const b2=$("#qbar");if(b2)b2.style.width="100%";return m}
 
 async function send(){const q=$("#msg").value.trim();if(!q||busy)return;const e=S.endpoints.find(x=>x.name===$("#pe").value);const box=$("#chat");if(box.querySelector("p.hint"))box.innerHTML="";
  const hist=(convo[e.name]??=[]).slice(-6);busy=true;$("#send").disabled=true;
  box.insertAdjacentHTML("beforeend",`<div class="msg me" style="background:light-dark(#dcefeb,#1d3d38)"><small>You</small>${esc(q)}</div><div class="msg"><small>${esc(e.name)} · thinking…</small><span></span></div>`);$("#msg").value="";
  const bub=box.lastElementChild,meta=bub.querySelector("small"),body=bub.querySelector("span");box.scrollTop=box.scrollHeight;
- try{const m=await getQwen();const {msgs,how}=prompt(e,q,hist);meta.textContent=`${e.name} · writing…`;
+ try{if(!qwen&&!qp)throw new Error("load the model first: choose the three downloaded files above");const m=await qp;const {msgs,how}=prompt(e,q,hist);meta.textContent=`${e.name} · writing…`;
   const r=await m.chat(msgs,{maxNewTokens:+($("#pmax")?.value)||160,temperature:+($("#ptemp")?.value)||0,onText:t=>{body.textContent+=t;box.scrollTop=box.scrollHeight}});
   body.textContent=r.reply;convo[e.name].push({role:"user",content:q},{role:"assistant",content:r.reply});
   S.usage.chats++;const u=S.usage.tokens[e.name]??={in:0,out:0};u.in+=r.inputTokens;u.out+=r.outputTokens;
@@ -225,7 +230,9 @@ function render(){const h=location.hash.slice(1);route=V[h]?h:"home";$("#nav").i
  if($("#create"))$("#create").onclick=()=>{const nm=$("#en").value.toLowerCase().replace(/[^a-z0-9-]+/g,"-");if(nm.length<2||S.endpoints.some(e=>e.name===nm)){err="Choose a new endpoint name of two or more letters.";return render()}err="";S.endpoints.push({name:nm,route:null});render()};
  if($("#deploy"))$("#deploy").onclick=()=>{const o=deployable()[+$("#ev").value],e=S.endpoints.find(x=>x.name===$("#et").value);e.route=o;if(o.v)o.v.stage="live";render()};
  if($("#send")){$("#send").onclick=send;$("#msg").addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();send()}});$("#clear").onclick=()=>{delete convo[$("#pe").value];render()};$("#pe").onchange=()=>{$("#chat").innerHTML='<p class="hint">New chat.</p>'}}
- if($("#qload"))$("#qload").onclick=()=>{$("#qload").disabled=true;getQwen().catch(x=>{const s=$("#qst");if(s)s.textContent="The model could not load: "+x.message})}}
+ const fail=x=>{const s=$("#qst");if(s)s.textContent="The model could not load: "+x.message};
+ if($("#qload"))$("#qload").onclick=()=>{$("#qload").disabled=true;getQwen().then(render).catch(fail)};
+ if($("#qfile"))$("#qfile").onchange=e=>{const fs=[...e.target.files];if(!fs.length)return;const big=fs.find(f=>f.name.endsWith(".onnx"));if(big&&big.size<4e8){fail(new Error(`${big.name} is ${n(big.size/1048576)} MB; expected model_quantized.onnx, about 488 MB`));return}getQwen(fs).then(render).catch(fail)}}
 addEventListener("hashchange",()=>{err="";render()});render();
 }
 </script>
