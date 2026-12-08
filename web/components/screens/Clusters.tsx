@@ -7,7 +7,7 @@ import { Catalogue, PlatformCluster, Regions, send } from "@/lib/platform";
 import { useAction } from "@/lib/useAction";
 import { useProject } from "@/lib/project";
 import { useLoad } from "@/lib/useLoad";
-import { Badge, Button, Card, ErrorBox, Field, inputCls, Loading, PageHeader, Section, Table } from "@/components/ui";
+import { Badge, Button, EmptyState, ErrorBox, Field, inputCls, KeyValue, Loading, PageHeader, Section, SideSheet, Table } from "@/components/ui";
 
 export default function Clusters() {
   const { project, can } = useProject();
@@ -20,6 +20,8 @@ export default function Clusters() {
   const shapes = (cat.data?.cluster_shapes ?? []).filter((s) => canFor(s.type));
   const versions = cat.data?.kubernetes_versions;
 
+  const [creating, setCreating] = useState(false);
+  const [manage, setManage] = useState<PlatformCluster | null>(null);
   const [name, setName] = useState("train-k8s");
   const [shape, setShape] = useState("");
   const [region, setRegion] = useState("");
@@ -28,19 +30,34 @@ export default function Clusters() {
   const chosen = shape || shapes[0]?.id || "";
   const shapeObj = shapes.find((s) => s.id === chosen);
 
-  const create = () => act.run(() => api(`/v1/platform/clusters${q}`, send("POST", { name, shape: chosen, region: region || undefined,
-    version: version || undefined, nodes: nodes === "" ? undefined : nodes })));
+  const create = async () => { const r = await act.run(() => api(`/v1/platform/clusters${q}`, send("POST", { name, shape: chosen, region: region || undefined,
+    version: version || undefined, nodes: nodes === "" ? undefined : nodes }))); if (r !== undefined) setCreating(false); };
   const change = (c: PlatformCluster, path: string, body?: unknown) =>
     act.run(() => api(`/v1/platform/clusters/${c.id}${path}${q}`, send(path ? "POST" : "DELETE", body)));
   const newer = (v: string) => (versions?.supported ?? []).filter((s) => s.localeCompare(v, undefined, { numeric: true }) > 0);
 
   return (
     <>
-      <PageHeader title="Clusters" subtitle="Managed Kubernetes and Slurm clusters from the catalogue's shapes. Upgrades keep the previous version for rollback." />
-      <ErrorBox error={list.error || cat.error || act.error} />
-      {shapes.length > 0 && <Card className="mb-6">
-        <h2 className="mb-3 text-base font-semibold">Create a cluster</h2>
-        <div className="grid gap-4 sm:grid-cols-3 lg:grid-cols-5">
+      <PageHeader title="Clusters" subtitle="Managed Kubernetes and Slurm clusters from the catalogue's shapes. Upgrades keep the previous version for rollback."
+        actions={shapes.length > 0 && <Button icon="plus" onClick={() => setCreating(true)}>New cluster</Button>} />
+      <ErrorBox error={list.error || cat.error || (creating || manage ? null : act.error)} />
+      <Section title="Clusters in this project">
+        {list.loading ? <Loading /> : <Table rows={list.data?.items ?? []} caption="Clusters" onRowClick={setManage}
+          empty={<EmptyState icon="cluster" title="No clusters yet" text="Create managed Kubernetes or Slurm from a catalogue shape; scale, upgrade and fail over from here."
+            action={shapes.length ? <Button icon="plus" onClick={() => setCreating(true)}>New cluster</Button> : undefined} />} columns={[
+          { label: "Cluster", render: (c) => <><p className="font-medium text-ink">{c.name}</p><p className="text-xs text-muted">{c.shape} · {c.type}</p></> },
+          { label: "Size", render: (c) => `${c.nodes} nodes · ${c.gpus} × ${c.gpu_type}` },
+          { label: "Version", render: (c) => <>{c.version}{c.previous_version && <p className="text-xs text-muted">previous {c.previous_version}</p>}</> },
+          { label: "Region", render: (c) => <>{c.region}<p className="text-xs text-muted">control plane {c.control_plane_region}</p></> },
+          { label: "Status", render: (c) => <Badge value={c.status} /> },
+          { label: "", render: (c) => canFor(c.type) && c.status !== "deleted" && <Button variant="secondary" onClick={() => setManage(c)}>Manage</Button> },
+        ]} />}
+      </Section>
+      {creating && <SideSheet title="New cluster" subtitle="From a catalogue shape, in the region you choose." onClose={() => setCreating(false)}
+        footer={<div className="flex justify-end gap-2"><Button variant="secondary" onClick={() => setCreating(false)}>Cancel</Button>
+          <Button onClick={create} disabled={act.busy || !chosen || name.length < 2}>{act.busy ? "Creating…" : "Create cluster"}</Button></div>}>
+        <ErrorBox error={act.error} />
+        <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Name" htmlFor="cname"><input id="cname" className={inputCls} value={name} onChange={(e) => setName(e.target.value)} /></Field>
           <Field label="Shape" htmlFor="cshape" hint={shapeObj && `${shapeObj.type}, ${shapeObj.gpus_per_node} × ${shapeObj.gpu_type} per node`}>
             <select id="cshape" className={inputCls} value={chosen} onChange={(e) => setShape(e.target.value)}>
@@ -58,22 +75,18 @@ export default function Clusters() {
               <option value="">Default ({versions?.default ?? "…"})</option>
               {(versions?.supported ?? []).map((v) => <option key={v}>{v}</option>)}</select></Field>
         </div>
-        <div className="mt-3"><Button onClick={create} disabled={act.busy || !chosen || name.length < 2}>Create cluster</Button></div>
-      </Card>}
-      <Section title="Clusters in this project">
-        {list.loading ? <Loading /> : <Table rows={list.data?.items ?? []} caption="Clusters" empty="No clusters in this project." columns={[
-          { label: "Cluster", render: (c) => <><p className="font-medium">{c.name}</p><p className="text-xs text-muted">{c.shape} · {c.type}</p></> },
-          { label: "Size", render: (c) => `${c.nodes} nodes · ${c.gpus} × ${c.gpu_type}` },
-          { label: "Version", render: (c) => <>{c.version}{c.previous_version && <p className="text-xs text-muted">previous {c.previous_version}</p>}</> },
-          { label: "Region", render: (c) => <>{c.region}<p className="text-xs text-muted">control plane {c.control_plane_region}</p></> },
-          { label: "Status", render: (c) => <Badge value={c.status} /> },
-          { label: "Created", render: (c) => when(c.created_at) },
-          { label: "", render: (c) => canFor(c.type) && c.status !== "deleted" && <ClusterActions c={c} busy={act.busy} newer={newer(c.version)}
+      </SideSheet>}
+      {manage && (() => { const c = list.data?.items.find((x) => x.id === manage.id) ?? manage; return (
+        <SideSheet title={c.name} subtitle={`${c.shape} · ${c.type} · created ${when(c.created_at)}`} onClose={() => setManage(null)}>
+          <ErrorBox error={act.error} />
+          <KeyValue items={[["Status", <Badge key="s" value={c.status} />], ["Size", `${c.nodes} nodes · ${c.gpus} × ${c.gpu_type}`],
+            ["Version", `${c.version}${c.previous_version ? ` (previous ${c.previous_version})` : ""}`], ["Region", `${c.region} · control plane ${c.control_plane_region}`], ["Created by", c.created_by]]} />
+          {canFor(c.type) && c.status !== "deleted" && <div className="mt-6"><h3 className="mb-3 text-[13px] font-semibold">Change</h3>
+            <ClusterActions c={c} busy={act.busy} newer={newer(c.version)}
             regions={(regions.data?.regions ?? []).filter((r) => r.id !== c.region && r.gpu_types.includes(c.gpu_type)).map((r) => r.id)}
             onScale={(n) => change(c, "/scale", { nodes: n })} onUpgrade={(v) => change(c, "/upgrade", { version: v })}
-            onRollback={() => change(c, "/rollback")} onFailover={(r) => change(c, "/failover", { region: r })} onDelete={() => change(c, "")} /> },
-        ]} />}
-      </Section>
+            onRollback={() => change(c, "/rollback")} onFailover={(r) => change(c, "/failover", { region: r })} onDelete={() => { change(c, ""); setManage(null); }} /></div>}
+        </SideSheet>); })()}
     </>
   );
 }
@@ -89,20 +102,20 @@ function ClusterActions({ c, busy, newer, regions, onScale, onUpgrade, onRollbac
   const upgradable = ["ready", "upgrade_failed"].includes(c.status);
   const movable = ["ready", "degraded", "unavailable", "upgrade_failed"].includes(c.status);
   return (
-    <div className="flex min-w-72 flex-col gap-1.5">
+    <div className="flex flex-col gap-2">
       <div className="flex gap-1.5">
         <label className="sr-only" htmlFor={`n-${c.id}`}>Nodes</label>
-        <input id={`n-${c.id}`} type="number" min={1} className="w-16 rounded-md border border-line px-2 py-1 text-sm" value={n} onChange={(e) => setN(Number(e.target.value))} />
+        <input id={`n-${c.id}`} type="number" min={1} className="h-8 w-20 rounded-lg border border-line px-2 text-[13px]" value={n} onChange={(e) => setN(Number(e.target.value))} />
         <Button variant="secondary" disabled={busy || !ready || n === c.nodes} onClick={() => onScale(n)}>Scale</Button>
         <label className="sr-only" htmlFor={`v-${c.id}`}>Version</label>
-        <select id={`v-${c.id}`} className="rounded-md border border-line px-2 py-1 text-sm" value={v} onChange={(e) => setV(e.target.value)}>
+        <select id={`v-${c.id}`} className="h-8 min-w-0 flex-1 rounded-lg border border-line bg-white px-2 text-[13px]" value={v} onChange={(e) => setV(e.target.value)}>
           <option value="">Upgrade to…</option>{newer.map((x) => <option key={x}>{x}</option>)}</select>
         <Button variant="secondary" disabled={busy || !v || !upgradable} onClick={() => { onUpgrade(v); setV(""); }}>Upgrade</Button>
       </div>
       <div className="flex gap-1.5">
         <Button variant="secondary" disabled={busy || !upgradable || !(c.previous_version || c.status === "upgrade_failed")} onClick={onRollback}>Roll back</Button>
         <label className="sr-only" htmlFor={`r-${c.id}`}>Fail over to</label>
-        <select id={`r-${c.id}`} className="rounded-md border border-line px-2 py-1 text-sm" value={r} onChange={(e) => setR(e.target.value)}>
+        <select id={`r-${c.id}`} className="h-8 min-w-0 flex-1 rounded-lg border border-line bg-white px-2 text-[13px]" value={r} onChange={(e) => setR(e.target.value)}>
           <option value="">Fail over to…</option>{regions.map((x) => <option key={x}>{x}</option>)}</select>
         <Button variant="secondary" disabled={busy || !r || !movable} onClick={() => { onFailover(r); setR(""); }}>Fail over</Button>
         <Button variant="danger" disabled={busy} onClick={onDelete}>Delete</Button>

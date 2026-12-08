@@ -43,7 +43,7 @@ export default function Models() {
       <ErrorBox error={error || err} />
       {loading ? <Loading /> : (
         <Table rows={data?.items ?? []} caption="Models" columns={[
-          { label: "Model", render: (m) => <button className="font-medium text-teal underline" onClick={() => setOpen(open === m.id ? null : m.id)}>{m.name}</button> },
+          { label: "Model", render: (m) => <button className="font-medium text-accent hover:underline" onClick={() => setOpen(open === m.id ? null : m.id)}>{m.name}</button> },
           { label: "Source", render: (m) => m.source.replace("_", "-") },
           { label: "Base", render: (m) => <span className="text-muted">{m.base_model ?? "–"}</span> },
           { label: "Latest version", render: (m) => m.latest_version ? <>v{m.latest_version.version} <Badge value={m.latest_version.stage} /></> : "–" },
@@ -61,7 +61,7 @@ export default function Models() {
             { label: "Registered", render: (v) => `${when(v.created_at)} by ${v.created_by}` },
             { label: "Evaluation", render: (v) => { const e = lastEval(v.id); return e ? <><Badge value={e.status} />
               {e.gate_passed !== null && <span className="ml-1 text-xs">{e.gate_passed ? "gate passed" : "gate failed"}</span>}
-              <Link className="ml-1 text-xs text-teal underline" href={`/p/${project.id}/evaluations`}>scores</Link></> : "–"; } },
+              <Link className="ml-1 text-xs font-medium text-accent hover:underline" href={`/p/${project.id}/evaluations`}>scores</Link></> : "–"; } },
             { label: "", render: (v) => can("models", "create") && (
               <div className="flex gap-1.5">
                 {v.stage === "candidate" && <Button variant="secondary" onClick={() => evaluate(v.id)}>Evaluate</Button>}

@@ -79,7 +79,7 @@ function Fleet({ opKey }: { opKey: string }) {
           {STATES.map((s) => <option key={s} value={s}>{s ? s.replaceAll("_", " ") : "All states"}</option>)}</select></>}>
         {!state && Object.keys(counts).length > 0 && <p className="mb-2 text-sm text-muted">{Object.entries(counts).map(([k, v]) => `${v} ${k.replaceAll("_", " ")}`).join(" · ")}</p>}
         {hosts.loading ? <Loading /> : <Table rows={hosts.data?.items ?? []} caption="Hosts" empty="No hosts. Run a lifecycle pass to read the inventory." columns={[
-          { label: "Host", render: (x) => <button className="font-medium text-teal underline" onClick={() => setSelected(x.id)}>{x.name}</button> },
+          { label: "Host", render: (x) => <button className="font-medium text-accent hover:underline" onClick={() => setSelected(x.id)}>{x.name}</button> },
           { label: "Server", render: (x) => <>{x.server_type}<p className="text-xs text-muted">{x.serial}</p></> },
           { label: "Site", render: (x) => `${x.site} · ${x.rack}` },
           { label: "State", render: (x) => <Badge value={x.state} /> },

@@ -3,7 +3,7 @@
 // /me/access, SPEC.md 15.4); an entry is allowed when any of its tabs is. `admin` tabs are for organisation admins.
 import type { IconName } from "@/components/icons";
 
-export type NavTab = { key: string; label: string; services?: string[]; admin?: boolean; legacy?: string };
+export type NavTab = { key: string; label: string; services?: string[]; admin?: boolean; legacy?: string; aliases?: string[] };
 export type NavEntry = { label: string; href: string; icon: IconName; description: string; tabs: NavTab[] };
 export type NavGroup = { group: string; entries: NavEntry[] };
 
@@ -34,26 +34,28 @@ export const NAV: NavGroup[] = [
     ] },
   ] },
   { group: "Deploy", entries: [
-    { label: "Model catalogue", href: "/model-catalogue", icon: "catalogue", description: "NVIDIA NIM, open models and your own, ready to deploy.", tabs: [
-      { key: "nim", label: "NVIDIA NIM", services: INFERENCE },
-      { key: "open", label: "Open models", services: INFERENCE },
-      { key: "yours", label: "Your models", services: INFERENCE },
+    { label: "Model library", href: "/model-catalogue", icon: "catalogue", description: "Serverless models, NVIDIA NIM microservices, open models and your own: try one in the playground or deploy it.", tabs: [
+      { key: "library", label: "All models", services: INFERENCE, aliases: ["nim", "open", "yours", "serverless"] },
     ] },
     { label: "Deployments", href: "/deployments", icon: "deploy", description: "Serve a model on the tier that fits: serverless, dedicated, shared fleet or bare metal.", tabs: [
-      { key: "new", label: "New deployment", services: INFERENCE },
       { key: "list", label: "Deployments", services: INFERENCE },
+      { key: "new", label: "New deployment", services: INFERENCE },
       { key: "endpoints", label: "Endpoints", services: INFERENCE, legacy: "/endpoints" },
       { key: "serverless", label: "Serverless", services: INFERENCE, legacy: "/serverless" },
       { key: "batch", label: "Batch", services: INFERENCE, legacy: "/batch" },
     ] },
-    { label: "AI gateway", href: "/gateway", icon: "gateway", description: "Routes and fallback, guardrails, keys and limits, and the cache in front of your deployments.", tabs: [
-      { key: "routes", label: "Routes and limits", services: INFERENCE, legacy: "/routing" },
+    { label: "AI gateway", href: "/gateway", icon: "gateway", description: "One OpenAI- and Anthropic-compatible endpoint in front of every deployment: keys and policies, service tiers, routing with fallback, prompt caching and guardrails.", tabs: [
+      { key: "overview", label: "Overview", services: INFERENCE },
+      { key: "keys", label: "Keys and policies", services: INFERENCE, legacy: "/keys" },
+      { key: "tiers", label: "Service tiers", services: INFERENCE },
+      { key: "routing", label: "Routing and fallback", services: INFERENCE, legacy: "/routing", aliases: ["routes"] },
+      { key: "caching", label: "Caching", services: INFERENCE, aliases: ["cache"] },
       { key: "guardrails", label: "Guardrails", services: INFERENCE },
-      { key: "keys", label: "API keys", services: INFERENCE, legacy: "/keys" },
-      { key: "cache", label: "Cache", services: INFERENCE },
+      { key: "connect", label: "Connect", services: INFERENCE },
     ] },
-    { label: "Playground", href: "/playground", icon: "playground", description: "Chat with a deployment through the gateway.", tabs: [
+    { label: "Playground", href: "/playground", icon: "playground", description: "Chat with any model through the gateway, see tokens and latency, compare two models and copy the code.", tabs: [
       { key: "chat", label: "Chat", services: INFERENCE },
+      { key: "compare", label: "Compare", services: INFERENCE },
     ] },
   ] },
   { group: "Compute", entries: [

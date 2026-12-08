@@ -40,7 +40,7 @@ export default function Retrieval() {
       </Card>}
       <Section title="Collections">
         {cols.loading ? <Loading /> : <Table rows={items} caption="Collections" empty="No collections yet." columns={[
-          { label: "Collection", render: (c) => <button className={`font-medium underline ${c.id === chosen?.id ? "text-ink" : "text-teal"}`} onClick={() => setSel(c.id)}>{c.name}</button> },
+          { label: "Collection", render: (c) => <button className={`font-medium hover:underline ${c.id === chosen?.id ? "text-ink" : "text-accent"}`} onClick={() => setSel(c.id)}>{c.name}</button> },
           { label: "Embedder", render: (c) => <span className="text-xs">{c.embedder} · {c.dims} dims</span> },
           { label: "Documents", render: (c) => c.documents, align: "right" },
           { label: "Chunks", render: (c) => c.chunks, align: "right" },

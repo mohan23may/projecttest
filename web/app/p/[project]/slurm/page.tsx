@@ -47,7 +47,7 @@ export default function Slurm() {
       </Card>}
       <Section title="Clusters">
         {clusters.loading ? <Loading /> : <Table rows={items} caption="Slurm clusters" empty="No Slurm clusters in this project." columns={[
-          { label: "Cluster", render: (c) => <button className={`font-medium underline ${c.id === chosen?.id ? "text-ink" : "text-teal"}`} onClick={() => setSel(c.id)}>{c.name}</button> },
+          { label: "Cluster", render: (c) => <button className={`font-medium hover:underline ${c.id === chosen?.id ? "text-ink" : "text-accent"}`} onClick={() => setSel(c.id)}>{c.name}</button> },
           { label: "Partitions", render: (c) => <span className="text-xs">{c.partitions.map((p) => `${p.name}: ${p.nodes} × ${p.gpus_per_node} ${c.gpu_type}`).join(", ")}</span> },
           { label: "Login", render: (c) => c.login ? <code className="text-xs">{c.login.ssh}</code> : "–" },
           { label: "Status", render: (c) => <Badge value={c.status} /> },

@@ -57,7 +57,7 @@ export default function Workspaces() {
           { label: "Workspace", render: (w) => <><p className="font-medium">{w.name}</p><p className="text-xs text-muted">{w.owner}</p></> },
           { label: "Profile", render: (w) => `${w.profile} · ${w.image}` },
           { label: "Status", render: (w) => <Badge value={w.status} /> },
-          { label: "Open", render: (w) => w.url ? <a className="text-teal underline" href={w.url} target="_blank" rel="noreferrer">JupyterLab</a> : "–" },
+          { label: "Open", render: (w) => w.url ? <a className="font-medium text-accent hover:underline" href={w.url} target="_blank" rel="noreferrer">JupyterLab</a> : "–" },
           { label: "Created", render: (w) => when(w.created_at) },
           { label: "", render: (w) => canCreate && (w.owner === user || canManage) && (w.status === "stopped"
             ? <Button variant="secondary" disabled={act.busy} onClick={() => act.run(() => api(`/v1/workloads/workspaces/${w.id}/start${q}`, send("POST")))}>Start</Button>

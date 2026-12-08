@@ -1,212 +1,220 @@
 "use client";
-// Model catalogue (docs/REDESIGN.md section 4): NVIDIA NIM microservices, open models and your own, as cards with a
-// task filter and a detail sheet. Deploy opens the deployment wizard with the model selected.
-import { useEffect, useState } from "react";
-import { api, Model, Page, qs } from "@/lib/api";
-import { CatalogueEntry, InferenceCatalogue } from "@/lib/platform";
-import { NimCatalogue, NimItem, notBuilt, TIERS } from "@/lib/deploy";
+// Model library (docs/REDESIGN.md section 4, docs/AI-GATEWAY.md): one grid over serverless models, NVIDIA NIM
+// microservices, approved open models and the project's own models. Each card shows publisher, task, context, size,
+// the published serverless price per 1M tokens and what the model can do; "Try" opens the playground with the model
+// chosen and "Deploy" opens the deployment wizard. The old ?tab=nim|open|yours addresses preselect the source filter.
+import { useSearchParams } from "next/navigation";
+import { useMemo, useState } from "react";
+import { api, Endpoint, Model, Page, qs } from "@/lib/api";
+import { InferenceCatalogue, ServerlessModel } from "@/lib/platform";
+import { NimCatalogue, NimItem, TIERS } from "@/lib/deploy";
 import { useProject } from "@/lib/project";
 import { useLoad } from "@/lib/useLoad";
 import { Hub } from "@/components/Hub";
-import { Badge, Card, Chips, CopyId, EmptyState, ErrorBox, inputCls, KeyValue, LinkButton, Loading, SideSheet, Tag } from "@/components/ui";
+import { Badge, Chips, CopyId, EmptyState, ErrorBox, inputCls, KeyValue, LinkButton, Loading, SideSheet, Tag } from "@/components/ui";
 import { Icon } from "@/components/icons";
 
-export default function ModelCatalogueHub() {
-  return <Hub href="/model-catalogue" screens={{ nim: NimTab, open: OpenTab, yours: YoursTab }} />;
+export default function ModelLibraryHub() {
+  return <Hub href="/model-catalogue" screens={{ library: Library }} />;
 }
 
-const tierLabel = (t: string) => TIERS.find((x) => x.key === t)?.title ?? t.replaceAll("_", " ");
-const SHORT: Record<string, string> = { serverless: "Serverless", dedicated: "Dedicated", shared: "Shared", bare_metal: "Bare metal" };
-const deployHref = (pid: string, source: string) => `/p/${pid}/deployments?tab=new&source=${encodeURIComponent(source)}`;
+type Source = "all" | "serverless" | "nim" | "open" | "yours";
+type Card = { key: string; name: string; publisher: string; task: string; description: string; contextK: number | null; size: string | null;
+  sizeB: number; price: { input: number; output: number; cached: number } | null; serverless: boolean; nim: NimItem | null; open: boolean;
+  dedicated: boolean; llmd: boolean; fineTunable: boolean; yours: boolean; licence: string | null; tryModel: string | null; deploySource: string | null;
+  repo: string | null; stage?: string; baseModel?: string | null };
 
-function SearchBox({ value, onChange, placeholder }: { value: string; onChange: (v: string) => void; placeholder: string }) {
+const PUBLISHER: Record<string, { label: string; bg: string; fg?: string }> = {
+  meta: { label: "Meta", bg: "#1d4ed8" }, "meta-llama": { label: "Meta", bg: "#1d4ed8" }, nvidia: { label: "NVIDIA", bg: "#4d7c0f" },
+  openai: { label: "OpenAI", bg: "#111827" }, qwen: { label: "Qwen", bg: "#6d28d9" }, mistralai: { label: "Mistral AI", bg: "#c2410c" },
+  baai: { label: "BAAI", bg: "#0f766e" }, yours: { label: "Your project", bg: "#4f46e5" },
+};
+const pub = (p: string) => PUBLISHER[p.toLowerCase()] ?? { label: p, bg: "#334155" };
+const TASKS: Record<string, string> = { chat: "Chat", reasoning: "Reasoning", vision: "Vision", embedding: "Embedding", rerank: "Reranking", reranking: "Reranking",
+  document: "Document", safety: "Safety", speech: "Speech" };
+const normTask = (t: string) => (t === "rerank" ? "reranking" : t);
+const sizeOf = (s: string | null | undefined) => { const m = String(s ?? "").match(/([\d.]+)\s*([BM])/i); return m ? Number(m[1]) / (m[2].toUpperCase() === "M" ? 1000 : 1) : 0; };
+const deployHref = (pid: string, source: string) => `/p/${pid}/deployments?tab=new&source=${encodeURIComponent(source)}`;
+const perM = (v: number) => `$${v < 0.1 ? v.toFixed(3).replace(/0$/, "") : v.toFixed(2)}`;
+
+function Library() {
+  const { project, can } = useProject();
+  const params = useSearchParams();
+  const initial = (["nim", "open", "yours", "serverless"].includes(params.get("tab") ?? "") ? params.get("tab") : "all") as Source;
+  const [source, setSource] = useState<Source>(initial);
+  const [task, setTask] = useState("all");
+  const [q, setQ] = useState("");
+  const [sort, setSort] = useState("featured");
+  const [open, setOpen] = useState<Card | null>(null);
+  const serverless = useLoad(() => api<{ items: ServerlessModel[] }>("/v1/inference/serverless/models"), []);
+  const nims = useLoad(() => api<NimCatalogue>("/v1/inference/nim-catalogue").catch(() => ({ items: [] }) as NimCatalogue), []);
+  const cat = useLoad(() => api<InferenceCatalogue>(`/v1/inference/catalogue${qs({ project_id: project.id })}`).catch(() => null), [project.id]);
+  const models = useLoad(() => can("models") ? api<Page<Model>>(`/v1/models${qs({ project_id: project.id, limit: 100 })}`).catch(() => null) : Promise.resolve(null), [project.id]);
+  const eps = useLoad(() => api<Page<Endpoint>>(`/v1/endpoints${qs({ project_id: project.id })}`).catch(() => null), [project.id]);
+
+  const cards = useMemo(() => {
+    const out = new Map<string, Card>();
+    const priced = new Map((serverless.data?.items ?? []).map((s) => [s.model, s]));
+    const tunable = new Set((models.data?.items ?? []).filter((m) => m.source === "catalogue").map((m) => m.name));
+    const price = (name: string) => { const s = priced.get(name); return s ? { input: s.prices_per_million_tokens.input, output: s.prices_per_million_tokens.output, cached: s.prices_per_million_tokens.cached_input } : null; };
+    for (const n of nims.data?.items ?? []) {
+      out.set(n.name, { key: n.name, name: n.name, publisher: n.publisher, task: normTask(n.task), description: n.description,
+        contextK: n.context_length ? Math.round(n.context_length / 1024) : null, size: n.params_b ? `${n.params_b}B${n.active_params_b ? ` (${n.active_params_b}B active)` : ""}` : null,
+        sizeB: n.params_b ?? 0, price: price(n.name), serverless: priced.has(n.name), nim: n, open: false, dedicated: n.tiers.includes("dedicated"), llmd: n.tiers.includes("shared"),
+        fineTunable: tunable.has(n.name), yours: false, licence: n.licence, tryModel: priced.has(n.name) ? n.name : null, deploySource: `nim:${n.id}`, repo: null });
+    }
+    for (const c of cat.data?.items ?? []) {
+      const card = (c.model_card ?? {}) as Record<string, unknown>;
+      const prev = out.get(c.name);
+      const base: Card = prev ?? { key: c.name, name: c.name, publisher: c.source_repo.split("/")[0], task: normTask(String(card.task ?? "chat")),
+        description: `${c.licence_id}${card.languages ? ` · ${(card.languages as string[]).length} languages` : ""}`, contextK: null, size: card.parameters ? String(card.parameters) : null,
+        sizeB: sizeOf(card.parameters as string), price: price(c.name), serverless: priced.has(c.name), nim: null, open: true, dedicated: true, llmd: card.task === "chat" || !card.task,
+        fineTunable: tunable.has(c.name), yours: false, licence: c.licence_id, tryModel: priced.has(c.name) ? c.name : null, deploySource: `hf:${c.source_repo}`, repo: c.source_repo };
+      out.set(c.name, { ...base, open: true, repo: c.source_repo, licence: c.licence_id, deploySource: c.licence_approved ? (prev?.deploySource ?? `hf:${c.source_repo}`) : null });
+    }
+    for (const s of serverless.data?.items ?? []) if (!out.has(s.model)) out.set(s.model, { key: s.model, name: s.model, publisher: "platform", task: normTask(s.type === "rerank" ? "rerank" : s.type),
+      description: "Serverless model.", contextK: null, size: null, sizeB: 0, price: price(s.model), serverless: true, nim: null, open: false, dedicated: false, llmd: false,
+      fineTunable: false, yours: false, licence: null, tryModel: s.model, deploySource: null, repo: null });
+    for (const m of (models.data?.items ?? []).filter((x) => x.source !== "catalogue")) {
+      const ep = eps.data?.items.find((e) => e.status !== "deleted" && e.routes.some((r) => r.model_name === m.name));
+      out.set(`yours:${m.name}`, { key: `yours:${m.name}`, name: m.name, publisher: "yours", task: "chat",
+        description: m.base_model ? `Fine-tuned from ${m.base_model}.` : m.description ?? "Registered in your model registry.", contextK: null, size: null, sizeB: 0, price: null,
+        serverless: false, nim: null, open: false, dedicated: true, llmd: true, fineTunable: false, yours: true, licence: m.license, tryModel: ep?.model ?? null,
+        deploySource: m.latest_version ? `model_version:${m.latest_version.id}` : null, repo: null, stage: m.latest_version?.stage, baseModel: m.base_model });
+    }
+    return [...out.values()];
+  }, [serverless.data, nims.data, cat.data, models.data, eps.data]);
+
+  const bySource = (c: Card, s: Source) => s === "all" || (s === "serverless" && c.serverless) || (s === "nim" && !!c.nim) || (s === "open" && c.open) || (s === "yours" && c.yours);
+  const inSource = cards.filter((c) => bySource(c, source));
+  const tasks = [...new Set(inSource.map((c) => c.task))].sort((a, b) => Object.keys(TASKS).indexOf(a) - Object.keys(TASKS).indexOf(b));
+  const shown = inSource.filter((c) => (task === "all" || c.task === task) && (!q || `${c.name} ${c.publisher} ${c.repo ?? ""} ${c.description}`.toLowerCase().includes(q.toLowerCase())))
+    .sort((a, b) => sort === "name" ? a.name.localeCompare(b.name) : sort === "size" ? b.sizeB - a.sizeB
+      : sort === "price" ? (a.price?.input ?? 99) - (b.price?.input ?? 99)
+      : (Number(b.yours) - Number(a.yours)) || (Number(b.serverless) - Number(a.serverless)) || (Number(!!b.nim) - Number(!!a.nim)) || b.sizeB - a.sizeB);
+  const loading = serverless.loading || nims.loading || cat.loading;
+  const count = (s: Source) => cards.filter((c) => bySource(c, s)).length;
+
   return (
-    <div className="relative w-full max-w-xs">
-      <label htmlFor="cat-q" className="sr-only">Search</label>
-      <Icon name="search" size={16} className="pointer-events-none absolute left-3 top-[19px] -translate-y-1/2 text-slate-400" />
-      <input id="cat-q" value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} className={`${inputCls} mt-0 pl-9`} />
-    </div>
+    <>
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <Chips label="Source" value={source} onChange={(s) => { setSource(s); setTask("all"); }} options={([["all", "All models"], ["serverless", "Serverless"], ["nim", "NVIDIA NIM"], ["open", "Open models"], ["yours", "Your models"]] as [Source, string][])
+          .map(([k, l]) => ({ key: k, label: `${l} ${loading ? "" : count(k)}`.trim() }))} />
+        <div className="flex items-center gap-2">
+          <div className="relative w-72">
+            <label htmlFor="lib-q" className="sr-only">Search models</label>
+            <Icon name="search" size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+            <input id="lib-q" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search models" className={`${inputCls} mt-0 pl-9`} />
+          </div>
+          <label className="sr-only" htmlFor="lib-sort">Sort</label>
+          <select id="lib-sort" value={sort} onChange={(e) => setSort(e.target.value)} className={`${inputCls} mt-0 w-40`}>
+            <option value="featured">Featured</option><option value="name">Name</option><option value="size">Largest first</option><option value="price">Lowest price</option>
+          </select>
+        </div>
+      </div>
+      <div className="mb-5 flex flex-wrap items-center gap-1.5">
+        <span className="mr-1 text-xs font-medium text-muted">Task</span>
+        {["all", ...tasks].map((t) => (
+          <button key={t} type="button" onClick={() => setTask(t)} aria-pressed={task === t}
+            className={`h-7 rounded-md px-2.5 text-xs font-medium transition-colors ${task === t ? "bg-ink text-white" : "bg-white text-muted ring-1 ring-line hover:text-ink"}`}>
+            {t === "all" ? "All" : TASKS[t] ?? t}</button>
+        ))}
+      </div>
+      <ErrorBox error={serverless.error} />
+      {loading && !cards.length ? <Loading rows={4} /> : !shown.length ? (
+        source === "yours" && !q ? <EmptyState icon="registry" title="No models of your own yet" text="Fine-tune a catalogue model on your data, or register weights you trained elsewhere."
+          action={<LinkButton href={`/p/${project.id}/journey/fine-tune`}>Fine-tune on my data</LinkButton>}
+          secondary={<LinkButton variant="secondary" href={`/p/${project.id}/journey/trained-model`}>I have a trained model</LinkButton>} />
+          : <EmptyState icon="search" title="No models match" text="Try another source or task, or a shorter search." />
+      ) : (
+        <div className="grid gap-4 [grid-template-columns:repeat(auto-fill,minmax(290px,1fr))]">
+          {shown.map((c) => <ModelCard key={c.key} c={c} onOpen={() => setOpen(c)} />)}
+        </div>
+      )}
+      {open && <Detail c={open} onClose={() => setOpen(null)} />}
+    </>
   );
 }
 
-function ModelCard({ title, publisher, description, tags, footer, onOpen }: {
-  title: string; publisher: string; description: string; tags: React.ReactNode; footer: React.ReactNode; onOpen: () => void }) {
+function Logo({ publisher, size = 40 }: { publisher: string; size?: number }) {
+  const p = pub(publisher);
+  return <span className="grid shrink-0 place-items-center rounded-xl text-[12px] font-bold uppercase tracking-tight text-white" style={{ background: p.bg, width: size, height: size }}>
+    {p.label.replace(/[^A-Za-z]/g, "").slice(0, 2)}</span>;
+}
+
+function ModelCard({ c, onOpen }: { c: Card; onOpen: () => void }) {
+  const { project } = useProject();
+  const badges = [c.serverless && ["Serverless", "bg-emerald-50 text-emerald-800 ring-emerald-600/15"], c.nim && ["NVIDIA NIM", "bg-lime-50 text-lime-800 ring-lime-600/20"],
+    c.dedicated && ["Dedicated", "bg-slate-50 text-slate-700 ring-slate-500/15"], c.llmd && ["llm-d", "bg-sky-50 text-sky-800 ring-sky-600/15"],
+    c.fineTunable && ["Fine-tunable", "bg-violet-50 text-violet-800 ring-violet-600/15"]].filter(Boolean) as [string, string][];
+  const specs = [TASKS[c.task] ?? c.task, c.size, c.contextK ? `${c.contextK}K context` : null].filter(Boolean);
   return (
-    <article className="flex flex-col rounded-xl border border-line bg-white shadow-[var(--shadow-card)] transition-colors hover:border-slate-300">
+    <article className="group flex flex-col rounded-xl border border-line bg-white shadow-[var(--shadow-card)] transition-all hover:border-slate-300 hover:shadow-[var(--shadow-pop)]">
       <button type="button" onClick={onOpen} className="flex flex-1 flex-col p-4 text-left">
-        <div className="flex items-center gap-2.5">
-          <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-slate-900 text-[11px] font-bold uppercase text-white">{publisher.slice(0, 2)}</span>
-          <div className="min-w-0">
-            <h3 className="truncate text-[14px] font-semibold text-ink" title={title}>{title}</h3>
-            <p className="truncate text-xs text-muted">{publisher}</p>
+        <div className="flex items-start gap-3">
+          <Logo publisher={c.publisher} />
+          <div className="min-w-0 flex-1">
+            <h3 className="truncate text-[14px] font-semibold text-ink" title={c.name}>{c.name}</h3>
+            <p className="truncate text-xs text-muted">{pub(c.publisher).label}{c.stage ? ` · ${c.stage}` : ""}</p>
           </div>
         </div>
-        <p className="mt-3 line-clamp-2 text-[13px] leading-5 text-muted">{description}</p>
-        <div className="mt-3 flex flex-wrap gap-1.5">{tags}</div>
+        <p className="mt-2.5 text-xs text-body">{specs.join(" · ")}</p>
+        <p className="mt-1.5 line-clamp-2 min-h-10 text-xs leading-5 text-muted">{c.description}</p>
+        <div className="mt-3 flex flex-wrap gap-1">
+          {badges.map(([l, cls]) => <span key={l} className={`rounded-md px-1.5 py-0.5 text-[11px] font-medium ring-1 ring-inset ${cls}`}>{l}</span>)}
+        </div>
       </button>
-      <div className="flex items-center justify-between gap-2 border-t border-line px-4 py-2.5">{footer}</div>
+      <div className="flex items-center justify-between gap-2 border-t border-line px-4 py-2.5">
+        {c.price ? <div className="min-w-0 text-xs leading-4"><span className="font-semibold text-ink tabular">{perM(c.price.input)}</span>
+          {c.price.output > 0 ? <><span className="text-muted"> in · </span><span className="font-semibold text-ink tabular">{perM(c.price.output)}</span><span className="text-muted"> out /1M</span></>
+            : <span className="text-muted"> per 1M tokens</span>}</div>
+          : <span className="text-xs text-muted">{c.yours ? (c.tryModel ? "Deployed" : "Not deployed") : "Dedicated GPUs, per GPU-hour"}</span>}
+        <div className="flex shrink-0 gap-1.5">
+          {c.tryModel && <LinkButton href={`/p/${project.id}/playground?model=${encodeURIComponent(c.tryModel)}`} variant="secondary">Try</LinkButton>}
+          {c.deploySource && <LinkButton href={deployHref(project.id, c.deploySource)} variant={c.tryModel ? "ghost" : "secondary"}>Deploy</LinkButton>}
+        </div>
+      </div>
     </article>
   );
 }
 
-function NimTab() {
+function Detail({ c, onClose }: { c: Card; onClose: () => void }) {
   const { project } = useProject();
-  const [task, setTask] = useState("all");
-  const [q, setQ] = useState("");
-  const [term, setTerm] = useState("");
-  useEffect(() => { const t = setTimeout(() => setTerm(q), 250); return () => clearTimeout(t); }, [q]);
-  const all = useLoad(() => api<NimCatalogue>("/v1/inference/nim-catalogue"), []);
-  const list = useLoad(() => api<NimCatalogue>(`/v1/inference/nim-catalogue${qs({ task: task === "all" ? "" : task, q: term })}`), [task, term]);
-  const [open, setOpen] = useState<NimItem | null>(null);
-  if (notBuilt(all.error)) return <EmptyState icon="catalogue" title="The NVIDIA NIM catalogue is not connected yet"
-    text="Once the catalogue adapter is enabled, NIM microservices appear here with their GPU profiles and the tiers they deploy to. Open models are available now."
-    action={<LinkButton href={`/p/${project.id}/model-catalogue?tab=open`}>Browse open models</LinkButton>} />;
-  const tasks = all.data?.tasks ?? [...new Set((all.data?.items ?? []).map((i) => i.task))].map((key) => ({ key, count: 0 }));
-  const items = list.data?.items ?? [];
+  const tierLabel = (t: string) => TIERS.find((x) => x.key === t)?.title ?? t;
   return (
-    <>
-      <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-        <Chips label="Task" value={task} onChange={setTask} options={[{ key: "all", label: "All tasks" }, ...tasks.map((t) => ({ key: t.key, label: t.key.replaceAll("_", " ") }))]} />
-        <SearchBox value={q} onChange={setQ} placeholder="Search NIM microservices" />
-      </div>
-      <ErrorBox error={all.error || list.error} />
-      {list.loading && !list.data ? <Loading rows={4} /> : !items.length ? (
-        <EmptyState icon="search" title="No microservices match" text="Try another task or a shorter search." />
-      ) : (
-        <div className="grid gap-4 [grid-template-columns:repeat(auto-fill,minmax(260px,1fr))]">
-          {items.map((m) => (
-            <ModelCard key={m.id} title={m.name} publisher={m.publisher} description={m.description} onOpen={() => setOpen(m)}
-              tags={<><Tag>{m.task.replaceAll("_", " ")}</Tag>{!!m.params_b && <Tag>{m.params_b}B{m.active_params_b ? ` (${m.active_params_b}B active)` : ""}</Tag>}
-                {m.gpus[0] && <Tag>from {m.gpus[0].count} × {m.gpus[0].gpu_type}</Tag>}
-                {!!m.context_length && <Tag>{Math.round(m.context_length / 1024)}k context</Tag>}</>}
-              footer={<>
-                <span className="truncate text-xs text-muted" title={m.tiers.map(tierLabel).join(", ")}>{m.tiers.map((t) => SHORT[t] ?? t).join(" · ")}</span>
-                <LinkButton href={deployHref(project.id, `nim:${m.id}`)} variant="secondary">Deploy</LinkButton>
-              </>} />
-          ))}
+    <SideSheet title={<span className="flex items-center gap-3"><Logo publisher={c.publisher} size={32} />{c.name}</span>} subtitle={`${pub(c.publisher).label}${c.nim ? " · NVIDIA NIM" : ""}`} onClose={onClose}
+      footer={<div className="flex justify-end gap-2">
+        {c.tryModel && <LinkButton variant="secondary" icon="playground" href={`/p/${project.id}/playground?model=${encodeURIComponent(c.tryModel)}`}>Try in playground</LinkButton>}
+        {c.deploySource ? <LinkButton icon="deploy" href={deployHref(project.id, c.deploySource)}>Deploy</LinkButton>
+          : !c.tryModel && <span className="text-[13px] text-muted">A model without an approved licence is neither deployed nor served.</span>}</div>}>
+      <p className="mb-4 text-[13px] leading-6 text-body">{c.description}</p>
+      {c.price && <div className="mb-5 grid grid-cols-3 gap-2">
+        {[["Input", c.price.input], ["Cached input", c.price.cached], ["Output", c.price.output]].map(([l, v]) => (
+          <div key={l as string} className="rounded-lg border border-line px-3 py-2"><p className="text-[11px] text-muted">{l} /1M</p><p className="text-[15px] font-semibold text-ink tabular">{perM(v as number)}</p></div>))}
+      </div>}
+      <KeyValue items={[
+        ["Task", TASKS[c.task] ?? c.task],
+        ["Parameters", c.size ?? "–"],
+        ["Context length", c.nim?.context_length ? `${c.nim.context_length.toLocaleString("en-AU")} tokens` : "–"],
+        ["Licence", c.licence ?? "–"],
+        ...(c.repo ? [["Source", <CopyId key="r" value={c.repo} chars={40} />] as [string, React.ReactNode]] : []),
+        ...(c.nim ? [["Container image", <CopyId key="i" value={c.nim.image} chars={36} />] as [string, React.ReactNode]] : []),
+        ...(c.baseModel ? [["Base model", c.baseModel] as [string, string]] : []),
+        ["Serve it as", <div key="t" className="flex flex-wrap gap-1.5">{c.serverless && <Badge value="serverless" label="Serverless" tone="ok" />}
+          {(c.nim?.tiers ?? (c.dedicated ? ["dedicated", ...(c.llmd ? ["shared"] : []), "bare_metal"] : [])).filter((t) => t !== "serverless").map((t) => <Tag key={t}>{tierLabel(t)}</Tag>)}</div>],
+        ["Fine-tuning", c.fineTunable ? "LoRA fine-tuning available" : "–"],
+      ]} />
+      {c.nim && c.nim.gpus.length > 0 && <>
+        <h3 className="mb-2 mt-6 text-[13px] font-semibold">GPU profiles{c.nim.profiles_source === "estimated" && <span className="ml-2 font-normal text-muted">estimated</span>}</h3>
+        <div className="overflow-hidden rounded-lg border border-line">
+          <table className="w-full text-left text-[13px]">
+            <thead className="bg-slate-50 text-[11px] uppercase tracking-wider text-muted"><tr>
+              <th className="px-3 py-2 font-medium">GPUs</th><th className="px-3 py-2 font-medium">Precision</th><th className="px-3 py-2 font-medium">Engine</th></tr></thead>
+            <tbody>{c.nim.gpus.map((g, i) => <tr key={i} className="border-t border-line">
+              <td className="px-3 py-2">{g.count} × {g.gpu_type}</td><td className="px-3 py-2">{g.precision}</td><td className="px-3 py-2">{g.engine}</td></tr>)}</tbody>
+          </table>
         </div>
-      )}
-      {open && (
-        <SideSheet title={open.name} subtitle={`${open.publisher} · NVIDIA NIM`} onClose={() => setOpen(null)}
-          footer={<div className="flex justify-end"><LinkButton href={deployHref(project.id, `nim:${open.id}`)} icon="deploy">Deploy</LinkButton></div>}>
-          <p className="mb-4 text-[13px] leading-6 text-body">{open.description}</p>
-          <KeyValue items={[
-            ["Task", open.task.replaceAll("_", " ")],
-            ["Parameters", open.params_b ? `${open.params_b}B${open.active_params_b ? `, ${open.active_params_b}B active` : ""}` : "–"],
-            ["Container image", <CopyId key="i" value={open.image} chars={36} />],
-            ["Context length", open.context_length ? `${open.context_length.toLocaleString("en-AU")} tokens` : "–"],
-            ["Licence", open.licence],
-            ["Deploys to", <div key="t" className="flex flex-wrap gap-1.5">{open.tiers.map((t) => <Tag key={t}>{tierLabel(t)}</Tag>)}</div>],
-          ]} />
-          <h3 className="mb-2 mt-6 text-[13px] font-semibold">GPU profiles{open.profiles_source === "estimated" && <span className="ml-2 font-normal text-muted">estimated</span>}</h3>
-          <div className="overflow-hidden rounded-lg border border-line">
-            <table className="w-full text-left text-[13px]">
-              <thead className="bg-slate-50 text-[11px] uppercase tracking-wider text-muted"><tr>
-                <th className="px-3 py-2 font-medium">GPUs</th><th className="px-3 py-2 font-medium">Precision</th><th className="px-3 py-2 font-medium">Engine</th></tr></thead>
-              <tbody>{open.gpus.map((g, i) => <tr key={i} className="border-t border-line">
-                <td className="px-3 py-2">{g.count} × {g.gpu_type}</td><td className="px-3 py-2">{g.precision}</td><td className="px-3 py-2">{g.engine}</td></tr>)}</tbody>
-            </table>
-          </div>
-        </SideSheet>
-      )}
-    </>
-  );
-}
-
-function OpenTab() {
-  const { project } = useProject();
-  const cat = useLoad(() => api<InferenceCatalogue>(`/v1/inference/catalogue${qs({ project_id: project.id })}`), [project.id]);
-  const [task, setTask] = useState("all");
-  const [q, setQ] = useState("");
-  const [open, setOpen] = useState<CatalogueEntry | null>(null);
-  const taskOf = (m: CatalogueEntry) => String((m.model_card as Record<string, unknown> | null)?.task ?? "chat");
-  const all = cat.data?.items ?? [];
-  const tasks = [...new Set(all.map(taskOf))].sort();
-  const items = all.filter((m) => (task === "all" || taskOf(m) === task) && (!q || `${m.name} ${m.source_repo}`.toLowerCase().includes(q.toLowerCase())));
-  return (
-    <>
-      <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-        <Chips label="Task" value={task} onChange={setTask} options={[{ key: "all", label: "All tasks" }, ...tasks.map((t) => ({ key: t, label: t }))]} />
-        <SearchBox value={q} onChange={setQ} placeholder="Search open models" />
-      </div>
-      <ErrorBox error={cat.error} />
-      {cat.loading ? <Loading rows={4} /> : !items.length ? <EmptyState icon="search" title="No models match" text="Try another task or a shorter search." /> : (
-        <div className="grid gap-4 [grid-template-columns:repeat(auto-fill,minmax(260px,1fr))]">
-          {items.map((m) => {
-            const card = (m.model_card ?? {}) as Record<string, unknown>;
-            const publisher = m.source_repo.split("/")[0];
-            return (
-              <ModelCard key={m.name} title={m.name} publisher={publisher} onOpen={() => setOpen(m)}
-                description={`${card.parameters ? `${card.parameters} parameters. ` : ""}${m.licence_id}. ${m.serverless ? "Available serverless, per token." : "Dedicated GPUs only."}`}
-                tags={<><Tag>{taskOf(m)}</Tag>{!!card.parameters && <Tag>{String(card.parameters)}</Tag>}{m.serverless && <Tag>serverless</Tag>}</>}
-                footer={<>
-                  <Badge value={m.licence_approved ? "approved" : "rejected"} label={m.licence_approved ? "Licence approved" : "Licence not approved"} />
-                  <LinkButton href={deployHref(project.id, `hf:${m.source_repo}`)} variant="secondary">Deploy</LinkButton>
-                </>} />
-            );
-          })}
-        </div>
-      )}
-      {open && (
-        <SideSheet title={open.name} subtitle={open.source_repo} onClose={() => setOpen(null)}
-          footer={<div className="flex justify-end">{open.licence_approved
-            ? <LinkButton href={deployHref(project.id, `hf:${open.source_repo}`)} icon="deploy">Deploy</LinkButton>
-            : <span className="text-[13px] text-muted">A model without an approved licence is neither deployed nor served.</span>}</div>}>
-          <KeyValue items={[
-            ["Source", <CopyId key="s" value={open.source_repo} chars={40} />],
-            ["Licence", <span key="l" className="inline-flex items-center gap-2">{open.licence_id}<Badge value={open.licence_approved ? "approved" : "rejected"} /></span>],
-            ["Revision", open.revision ?? "latest"],
-            ["Mirrored", open.mirrored ? "yes" : "no"],
-            ...Object.entries(open.model_card ?? {}).map(([k, v]) => [k.replaceAll("_", " "), Array.isArray(v) ? v.join(", ") : String(v)] as [string, string]),
-            ["Serverless", open.serverless ? "yes, per token" : "no"],
-          ]} />
-        </SideSheet>
-      )}
-    </>
-  );
-}
-
-function YoursTab() {
-  const { project, can } = useProject();
-  const models = useLoad(() => can("models") ? api<Page<Model>>(`/v1/models${qs({ project_id: project.id, limit: 100 })}`) : Promise.resolve(null), [project.id]);
-  const cat = useLoad(() => api<InferenceCatalogue>(`/v1/inference/catalogue${qs({ project_id: project.id })}`), [project.id]);
-  const gate = (id: string) => cat.data?.project_models.find((p) => p.model_id === id);
-  const own = (models.data?.items ?? []).filter((m) => m.source !== "catalogue");
-  if (!can("models")) return <EmptyState icon="lock" title="Models are not enabled here" text="Your own models live in the model registry, which needs the Models service." />;
-  return (
-    <>
-      <ErrorBox error={models.error || cat.error} />
-      {models.loading ? <Loading rows={3} /> : !own.length ? (
-        <EmptyState icon="registry" title="No models of your own yet" text="Fine-tune a catalogue model on your data, or register weights you trained elsewhere."
-          action={<LinkButton href={`/p/${project.id}/journey/fine-tune`}>Fine-tune on my data</LinkButton>}
-          secondary={<LinkButton variant="secondary" href={`/p/${project.id}/journey/trained-model`}>I have a trained model</LinkButton>} />
-      ) : (
-        <div className="grid gap-4 [grid-template-columns:repeat(auto-fill,minmax(260px,1fr))]">
-          {own.map((m) => {
-            const g = gate(m.id);
-            const v = m.latest_version;
-            return (
-              <Card key={m.id} padded={false} className="flex flex-col">
-                <div className="flex-1 p-4">
-                  <div className="flex items-start justify-between gap-2">
-                    <h3 className="truncate text-[14px] font-semibold">{m.name}</h3>
-                    {v && <Badge value={v.stage} />}
-                  </div>
-                  <p className="mt-1 text-xs text-muted">{m.base_model ? `Fine-tuned from ${m.base_model}` : m.source}</p>
-                  <div className="mt-3 flex flex-wrap gap-1.5">
-                    {v && <Tag>v{v.version} · {v.kind}</Tag>}
-                    {g && <Tag>{g.licence_id ?? "no licence"}</Tag>}
-                  </div>
-                </div>
-                <div className="flex items-center justify-between gap-2 border-t border-line px-4 py-2.5">
-                  {g ? <Badge value={g.approved ? "approved" : "rejected"} label={g.approved ? "Gate passed" : "Gate not passed"} /> : <span />}
-                  {v && <LinkButton href={deployHref(project.id, `model_version:${v.id}`)} variant="secondary">Deploy</LinkButton>}
-                </div>
-              </Card>
-            );
-          })}
-        </div>
-      )}
-    </>
+      </>}
+    </SideSheet>
   );
 }

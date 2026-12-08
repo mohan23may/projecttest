@@ -96,7 +96,7 @@ export type Evaluation = { id: string; model_version_id: string; baseline_versio
   gate_passed: boolean | null; results: { tasks: Record<string, { candidate: number; baseline: number; delta: number; passed: boolean }> } | null;
   created_at: string };
 export type ApiKey = { id: string; name: string; last_four: string; created_by: string; created_at: string; revoked_at: string | null };
-export type UsageLine = { project: string; service_key: string; resource_kind: string; resource_name: string; meter: string;
+export type UsageLine = { project: string; service_key: string; resource_id?: string; resource_kind: string; resource_name: string; meter: string;
   quantity: number; unit: string; sku: string; day: string; pricing_quantity: number | null; pricing_unit: string | null;
   unit_price: number | null; contract_price: boolean; amount: number | null; rating?: "rated" | "pending" | null };
 export type RateCard = { billing_mode: string; synced_at: string | null; prices: { sku: string; meter: string; pricing_unit: string;

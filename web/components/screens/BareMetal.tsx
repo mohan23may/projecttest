@@ -7,7 +7,7 @@ import { BmAcceptance, BmAllocation, BmAllocationDetail, BmImage, BmSanitisation
 import { useAction } from "@/lib/useAction";
 import { useProject } from "@/lib/project";
 import { useLoad } from "@/lib/useLoad";
-import { Badge, Button, Card, Code, ErrorBox, Field, inputCls, Loading, PageHeader, Section, Table } from "@/components/ui";
+import { Badge, Button, Card, Code, EmptyState, ErrorBox, Field, inputCls, Loading, PageHeader, Section, SideSheet, Table } from "@/components/ui";
 
 const GPU_TYPES = ["H200", "H100", "B200"];
 
@@ -19,6 +19,7 @@ export default function BareMetal() {
   const tickets = useLoad(() => api<Page<BmTicket>>(`/v1/bare-metal/tickets${q}`), [q]);
   const network = useLoad(() => api<{ network: { vni: number; vlan: number; ib_partition_key: string } | null }>(`/v1/bare-metal/network${q}`), [q]);
   const [selected, setSelected] = useState<string | null>(null);
+  const [ordering, setOrdering] = useState(false);
   const reloadAll = () => { list.reload(); tickets.reload(); network.reload(); };
   const act = useAction(reloadAll);
   const canCreate = can("bare_metal", "create");
@@ -34,16 +35,31 @@ export default function BareMetal() {
   const order = () => act.run(async () => {
     const a = await api<BmAllocation>(`/v1/bare-metal${q}`, send("POST", { name, gpu_type: gpu, nodes, image_id: image || undefined, term,
       term_months: term === "on_demand" ? 0 : months }));
-    setSelected(a.id);
+    setSelected(a.id); setOrdering(false);
   });
 
   return (
     <>
-      <PageHeader title="Bare metal" subtitle="Whole GPU servers on your own network overlay. Billed per node-hour from acceptance; you control the operating system." />
-      <ErrorBox error={list.error || images.error || act.error} />
-      {canCreate && <Card className="mb-6">
-        <h2 className="mb-3 text-base font-semibold">Order servers</h2>
-        <div className="grid gap-4 sm:grid-cols-3 lg:grid-cols-6">
+      <PageHeader title="Bare metal" subtitle="Whole GPU servers on your own network overlay. Billed per node-hour from acceptance; you control the operating system."
+        actions={canCreate && <Button icon="plus" onClick={() => setOrdering(true)}>Order servers</Button>} />
+      <ErrorBox error={list.error || images.error || (ordering ? null : act.error)} />
+      <Section title="Allocations">
+        {list.loading ? <Loading /> : <Table rows={list.data?.items ?? []} caption="Bare-metal allocations" onRowClick={(a) => setSelected(a.id)}
+          empty={<EmptyState icon="server" title="No servers yet" text="Order whole GPU nodes with a hardened or your own image. They join your private network overlay."
+            action={canCreate ? <Button icon="plus" onClick={() => setOrdering(true)}>Order servers</Button> : undefined} />} columns={[
+          { label: "Name", render: (a) => <><p className="font-medium text-ink">{a.name}</p><p className="text-xs text-muted">{when(a.created_at)} · {a.created_by}</p></> },
+          { label: "SKU", render: (a) => <><code className="text-xs">{a.sku}</code><p className="text-xs text-muted">{a.nodes} node{a.nodes > 1 ? "s" : ""} · {a.gpus} GPUs</p></> },
+          { label: "Term", render: (a) => a.term === "on_demand" ? "on demand" : `${a.term}, ${a.term_months} months` },
+          { label: "Status", render: (a) => <Badge value={a.status} /> },
+          { label: "Acceptance", render: (a) => <Badge value={a.acceptance} /> },
+        ]} />}
+      </Section>
+
+      {ordering && <SideSheet title="Order bare-metal servers" subtitle="Whole 8-GPU nodes, accepted against a signed report before billing starts." onClose={() => setOrdering(false)}
+        footer={<div className="flex justify-end gap-2"><Button variant="secondary" onClick={() => setOrdering(false)}>Cancel</Button>
+          <Button onClick={order} disabled={act.busy || name.length < 2 || nodes < 1}>{act.busy ? "Ordering…" : "Order"}</Button></div>}>
+        <ErrorBox error={act.error} />
+        <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Name" htmlFor="bmname"><input id="bmname" className={inputCls} value={name} onChange={(e) => setName(e.target.value)} /></Field>
           <Field label="SKU" htmlFor="bmgpu" hint={`node.${gpu}.bare_metal`}>
             <select id="bmgpu" className={inputCls} value={gpu} onChange={(e) => { setGpu(e.target.value); setImage(""); }}>
@@ -60,20 +76,7 @@ export default function BareMetal() {
           {term !== "on_demand" && <Field label="Months" htmlFor="bmmonths">
             <input id="bmmonths" type="number" min={1} max={60} className={inputCls} value={months} onChange={(e) => setMonths(Number(e.target.value))} /></Field>}
         </div>
-        <div className="mt-3"><Button onClick={order} disabled={act.busy || name.length < 2 || nodes < 1}>Order</Button></div>
-      </Card>}
-
-      <Section title="Allocations">
-        {list.loading ? <Loading /> : <Table rows={list.data?.items ?? []} caption="Bare-metal allocations" empty="No bare-metal allocations yet." columns={[
-          { label: "Name", render: (a) => <button className="font-medium text-teal underline" onClick={() => setSelected(a.id)}>{a.name}</button> },
-          { label: "SKU", render: (a) => <><code className="text-xs">{a.sku}</code><p className="text-xs text-muted">{a.nodes} node{a.nodes > 1 ? "s" : ""} · {a.gpus} GPUs</p></> },
-          { label: "Term", render: (a) => a.term === "on_demand" ? "on demand" : `${a.term}, ${a.term_months} months` },
-          { label: "Status", render: (a) => <Badge value={a.status} /> },
-          { label: "Acceptance", render: (a) => <Badge value={a.acceptance} /> },
-          { label: "Created", render: (a) => `${when(a.created_at)} by ${a.created_by}` },
-        ]} />}
-      </Section>
-
+      </SideSheet>}
       {selected && <AllocationDetail id={selected} images={images.data?.items ?? []} onChange={reloadAll} onClose={() => setSelected(null)} />}
 
       <div className="grid gap-4 lg:grid-cols-2">
@@ -129,18 +132,14 @@ function AllocationDetail({ id, images, onChange, onClose }: { id: string; image
   });
 
   return (
-    <Card className="mb-6">
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-base font-semibold">{a ? a.name : "Allocation"}</h2>
-        <Button variant="secondary" onClick={onClose}>Close</Button>
-      </div>
+    <SideSheet title={a ? a.name : "Allocation"} subtitle={a ? `${a.sku} · ${a.nodes} node${a.nodes > 1 ? "s" : ""} · ${a.gpus} GPUs` : undefined} onClose={onClose} width="w-[min(820px,100vw)]">
       <ErrorBox error={d.error || act.error} />
       {d.loading && !a ? <Loading /> : a && <>
         {a.provisioning === "manual" && <p className="mb-3 text-sm text-muted">Provisioned manually; actions open after its migration window.</p>}
         {live && canCreate && <div className="mb-4 flex flex-wrap items-end gap-2">
           <Button variant="secondary" disabled={act.busy} onClick={() => act.run(() => api(`/v1/bare-metal/${id}/reboot${q}`, send("POST", {})))}>Reboot all</Button>
           <label className="sr-only" htmlFor="reimg">Reimage with</label>
-          <select id="reimg" className="rounded-md border border-line px-2 py-1.5 text-sm" value={reimageTo} onChange={(e) => setReimageTo(e.target.value)}>
+          <select id="reimg" className="h-8 rounded-lg border border-line bg-white px-2 text-[13px]" value={reimageTo} onChange={(e) => setReimageTo(e.target.value)}>
             <option value="">Reimage with…</option>
             {images.filter((i) => i.scan_status === "passed").map((i) => <option key={i.id} value={i.id}>{i.name}</option>)}</select>
           <Button variant="secondary" disabled={act.busy || !reimageTo}
@@ -180,6 +179,6 @@ function AllocationDetail({ id, images, onChange, onClose }: { id: string; image
           <p className="mt-2 break-all text-xs text-muted">Ed25519 signature: {report.body.signature ?? "not signed yet"}</p>
         </div>}
       </>}
-    </Card>
+    </SideSheet>
   );
 }

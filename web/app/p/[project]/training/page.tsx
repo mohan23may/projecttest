@@ -34,7 +34,7 @@ export default function Training() {
 
   return (
     <>
-      <PageHeader title="Training templates" subtitle={<>Distributed training jobs from templates, admitted by the project's queue. See <Link className="text-teal underline" href={`/p/${project.id}/queues`}>Queues</Link>.</>} />
+      <PageHeader title="Training templates" subtitle={<>Distributed training jobs from templates, admitted by the project's queue. See <Link className="font-medium text-accent hover:underline" href={`/p/${project.id}/queues`}>Queues</Link>.</>} />
       <ErrorBox error={templates.error || jobs.error || act.error} />
       {templates.loading ? <Loading /> : <div className="mb-6 grid gap-4 lg:grid-cols-3">
         {(templates.data?.items ?? []).map((x) => <button key={x.key} onClick={() => { setKey(x.key); setImage(""); }}

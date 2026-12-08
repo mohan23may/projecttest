@@ -22,7 +22,7 @@ function HubInner({ href, screens, action }: HubProps) {
   const path = usePathname();
   const tabs = entry.tabs.map((t) => ({ ...t, access: tabAccess(access, t) })).filter((t) => !t.access.hidden);
   const wanted = params.get("tab");
-  const current = tabs.find((t) => t.key === wanted) ?? tabs.find((t) => t.access.allowed) ?? tabs[0];
+  const current = tabs.find((t) => t.key === wanted || (!!wanted && !!t.aliases?.includes(wanted))) ?? tabs.find((t) => t.access.allowed) ?? tabs[0];
   const Screen = current && screens[current.key];
   const act = typeof action === "function" ? action(current?.key ?? "") : action;
   return (

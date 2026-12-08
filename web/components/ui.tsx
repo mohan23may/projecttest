@@ -425,3 +425,99 @@ export function Toggle({ checked, onChange, label, description, id }: { checked:
     </div>
   );
 }
+
+// A card with a header row (title, optional description and actions) and a body.
+export function Panel({ title, description, actions, children, padded = true, className = "" }: {
+  title: React.ReactNode; description?: React.ReactNode; actions?: React.ReactNode; children: React.ReactNode; padded?: boolean; className?: string }) {
+  return (
+    <section className={`flex min-w-0 flex-col rounded-xl border border-line bg-white shadow-[var(--shadow-card)] ${className}`}>
+      <header className="flex items-start justify-between gap-3 border-b border-line px-5 py-3.5">
+        <div className="min-w-0 flex-1">
+          <h2 className="text-[14px] font-semibold text-ink">{title}</h2>
+          {description && <p className="mt-0.5 text-xs leading-5 text-muted">{description}</p>}
+        </div>
+        {actions && <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">{actions}</div>}
+      </header>
+      <div className={`min-w-0 flex-1 ${padded ? "p-5" : ""}`}>{children}</div>
+    </section>
+  );
+}
+
+// A small segmented control (time windows, languages, formats).
+export function Segmented<T extends string>({ options, value, onChange, label }: { options: { key: T; label: string }[]; value: T; onChange: (v: T) => void; label: string }) {
+  return (
+    <div role="radiogroup" aria-label={label} className="inline-flex rounded-lg border border-line bg-slate-50 p-0.5">
+      {options.map((o) => (
+        <button key={o.key} type="button" role="radio" aria-checked={value === o.key} onClick={() => onChange(o.key)}
+          className={`h-7 whitespace-nowrap rounded-md px-2.5 text-xs font-medium transition-colors ${value === o.key ? "bg-white text-ink shadow-sm ring-1 ring-line" : "text-muted hover:text-ink"}`}>
+          {o.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+// A KPI tile: label, big value, an optional note, and an optional sparkline under it.
+export function Kpi({ label, value, note, children }: { label: string; value: React.ReactNode; note?: React.ReactNode; children?: React.ReactNode }) {
+  return (
+    <div className="min-w-0 rounded-xl border border-line bg-white px-4 pb-3 pt-3.5 shadow-[var(--shadow-card)]">
+      <p className="truncate text-xs font-medium text-muted">{label}</p>
+      <p className="mt-1.5 truncate text-[22px] font-semibold leading-7 tracking-tight text-ink tabular">{value}</p>
+      {note && <p className="mt-0.5 truncate text-xs text-muted">{note}</p>}
+      {children && <div className="mt-2">{children}</div>}
+    </div>
+  );
+}
+
+// A checklist for picking several values (approved models), with a filter box.
+export function MultiSelect({ options, value, onChange, id, empty = "All models allowed" }: {
+  options: { key: string; label: string; group?: string }[]; value: string[]; onChange: (v: string[]) => void; id: string; empty?: string }) {
+  const [q, setQ] = useState("");
+  const shown = options.filter((o) => !q || o.label.toLowerCase().includes(q.toLowerCase()));
+  const groups = [...new Set(shown.map((o) => o.group ?? ""))];
+  const toggle = (k: string) => onChange(value.includes(k) ? value.filter((x) => x !== k) : [...value, k]);
+  return (
+    <div className="mt-1.5 rounded-lg border border-line bg-white shadow-sm">
+      <div className="flex items-center gap-2 border-b border-line px-3">
+        <Icon name="search" size={14} className="text-slate-400" />
+        <input id={id} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Filter models" className="h-8 min-w-0 flex-1 bg-transparent text-[13px] outline-none" />
+        <span className="whitespace-nowrap text-xs text-muted">{value.length ? `${value.length} selected` : empty}</span>
+      </div>
+      <div className="max-h-52 overflow-y-auto py-1">
+        {groups.map((g) => (
+          <div key={g}>
+            {g && <p className="px-3 pb-0.5 pt-2 text-[10.5px] font-semibold uppercase tracking-wider text-muted">{g}</p>}
+            {shown.filter((o) => (o.group ?? "") === g).map((o) => (
+              <label key={o.key} className="flex cursor-pointer items-center gap-2.5 px-3 py-1.5 text-[13px] hover:bg-slate-50">
+                <input type="checkbox" checked={value.includes(o.key)} onChange={() => toggle(o.key)} className="h-3.5 w-3.5 accent-[var(--color-accent)]" />
+                <span className="truncate font-mono text-xs text-ink">{o.label}</span>
+              </label>
+            ))}
+          </div>
+        ))}
+        {!shown.length && <p className="px-3 py-2 text-xs text-muted">No model matches.</p>}
+      </div>
+      {value.length > 0 && <div className="flex justify-end border-t border-line px-3 py-1.5">
+        <button type="button" onClick={() => onChange([])} className="text-xs font-medium text-accent hover:text-accent-strong">Clear, allow all</button></div>}
+    </div>
+  );
+}
+
+// A code block with a copy button.
+export function CodeBlock({ code, className = "" }: { code: string; className?: string }) {
+  const [done, setDone] = useState(false);
+  return (
+    <div className={`relative ${className}`}>
+      <Code className="pt-10">{code}</Code>
+      <button type="button" onClick={() => { navigator.clipboard?.writeText(code); setDone(true); setTimeout(() => setDone(false), 1200); }}
+        className="absolute right-2 top-2 inline-flex items-center gap-1 rounded-md bg-white/10 px-2 py-1 text-[11px] font-medium text-slate-200 hover:bg-white/20">
+        <Icon name={done ? "check" : "copy"} size={12} />{done ? "Copied" : "Copy"}
+      </button>
+    </div>
+  );
+}
+
+// An inline link in body text: accent colour, underline on hover only.
+export function TextLink({ href, children }: { href: string; children: React.ReactNode }) {
+  return <Link href={href} className="font-medium text-accent hover:text-accent-strong hover:underline">{children}</Link>;
+}

@@ -2,10 +2,11 @@
 // Deployments (docs/REDESIGN.md section 3): one wizard over four tiers, then the endpoints, serverless models and
 // batches that already exist, as tabs. The old routes still work.
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { api, Model, Page, qs } from "@/lib/api";
-import { money } from "@/lib/format";
+import { money, num } from "@/lib/format";
+import { Analytics } from "@/lib/gateway";
 import { InferenceCatalogue, send } from "@/lib/platform";
 import { costOf, Deployment, NimCatalogue, notBuilt, Plan, PlanRequest, SourceKind, Tier, TIERS } from "@/lib/deploy";
 import { useProject } from "@/lib/project";
@@ -13,7 +14,6 @@ import { useLoad } from "@/lib/useLoad";
 import { loadJourneys } from "@/lib/journeys";
 import { Hub } from "@/components/Hub";
 import { Badge, Button, Card, ChoiceCard, Code, CopyId, EmptyState, ErrorBox, Field, inputCls, KeyValue, LinkButton, Loading, Note, SideSheet, StatTile, Table, Tabs } from "@/components/ui";
-import { when } from "@/lib/format";
 import { Icon } from "@/components/icons";
 import Endpoints from "../endpoints/page";
 import Serverless from "../serverless/page";
@@ -265,57 +265,38 @@ const TIER_TONE: Record<string, "accent" | "info" | "ok" | "neutral"> = { server
 const tierTitle = (t: string) => TIERS.find((x) => x.key === t)?.title ?? t;
 
 function DeploymentList() {
-  const { project, can } = useProject();
+  const { project } = useProject();
+  const router = useRouter();
   const q = qs({ project_id: project.id });
   const list = useLoad(() => api<{ items: Deployment[] }>(`/v1/deployments${q}`), [q]);
-  const [open, setOpen] = useState<Deployment | null>(null);
-  const [mtab, setMtab] = useState("0");
-  const [err, setErr] = useState<unknown>(null);
-  const remove = async (d: Deployment) => {
-    try { await api(`/v1/deployments/${d.id}${q}`, { method: "DELETE" }); setOpen(null); list.reload(); loadJourneys(project.id, can, true); } catch (e) { setErr(e); }
-  };
+  const usage = useLoad(() => api<Analytics>(`/v1/gateway/analytics${qs({ project_id: project.id, days: 7 })}`).catch(() => null), [q]);
   if (notBuilt(list.error)) return <EmptyState icon="deploy" title="Deployments are not available yet" text="Endpoints you created before still show under Endpoints." />;
   const items = (list.data?.items ?? []).filter((d) => d.status !== "deleted");
-  const gpus = (d: Deployment) => d.plan?.gpu_type ? `${d.plan.gpu_count * Math.max(1, d.plan.replicas)} × ${d.plan.gpu_type}` : d.tier === "serverless" ? "Shared pool" : "–";
+  const gpus = (d: Deployment) => d.plan?.gpu_type ? `${d.plan.gpu_count} × ${d.plan.gpu_type}` : d.tier === "serverless" ? "Shared pool" : "–";
   const cost = (d: Deployment) => costOf(d.plan) === null ? (d.tier === "serverless" ? "Per token" : "–") : `${money(costOf(d.plan), d.plan?.currency ?? "USD")}/mo`;
+  const reqs = (d: Deployment) => usage.data?.by_model.find((b) => b.model === d.model)?.requests;
+  const counts = TIERS.map((t) => [t, items.filter((d) => d.tier === t.key).length] as const);
   return (
     <>
-      <ErrorBox error={list.error || err} />
-      {list.loading ? <Loading /> : <Table rows={items} caption="Deployments" onRowClick={(d) => { setMtab("0"); setOpen(d); }}
+      <ErrorBox error={list.error} />
+      {items.length > 0 && <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
+        {counts.map(([t, n]) => (
+          <div key={t.key} className="flex items-center gap-3 rounded-xl border border-line bg-white px-4 py-3 shadow-[var(--shadow-card)]">
+            <span className="grid h-9 w-9 place-items-center rounded-lg bg-accent-soft text-accent"><Icon name={t.icon} size={17} /></span>
+            <div><p className="text-xs text-muted">{t.title}</p><p className="text-lg font-semibold text-ink tabular">{n}</p></div>
+          </div>))}
+      </div>}
+      {list.loading ? <Loading /> : <Table rows={items} caption="Deployments" onRowClick={(d) => router.push(`/p/${project.id}/deployments/${d.id}`)}
         empty={<EmptyState icon="deploy" title="No deployments yet" text="Pick a model and a tier; the plan sizes the GPUs and renders the Kubernetes objects."
           action={<LinkButton href={`/p/${project.id}/deployments?tab=new`} icon="plus">New deployment</LinkButton>} />}
         columns={[
-          { label: "Deployment", render: (d) => <><p className="font-medium text-ink">{d.name}</p><p className="truncate text-xs text-muted">{d.model ?? d.source.name ?? d.source.id}</p></> },
+          { label: "Deployment", render: (d) => <div className="flex items-center gap-3"><span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-slate-100 text-slate-600"><Icon name={TIERS.find((t) => t.key === d.tier)?.icon ?? "deploy"} size={15} /></span>
+            <div className="min-w-0"><p className="font-medium text-ink">{d.name}</p><p className="truncate font-mono text-[11px] text-muted">{d.model ?? d.source.name ?? d.source.id}</p></div></div> },
           { label: "Tier", render: (d) => <Badge value={d.tier} label={tierTitle(d.tier)} tone={TIER_TONE[d.tier] ?? "neutral"} /> },
-          { label: "GPUs", render: (d) => gpus(d) },
-          { label: "Monthly", render: (d) => cost(d), align: "right" },
-          { label: "Status", render: (d) => <Badge value={d.status} /> },
+          { label: "GPUs", render: (d) => <span className="whitespace-nowrap">{gpus(d)}</span> },
+          { label: "Requests (7d)", render: (d) => reqs(d) !== undefined ? num(reqs(d)!) : <span className="text-muted">–</span>, align: "right" },
+          { label: "Status", render: (d) => <div className="flex items-center justify-between gap-3"><Badge value={d.status} /><span className="text-xs text-muted">{cost(d)}</span></div> },
         ]} />}
-      {open && (
-        <SideSheet title={open.name} subtitle={`${tierTitle(open.tier)} · ${open.model ?? open.source.name ?? open.source.id}`} onClose={() => setOpen(null)} width="w-[min(680px,100vw)]"
-          footer={<div className="flex justify-between gap-2">
-            {open.endpoint_id ? <LinkButton variant="secondary" href={`/p/${project.id}/playground`} icon="playground">Try in the playground</LinkButton> : <span />}
-            {can(["inference", "serverless"], "create") && <Button variant="danger" onClick={() => remove(open)}>Delete</Button>}
-          </div>}>
-          <KeyValue items={[
-            ["Status", <Badge key="s" value={open.status} />],
-            ["Source", `${open.source.kind} · ${open.source.name ?? open.source.id}`],
-            ["Engine", open.plan?.engine ?? "–"],
-            ["GPUs", open.plan?.gpu_type ? `${open.plan.gpu_count} × ${open.plan.gpu_type} per replica, ${open.plan.replicas} replica${open.plan.replicas === 1 ? "" : "s"}, TP ${open.plan.tensor_parallel}` : gpus(open)],
-            ["Monthly estimate", cost(open)],
-            ["Endpoint", open.endpoint_id ? <CopyId key="e" value={open.endpoint_id} /> : "–"],
-            ["Created", open.created_at ? `${when(open.created_at)} by ${open.created_by}` : open.created_by],
-          ]} />
-          {!!open.plan?.notes?.length && <>
-            <h3 className="mb-2 mt-6 text-[13px] font-semibold">Plan notes</h3>
-            <ul className="space-y-1.5 text-[13px] text-body">{open.plan.notes.map((n) => <li key={n} className="flex gap-2"><Icon name="info" size={15} className="mt-0.5 shrink-0 text-accent" />{n}</li>)}</ul>
-          </>}
-          {open.manifests.length > 0 && <div className="mt-6">
-            <Tabs label="Manifests" value={mtab} onChange={setMtab} tabs={open.manifests.map((m, i) => ({ key: String(i), label: m.kind }))} />
-            <Code>{(open.manifests[Number(mtab)] ?? open.manifests[0]).yaml}</Code>
-          </div>}
-        </SideSheet>
-      )}
     </>
   );
 }

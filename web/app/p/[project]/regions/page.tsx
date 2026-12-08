@@ -28,7 +28,7 @@ export default function RegionsPage() {
 
   return (
     <>
-      <PageHeader title="Regions and sovereignty" subtitle={<>Where resources run. Clusters fail over between regions from the <Link className="text-teal underline" href={`/p/${project.id}/clusters`}>Clusters</Link> page.</>} />
+      <PageHeader title="Regions and sovereignty" subtitle={<>Where resources run. Clusters fail over between regions from the <Link className="font-medium text-accent hover:underline" href={`/p/${project.id}/clusters`}>Clusters</Link> page.</>} />
       <ErrorBox error={regions.error || policies.error || evidence.error || act.error} />
       <Section title="Regions">
         {regions.loading ? <Loading /> : <Table rows={regions.data?.regions ?? []} caption="Regions" columns={[

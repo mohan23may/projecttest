@@ -1,16 +1,15 @@
 "use client";
-import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { api, Dataset, followEvents, Job, Model, Page, qs } from "@/lib/api";
 import { num, when } from "@/lib/format";
 import { useProject } from "@/lib/project";
 import { useLoad } from "@/lib/useLoad";
-import { Badge, Button, Card, ErrorBox, Field, inputCls, Loading, PageHeader, Progress, Table } from "@/components/ui";
+import { Badge, Button, EmptyState, ErrorBox, Field, inputCls, Loading, PageHeader, Progress, SideSheet, Table, TextLink } from "@/components/ui";
 
 const DEFAULTS = { epochs: 2, learning_rate: 0.0002, lora_rank: 16, batch_size: 4, max_seq_length: 512, max_steps: 0 };
 type Hp = typeof DEFAULTS;
 
-function NewJob({ onCreated }: { onCreated: (j: Job) => void }) {
+function NewJob({ onCreated, onClose }: { onCreated: (j: Job) => void; onClose: () => void }) {
   const { project } = useProject();
   const q = qs({ project_id: project.id });
   const bases = useLoad(() => api<Page<Model>>(`/v1/models${qs({ project_id: project.id, source: "catalogue", limit: 100 })}`), [project.id]);
@@ -43,16 +42,20 @@ function NewJob({ onCreated }: { onCreated: (j: Job) => void }) {
     <Field label={label} htmlFor={k} hint={hint}><input id={k} type="number" step={step} min={0} className={inputCls} value={hp[k]} onChange={set(k)} /></Field>);
 
   return (
-    <Card className="mb-6">
-      <h2 className="mb-3 text-base font-semibold">New fine-tuning job</h2>
+    <SideSheet title="New fine-tuning job" subtitle="LoRA on a catalogue model. The job registers a candidate version when it succeeds." onClose={onClose} width="w-[min(640px,100vw)]"
+      footer={<div className="flex items-center justify-between gap-3">
+        <span className="text-xs text-muted tabular">{steps ? `About ${num(steps)} training steps.` : ""}</span>
+        <div className="flex gap-2"><Button variant="secondary" onClick={onClose}>Cancel</Button>
+          <Button onClick={submit} disabled={busy || !chosenBase || !chosenData || output.length < 2}>{busy ? "Starting…" : "Start fine-tuning"}</Button></div></div>}>
       <ErrorBox error={err || bases.error || datasets.error} />
-      <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
+      <h3 className="mb-3 text-[13px] font-semibold">Model and data</h3>
+      <div className="grid gap-4 sm:grid-cols-2">
         <Field label="Base model" htmlFor="base" hint="Qwen 0.5B trains on a laptop CPU; 1.5B and up want a GPU.">
           <select id="base" className={inputCls} value={chosenBase} onChange={(e) => setBase(e.target.value)}>
             {models.map((m) => <option key={m.id} value={m.latest_version!.id}>{m.name} ({m.base_model})</option>)}
           </select>
         </Field>
-        <Field label="Dataset" htmlFor="dataset" hint={ready.length ? `${num(examples)} examples` : <Link className="text-teal underline" href={`/p/${project.id}/datasets`}>Upload one first</Link>}>
+        <Field label="Dataset" htmlFor="dataset" hint={ready.length ? `${num(examples)} examples` : <TextLink href={`/p/${project.id}/data`}>Upload one first</TextLink>}>
           <select id="dataset" className={inputCls} value={chosenData} onChange={(e) => setDataset(e.target.value)}>
             {ready.map((d) => <option key={d.id} value={d.id}>{d.name} ({num(d.rows ?? 0)})</option>)}
           </select>
@@ -65,6 +68,9 @@ function NewJob({ onCreated }: { onCreated: (j: Job) => void }) {
             {["H200", "H100", "B200"].map((g) => <option key={g}>{g}</option>)}
           </select>
         </Field>
+      </div>
+      <h3 className="mb-3 mt-6 text-[13px] font-semibold">Hyperparameters</h3>
+      <div className="grid gap-4 sm:grid-cols-3">
         {num_("epochs", "Epochs", "Passes over the data.")}
         {num_("learning_rate", "Learning rate", "2e-4 is a good start.", 0.00005)}
         {num_("lora_rank", "LoRA rank", "Adapter size: 8–64.")}
@@ -72,15 +78,11 @@ function NewJob({ onCreated }: { onCreated: (j: Job) => void }) {
         {num_("max_seq_length", "Max tokens per example", "Longer examples are cut.", 64)}
         {num_("max_steps", "Stop after steps", "0 runs every epoch. Try 20 for a quick first run.")}
       </div>
-      <div className="mt-4 flex items-center gap-3">
-        <Button onClick={submit} disabled={busy || !chosenBase || !chosenData || output.length < 2}>{busy ? "Starting…" : "Start fine-tuning"}</Button>
-        <span className="text-sm text-muted tabular">{steps ? `About ${num(steps)} training steps.` : ""}</span>
-      </div>
-    </Card>
+    </SideSheet>
   );
 }
 
-function JobDetail({ id, onChange }: { id: string; onChange: () => void }) {
+function JobDetail({ id, onChange, onClose }: { id: string; onChange: () => void; onClose: () => void }) {
   const { project } = useProject();
   const q = qs({ project_id: project.id });
   const [job, setJob] = useState<Job | null>(null);
@@ -128,28 +130,26 @@ function JobDetail({ id, onChange }: { id: string; onChange: () => void }) {
   const p = job?.progress ?? {};
   const pct = job?.status === "succeeded" ? 100 : p.total_steps ? (100 * (p.step ?? 0)) / p.total_steps : 0;
   return (
-    <Card className="mt-6">
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-base font-semibold">Job <code className="text-sm">{id.slice(0, 8)}</code> {job && <Badge value={job.status} />}</h2>
-        {job && !done && <Button variant="danger" onClick={cancel}>Cancel</Button>}
-      </div>
+    <SideSheet title={<span className="flex items-center gap-2">Job <code className="text-sm">{id.slice(0, 8)}</code> {job && <Badge value={job.status} />}</span>}
+      subtitle={job ? `${job.base_model} · ${job.gpu_count} × ${job.gpu_type}` : undefined} onClose={onClose} width="w-[min(760px,100vw)]"
+      footer={job && !done ? <div className="flex justify-end"><Button variant="danger" onClick={cancel}>Cancel job</Button></div> : undefined}>
       <ErrorBox error={err} />
       {job && <>
-        <p className="text-sm text-muted">{job.base_model} · {Object.entries(job.hyperparams).map(([k, v]) => `${k.replace(/_/g, " ")} ${v}`).join(" · ")}</p>
-        <div className="mt-3 max-w-xl">
+        <div className="flex flex-wrap gap-1.5">{Object.entries(job.hyperparams).map(([k, v]) => <span key={k} className="rounded-md bg-slate-100 px-1.5 py-0.5 text-[11px] text-slate-700">{k.replace(/_/g, " ")} <b className="font-semibold">{v}</b></span>)}</div>
+        <div className="mt-4">
           <Progress value={pct} label={job.status === "queued" ? "Waiting to start (the first run downloads the model)…" :
             job.status === "succeeded" ? `Done: ${p.steps ?? "–"} steps, final loss ${p.final_loss ?? "–"} on ${p.device ?? "?"}` :
             p.total_steps ? `Step ${p.step} of ${p.total_steps} · epoch ${p.epoch} · loss ${p.loss?.toFixed(3)}` : "Loading the model…"} />
         </div>
         {job.message && <p className="mt-2 text-sm text-red-800">{job.message}</p>}
-        {job.status === "succeeded" && <p className="mt-3 text-sm">
-          A new candidate version was registered. Next: <Link className="text-teal underline" href={`/p/${project.id}/models`}>evaluate and approve it</Link>,
-          then <Link className="text-teal underline" href={`/p/${project.id}/endpoints`}>deploy it</Link> and chat with it in the <Link className="text-teal underline" href={`/p/${project.id}/playground`}>playground</Link>.</p>}
+        {job.status === "succeeded" && <p className="mt-3 text-[13px]">
+          A new candidate version was registered. Next: <TextLink href={`/p/${project.id}/registry`}>evaluate and approve it</TextLink>,
+          then <TextLink href={`/p/${project.id}/deployments?tab=new&source=model_version`}>deploy it</TextLink> and chat with it in the <TextLink href={`/p/${project.id}/playground`}>playground</TextLink>.</p>}
       </>}
-      <h3 className="mt-4 text-sm font-semibold">Trainer log</h3>
-      <pre ref={logRef} className="mt-1 h-72 overflow-y-auto whitespace-pre-wrap rounded-md bg-ink p-3 text-xs text-white" aria-live="off">
+      <h3 className="mb-2 mt-6 text-[13px] font-semibold">Trainer log</h3>
+      <pre ref={logRef} className="h-80 overflow-y-auto whitespace-pre-wrap rounded-lg bg-[#0d1424] px-4 py-3 text-xs leading-relaxed text-slate-100" aria-live="off">
         {lines.length ? lines.join("\n") : "Waiting for output…"}</pre>
-    </Card>
+    </SideSheet>
   );
 }
 
@@ -157,22 +157,25 @@ export default function Jobs() {
   const { project, can } = useProject();
   const { data, error, loading, reload } = useLoad(() => api<Page<Job>>(`/v1/training-jobs${qs({ project_id: project.id })}`), [project.id]);
   const [open, setOpen] = useState<string | null>(null);
+  const [creating, setCreating] = useState(false);
+  const canCreate = can("models", "create");
   return (
     <>
-      <PageHeader title="Fine-tuning jobs" subtitle="LoRA jobs. A job that succeeds registers one candidate version with its dataset and job as lineage." />
+      <PageHeader title="Fine-tuning jobs" subtitle="LoRA jobs. A job that succeeds registers one candidate version with its dataset and job as lineage."
+        actions={canCreate && <Button icon="plus" onClick={() => setCreating(true)}>New fine-tuning job</Button>} />
       <ErrorBox error={error} />
-      {can("models", "create") && <NewJob onCreated={(j) => { reload(); setOpen(j.id); }} />}
-      {loading ? <Loading /> : <Table rows={data?.items ?? []} caption="Fine-tuning jobs" columns={[
-        { label: "Job", render: (j) => <button className="text-teal underline" onClick={() => setOpen(j.id)}><code className="text-xs">{j.id.slice(0, 8)}</code></button> },
-        { label: "Base model", render: (j) => j.base_model },
-        { label: "GPUs", render: (j) => `${j.gpu_count} × ${j.gpu_type}` },
-        { label: "Status", render: (j) => <><Badge value={j.status} />{j.message && <p className="mt-1 text-xs text-muted">{j.message}</p>}</> },
-        { label: "Loss", render: (j) => j.progress?.final_loss ?? j.progress?.loss?.toFixed(3) ?? "–", align: "right" },
-        { label: "GPU-seconds", render: (j) => num(j.gpu_seconds), align: "right" },
-        { label: "Version", render: (j) => j.model_version_id ? "registered" : "–" },
-        { label: "Created", render: (j) => when(j.created_at) },
-      ]} />}
-      {open && <JobDetail key={open} id={open} onChange={reload} />}
+      {loading ? <Loading /> : <Table rows={data?.items ?? []} caption="Fine-tuning jobs" onRowClick={(j) => setOpen(j.id)}
+        empty={<EmptyState icon="tune" title="No fine-tuning jobs yet" text="Pick a base model and a validated dataset; the job trains a LoRA adapter and registers a candidate version."
+          action={canCreate ? <Button icon="plus" onClick={() => setCreating(true)}>New fine-tuning job</Button> : undefined} />}
+        columns={[
+          { label: "Job", render: (j) => <><p className="font-medium text-ink">{j.base_model}</p><p className="text-xs text-muted"><code>{j.id.slice(0, 8)}</code> · {when(j.created_at)}</p></> },
+          { label: "GPUs", render: (j) => <><p>{j.gpu_count} × {j.gpu_type}</p><p className="text-xs text-muted tabular">{num(j.gpu_seconds)} GPU-seconds</p></> },
+          { label: "Status", render: (j) => <><Badge value={j.status} />{j.message && <p className="mt-1 max-w-64 truncate text-xs text-muted" title={j.message}>{j.message}</p>}</> },
+          { label: "Final loss", render: (j) => j.progress?.final_loss ?? j.progress?.loss?.toFixed(3) ?? "–", align: "right" },
+          { label: "Version", render: (j) => j.model_version_id ? <Badge value="registered" tone="ok" /> : <span className="text-muted">–</span> },
+        ]} />}
+      {creating && <NewJob onClose={() => setCreating(false)} onCreated={(j) => { reload(); setCreating(false); setOpen(j.id); }} />}
+      {open && <JobDetail key={open} id={open} onChange={reload} onClose={() => setOpen(null)} />}
     </>
   );
 }
