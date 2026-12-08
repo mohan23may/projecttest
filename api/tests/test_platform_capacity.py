@@ -7,7 +7,7 @@ from app import config
 from app.products.platform import adapters as pa
 
 from .conftest import ADMIN, DEV, OTHER
-from .platform_util import OPERATOR, acme_project, clock, err, make_cluster, new_project, order, q  # noqa: F401
+from .platform_util import OPERATOR, bank_project, clock, err, make_cluster, new_project, order, q  # noqa: F401
 
 
 def launch(client, project, sku, headers=DEV, name="i1", region=None):
@@ -28,7 +28,7 @@ def collected_usage(client, project, headers=DEV):
 
 
 def test_launch_release_and_metering(client, clock):                                                 # C.4, C.8
-    p = acme_project(client)
+    p = bank_project(client)
     vm = launch(client, p, "vm-h100-half", name="vm1")
     assert vm.status_code == 201, vm.text
     assert (vm.json()["kind"], vm.json()["gpus"], vm.json()["status"]) == ("vm", 0.5, "running")
@@ -47,7 +47,7 @@ def test_launch_release_and_metering(client, clock):                            
 
 
 def test_instance_validation(client, clock):
-    p = acme_project(client)
+    p = bank_project(client)
     assert err(launch(client, p, "mkt-vector-db")) == "invalid_request"
     assert err(launch(client, p, "inst-h200-1x", region="kr-sel-1")) == "not_offered_in_region"
     assert err(launch(client, p, "inst-h200-1x-reserved")) == "no_reservation"                    # reserved SKUs need a reservation
@@ -67,9 +67,9 @@ def test_reservation_holds_capacity(client, clock):                             
     make_cluster(client, bp, big_admin, name="mine", region="au-mel-1")                           # 8 GPUs inside Bigcorp's 8
     # ... but nothing beyond it
     assert err(launch(client, bp, "inst-h200-1x", headers=big_admin, name="extra", region="au-mel-1")) == "capacity_unavailable"
-    p = acme_project(client)
+    p = bank_project(client)
     assert launch(client, p, "inst-h200-1x-reserved", region="au-mel-1").status_code == 201
-    assert make_cluster(client, p, name="inres", region="au-mel-1")["gpus"] == 8                # 9 of Acme's 24
+    assert make_cluster(client, p, name="inres", region="au-mel-1")["gpus"] == 8                # 9 of Harbour Bank's 24
     assert launch(client, bp, "inst-h200-1x", headers=big_admin, name="syd").status_code == 201  # other regions are open
     assert reserve(client, ADMIN, 1, months=13).status_code == 422                                # 1 to 12 months
     assert reserve(client, ADMIN, 1, months=0).status_code == 422
@@ -81,7 +81,7 @@ def test_over_quota_refused(client, clock):                                     
     assert client.put(f"/v1/internal/platform/organisations/{client.get('/v1/organisation', headers=ADMIN).json()['id']}/quotas",
                       json={"quotas": {"H200": 8}}, headers=OPERATOR).status_code == 200
     assert err(reserve(client, ADMIN, 16, region="au-syd-1")) == "quota_exceeded"
-    p = acme_project(client)
+    p = bank_project(client)
     make_cluster(client, p)                                                                       # 8 H200 GPUs: the whole quota
     assert err(launch(client, p, "inst-h200-1x")) == "quota_exceeded"
     assert launch(client, p, "vm-h100-1x").status_code == 201                                     # H100 falls back to the org total
@@ -90,7 +90,7 @@ def test_over_quota_refused(client, clock):                                     
 
 
 def test_preemptible_instances_yield_to_others(client, clock):                                        # C.8
-    p = acme_project(client)
+    p = bank_project(client)
     pre = launch(client, p, "inst-h100-1x-preemptible", region="kr-sel-1").json()
     big, big_admin = order(client, "Bigcorp AI", skus=("k8s-h100-node",), quota=64)
     bp = new_project(client, big_admin, "bigp", ("k8s",), quota=0)
@@ -123,8 +123,8 @@ def test_sovereign_tenant_is_pinned_to_australia(client, clock):                
 
 
 def test_sovereign_project(client, clock):                                                             # C.9
-    p = acme_project(client)
-    other = acme_project(client, name="open")
+    p = bank_project(client)
+    other = bank_project(client, name="open")
     r = client.put(f"/v1/platform/projects/{p['id']}/sovereignty", json={"sovereign": True}, headers=ADMIN)
     assert r.status_code == 200 and r.json()["scope"] == "project"
     assert client.put(f"/v1/platform/projects/{p['id']}/sovereignty", json={"sovereign": True}, headers=DEV).status_code == 403
@@ -135,7 +135,7 @@ def test_sovereign_project(client, clock):                                      
 
 
 def test_tenant_isolation(client, clock):                                                              # E3
-    p = acme_project(client)
+    p = bank_project(client)
     i = launch(client, p, "vm-h100-1x").json()
     reserve(client, ADMIN, 4)
     client.put(f"/v1/platform/projects/{p['id']}/sovereignty", json={"sovereign": True}, headers=ADMIN)

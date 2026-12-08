@@ -2,7 +2,7 @@
 # cluster, a dedicated endpoint serving a catalogue model, an API key for the application, and a bare-metal server.
 #
 #   export AICLOUD_API_URL=http://localhost:8000      # the API, without /v1
-#   export AICLOUD_TOKEN=...                          # organisation admin token (dev:admin@acme.test on a dev API)
+#   export AICLOUD_TOKEN=...                          # organisation admin token (dev:admin@harbourbank.test on a dev API)
 #   tofu init && tofu apply                           # or terraform
 #
 # The organisation must be entitled to inference, models and bare_metal (an operator sets entitlements).

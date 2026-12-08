@@ -20,7 +20,7 @@ def new_model(client, project_id, headers=DEV, name="support-bot"):
                        json={"name": name, "base_model": "meta-llama/Llama-3.1-8B-Instruct"}, headers=headers)
 
 
-def add_version(client, project_id, model_id, headers=DEV, uri="s3://acme-models/support-bot/v1"):
+def add_version(client, project_id, model_id, headers=DEV, uri="s3://harbour-models/support-bot/v1"):
     return client.post(f"/v1/models/{model_id}/versions", params={"project_id": project_id},
                        json={"artifact_uri": uri, "kind": "lora"}, headers=headers)
 
@@ -58,7 +58,7 @@ def test_create_model_and_register_versions(client, project):
     model = r.json()
     assert model["source"] == "uploaded" and model["project_id"] == project["id"] and model["latest_version"] is None
     v1 = add_version(client, project["id"], model["id"])
-    v2 = add_version(client, project["id"], model["id"], uri="s3://acme-models/support-bot/v2")
+    v2 = add_version(client, project["id"], model["id"], uri="s3://harbour-models/support-bot/v2")
     assert v1.status_code == v2.status_code == 201
     assert (v1.json()["version"], v2.json()["version"]) == (1, 2)
     assert v1.json()["stage"] == "candidate" and v1.json()["kind"] == "lora"
@@ -85,7 +85,7 @@ def test_model_changes_are_audited(client, project):
     from app import models
     from app.db import SessionLocal
     with SessionLocal() as db:
-        actions = [a.action for a in db.query(models.AuditLog).filter_by(actor="dev@acme.test")]
+        actions = [a.action for a in db.query(models.AuditLog).filter_by(actor="dev@harbourbank.test")]
     assert actions == ["model.create", "model_version.register"]
 
 
@@ -147,7 +147,7 @@ def test_roles_and_services_are_checked(client, project):              # 15.4 an
 
 
 def test_viewer_can_read_but_not_create(client, project):
-    group = client.post("/v1/groups", json={"name": "Auditors", "member_emails": ["app@acme.test"]}, headers=ADMIN).json()
+    group = client.post("/v1/groups", json={"name": "Auditors", "member_emails": ["app@harbourbank.test"]}, headers=ADMIN).json()
     client.post(f"/v1/projects/{project['id']}/role-bindings",
                 json={"principal_type": "group", "principal_id": group["id"], "role": "viewer"}, headers=ADMIN)
     assert models_of(client, project["id"], APP).status_code == 200

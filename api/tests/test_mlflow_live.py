@@ -44,11 +44,11 @@ def test_console_flow_writes_to_real_mlflow(client, project):
     name = f"bot-{uuid.uuid4().hex[:6]}"
     model = client.post("/v1/models", params={"project_id": project["id"]}, json={"name": name}, headers=DEV).json()
     v = client.post(f"/v1/models/{model['id']}/versions", params={"project_id": project["id"]},
-                    json={"artifact_uri": "s3://acme/bot/v1", "kind": "lora"}, headers=DEV)
+                    json={"artifact_uri": "s3://harbour/bot/v1", "kind": "lora"}, headers=DEV)
     assert v.status_code == 201, v.text
     found = mlflow_get("registered-models/get", name=f"{project['id']}.{name}")["registered_model"]
     latest = found["latest_versions"][0]
-    assert latest["source"] == "s3://acme/bot/v1"
+    assert latest["source"] == "s3://harbour/bot/v1"
     assert v.json()["registry_version"] == int(latest["version"])
 
 
@@ -58,7 +58,7 @@ def test_stage_changes_reach_real_mlflow(client, project):
     name = f"bot-{uuid.uuid4().hex[:6]}"
     client.patch(f"/v1/projects/{project['id']}", json={"require_eval_gate": False}, headers=ADMIN)
     model = client.post("/v1/models", params=q, json={"name": name}, headers=DEV).json()
-    v = client.post(f"/v1/models/{model['id']}/versions", params=q, json={"artifact_uri": "s3://acme/bot/v1"}, headers=DEV).json()
+    v = client.post(f"/v1/models/{model['id']}/versions", params=q, json={"artifact_uri": "s3://harbour/bot/v1"}, headers=DEV).json()
     ep = client.post("/v1/endpoints", params=q, json={"name": "live-test", "gpu_type": "H200"}, headers=DEV).json()
     assert client.post(f"/v1/endpoints/{ep['id']}/deploy", params=q, json={"model_version_id": v["id"]}, headers=DEV).status_code == 200
     mv = mlflow_get("model-versions/get", name=f"{project['id']}.{name}", version=str(v["registry_version"]))["model_version"]

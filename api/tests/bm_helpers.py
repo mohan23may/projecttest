@@ -12,22 +12,22 @@ FROM_TO = {"from": "2026-11-01T00:00:00Z", "to": "2027-01-01T00:00:00Z"}
 
 @pytest.fixture()
 def bm(client):
-    """A clock shared by orchestration, metering and the bare-metal service; a small mock fleet; Acme entitled to
+    """A clock shared by orchestration, metering and the bare-metal service; a small mock fleet; Harbour Bank entitled to
     bare metal with a project `metal` (quota 24 GPUs, three nodes) that the ML engineering group can use as developers."""
     from app.adapters import metering as mt
     c = Clock()
     orc.get_orchestration().clock = c
     mt._instance = mt.MockMetering(clock=c)
     inv._instance = inv.MockInventory("H200:4,H100:2")
-    acme = client.get("/v1/organisation", headers=ADMIN).json()["id"]
-    assert client.put(f"/v1/internal/organisations/{acme}/entitlements", json={"services": ["bare_metal", "k8s"]},
+    harbour = client.get("/v1/organisation", headers=ADMIN).json()["id"]
+    assert client.put(f"/v1/internal/organisations/{harbour}/entitlements", json={"services": ["bare_metal", "k8s"]},
                       headers=OPERATOR).status_code == 200
     groups = {g["name"]: g["id"] for g in client.get("/v1/groups", headers=ADMIN).json()}
     p = client.post("/v1/projects", headers=ADMIN, json={
         "name": "metal", "gpu_quota": 24, "services": ["bare_metal"],
         "grants": [{"principal_type": "group", "principal_id": groups["ML engineering"], "role": "developer"}]})
     assert p.status_code == 201, p.text
-    return {"clock": c, "org_id": acme, "project": p.json()}
+    return {"clock": c, "org_id": harbour, "project": p.json()}
 
 
 def tenant(client, name: str, billing_mode: str = "usage"):

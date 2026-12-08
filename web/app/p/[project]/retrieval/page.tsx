@@ -61,7 +61,7 @@ function CollectionView({ c, onChange }: { c: Collection; onChange: () => void }
   const docs = useLoad(() => api<Page<CollectionDoc>>(`${base}/documents${q}`), [base, q]);
   const act = useAction(() => { docs.reload(); onChange(); });
   const [file, setFile] = useState<File | null>(null);
-  const [text, setText] = useState("Refunds are paid within 14 days of a cancelled appointment. Contact the clinic to change an appointment up to 24 hours before it starts.");
+  const [text, setText] = useState("International transfers cost $10 and most arrive within 1 to 3 business days. A scheduled payment can be cancelled any time before its due date.");
   const [query, setQuery] = useState("How long do refunds take?");
   const [hits, setHits] = useState<{ chunk_id: string; document_id: string; score: number; text?: string }[] | null>(null);
 

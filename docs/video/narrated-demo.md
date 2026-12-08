@@ -6,7 +6,7 @@ generated offline with Piper (en_US lessac voice).
 
 | Starts at | Step | Narration |
 |---|---|---|
-| 0:01 | Account | This is the AI Cloud console. An operator has already set up the Acme Health account: the organisation, its billing account, and the services it is entitled to. The administrator signs in through single sign-on. |
+| 0:01 | Account | This is the AI Cloud console. An operator has already set up the Harbour Bank account: the organisation, its billing account, and the services it is entitled to. The administrator signs in through single sign-on. |
 | 0:15 | Project workspace | First, we create a project. A project is the team's workspace, where resources, GPU quota, and permissions live. We call it demo lab, and give it a quota of twenty-four GPUs. |
 | 0:28 | Adding data | Next, we add data. We upload a file of support conversations. The console checks the format, counts the training examples, and reports any problems before training starts. |
 | 0:39 | Model | The model catalogue lists open models, with their licence and provenance. Only models with an approved licence can be fine-tuned or deployed. We will start from Qwen two point five. |

@@ -59,7 +59,7 @@ export default function Projects() {
       <ErrorBox error={error} />
       {org.data?.is_org_admin && <NewProject onCreated={(p) => { reload(); router.push(`/p/${p.id}`); }} />}
       {loading ? <Loading /> : (
-        <Table rows={data ?? []} caption="Projects" empty="No projects you can see yet. An organisation admin creates them (sign in as admin@acme.test)."
+        <Table rows={data ?? []} caption="Projects" empty="No projects you can see yet. An organisation admin creates them (sign in as admin@harbourbank.test)."
           columns={[
             { label: "Project", render: (p) => <Link className="font-medium text-teal underline" href={`/p/${p.id}`}>{p.name}</Link> },
             { label: "Environment", render: (p) => p.environment },

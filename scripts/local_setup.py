@@ -32,7 +32,7 @@ def main():
             if time.time() > deadline:
                 sys.exit(f"The API did not start at {args.api}; see local-data/api.log")
             time.sleep(1)
-    admin = "admin@acme.test"
+    admin = "admin@harbourbank.test"
     if any(p["name"] == "my-lab" for p in call(args.api, "GET", "/v1/projects", admin)):
         print("Project my-lab is ready.")
         return

@@ -31,22 +31,22 @@ def seed_sample(db: Session) -> None:
     """Sample organisations and users for local development. Names are invented."""
     if db.scalar(select(models.Organisation).limit(1)) is not None:
         return
-    acme = models.Organisation(name="Acme Health", gpu_quota_total=32)
+    harbour = models.Organisation(name="Harbour Bank", gpu_quota_total=32)
     other = models.Organisation(name="Other Co", gpu_quota_total=8)
-    db.add_all([acme, other])
+    db.add_all([harbour, other])
     db.flush()
     for key in ["k8s", "slurm", "gpu_instances", "jobs", "models", "inference", "serverless", "observability", "security"]:
-        db.add(models.Entitlement(organisation_id=acme.id, service_key=key))
+        db.add(models.Entitlement(organisation_id=harbour.id, service_key=key))
     for key in ["inference", "serverless", "observability", "security"]:
         db.add(models.Entitlement(organisation_id=other.id, service_key=key))
-    admin = models.User(organisation_id=acme.id, email="admin@acme.test", is_org_admin=True)
-    dev = models.User(organisation_id=acme.id, email="dev@acme.test")
-    app_user = models.User(organisation_id=acme.id, email="app@acme.test")
+    admin = models.User(organisation_id=harbour.id, email="admin@harbourbank.test", is_org_admin=True)
+    dev = models.User(organisation_id=harbour.id, email="dev@harbourbank.test")
+    app_user = models.User(organisation_id=harbour.id, email="app@harbourbank.test")
     other_admin = models.User(organisation_id=other.id, email="admin@other.test", is_org_admin=True)
-    ml = models.Group(organisation_id=acme.id, name="ML engineering")
-    apps = models.Group(organisation_id=acme.id, name="Applications")
+    ml = models.Group(organisation_id=harbour.id, name="ML engineering")
+    apps = models.Group(organisation_id=harbour.id, name="Applications")
     db.add_all([admin, dev, app_user, other_admin, ml, apps])
     db.flush()
     db.add_all([models.GroupMember(group_id=ml.id, user_id=dev.id), models.GroupMember(group_id=apps.id, user_id=app_user.id)])
-    db.add(models.Cluster(organisation_id=acme.id, name="shared-serve", type="kubernetes", gpu_type="H200", gpu_count=4, status="ready"))
+    db.add(models.Cluster(organisation_id=harbour.id, name="shared-serve", type="kubernetes", gpu_type="H200", gpu_count=4, status="ready"))
     db.commit()

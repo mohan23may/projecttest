@@ -12,7 +12,7 @@ LLAMA_REPO = "meta-llama/Llama-3.1-8B-Instruct"
 
 def lora_version(client, project, name, base=LLAMA_REPO, kind="lora"):
     m = client.post("/v1/models", params=q(project), json={"name": name, "base_model": base}, headers=DEV).json()
-    v = client.post(f"/v1/models/{m['id']}/versions", params=q(project), json={"artifact_uri": f"s3://acme/{name}/v1", "kind": kind},
+    v = client.post(f"/v1/models/{m['id']}/versions", params=q(project), json={"artifact_uri": f"s3://harbour/{name}/v1", "kind": kind},
                     headers=DEV)
     assert v.status_code == 201, v.text
     return v.json()["id"]

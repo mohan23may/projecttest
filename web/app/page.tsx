@@ -5,9 +5,9 @@ import { signIn } from "@/lib/api";
 import { Button, Card } from "@/components/ui";
 
 const USERS = [
-  { email: "admin@acme.test", role: "Organisation admin, Acme Health" },
-  { email: "dev@acme.test", role: "Developer (ML engineering group)" },
-  { email: "app@acme.test", role: "Inference user (Applications group)" },
+  { email: "admin@harbourbank.test", role: "Organisation admin, Harbour Bank" },
+  { email: "dev@harbourbank.test", role: "Developer (ML engineering group)" },
+  { email: "app@harbourbank.test", role: "Inference user (Applications group)" },
   { email: "admin@northwind.test", role: "Organisation admin, Northwind Labs (contract billing; after the demo script)" },
   { email: "admin@other.test", role: "Organisation admin, another organisation" },
 ];

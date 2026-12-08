@@ -18,7 +18,7 @@ from app.db import SessionLocal
 from app.products.platform import adapters as pa, models as pm, reconciliation
 
 from .conftest import ADMIN, DEV, OTHER
-from .platform_util import OPERATOR, acme_project, clock, err, get_cluster, make_cluster, new_project, order, q  # noqa: F401
+from .platform_util import OPERATOR, bank_project, clock, err, get_cluster, make_cluster, new_project, order, q  # noqa: F401
 
 DAY = {"day": "2026-12-07"}
 PERIOD = {"from": "2026-12-07T00:00:00Z", "to": "2026-12-08T00:00:00Z"}
@@ -84,8 +84,8 @@ def test_thin_slice_tenant_cluster_endpoint_ledger(client, clock):              
 
 @pytest.fixture()
 def cycle(client, clock):
-    """A day of platform usage for Acme: a cluster scaled once, a fractional VM for an hour, an endpoint."""
-    p = acme_project(client)
+    """A day of platform usage for Harbour Bank: a cluster scaled once, a fractional VM for an hour, an endpoint."""
+    p = bank_project(client)
     c = make_cluster(client, p)
     clock.t += 3600
     client.post(f"/v1/platform/clusters/{c['id']}/scale", params=q(p), json={"nodes": 2}, headers=DEV)
@@ -201,10 +201,10 @@ def test_marketplace_purchase_creates_entitlement_and_order(client):            
 
 @pytest.fixture()
 def enclave_project(client):
-    acme = org_of(client, ADMIN)
+    harbour = org_of(client, ADMIN)
     services = ["k8s", "slurm", "gpu_instances", "jobs", "models", "inference", "serverless", "confidential_ai"]
-    client.put(f"/v1/internal/organisations/{acme}/entitlements", json={"services": services}, headers=OPERATOR)
-    return acme_project(client, services=("confidential_ai", "k8s"), name="secure")
+    client.put(f"/v1/internal/organisations/{harbour}/entitlements", json={"services": services}, headers=OPERATOR)
+    return bank_project(client, services=("confidential_ai", "k8s"), name="secure")
 
 
 def test_confidential_ai_is_not_available_by_default(client, enclave_project):                       # C.13

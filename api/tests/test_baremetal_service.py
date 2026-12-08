@@ -196,7 +196,7 @@ def test_tenant_isolation_for_every_bare_metal_resource(client, bm):            
     a = order(client, p, DEV, name="mine", nodes=1)
     d = detail(client, p, a["id"], DEV)
     img = client.post("/v1/bare-metal/images", params=q(p), headers=DEV, json={
-        "name": "acme-image", "os": "Linux", "url": "https://images.example.test/a.qcow2", "checksum_sha256": SHA,
+        "name": "harbour-image", "os": "Linux", "url": "https://images.example.test/a.qcow2", "checksum_sha256": SHA,
         "supported_server_types": ["HGX-H200-8GPU"]}).json()
     client.delete(f"/v1/bare-metal/{a['id']}", params=q(p), headers=DEV)
     [san_id] = detail(client, p, a["id"], DEV)["sanitisation_report_ids"]
@@ -215,7 +215,7 @@ def test_tenant_isolation_for_every_bare_metal_resource(client, bm):            
         r = client.post(f"/v1/bare-metal/{a['id']}/reimage", params=q(proj), json={"image_id": img["id"]}, headers=headers)
         assert r.status_code == 404
     names = {i["name"] for i in client.get("/v1/bare-metal/images", params=q(theirs), headers=who).json()["items"]}
-    assert "acme-image" not in names and "ubuntu-22.04-gpu-hardened" in names       # platform images are shared
+    assert "harbour-image" not in names and "ubuntu-22.04-gpu-hardened" in names       # platform images are shared
     b = order(client, theirs, who, name="theirs", nodes=1)
     r = client.post(f"/v1/bare-metal/{b['id']}/reimage", params=q(theirs), json={"image_id": img["id"]}, headers=who)
     assert r.status_code == 404                                                       # our image is not theirs to use

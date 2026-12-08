@@ -3,7 +3,7 @@
     cd api && uvicorn app.main:app            # in one terminal
     python scripts/demo.py                    # in another; then open the web console
 
-What it creates (organisation "Acme Health", signed in as admin@acme.test):
+What it creates (organisation "Harbour Bank", signed in as admin@harbourbank.test):
   - project "support-assistant" with the shared H200 cluster, the models, inference and serverless services, and access
     for the "ML engineering" (developer) and "Applications" (inference user) groups
   - a dedicated endpoint "support-chat" (Llama 3.1 8B) and a serverless endpoint "faq" (Qwen2.5 7B), serving for 7 days
@@ -23,10 +23,10 @@ import time
 import httpx
 
 DAY = 86400
-ADMIN = {"Authorization": "Bearer dev:admin@acme.test"}
+ADMIN = {"Authorization": "Bearer dev:admin@harbourbank.test"}
 OPERATOR = {"X-Operator-Key": "dev-operator-key"}
-QUESTIONS = ["How do I reset my password?", "What are your opening hours?", "Can I change my appointment?",
-             "Where is my referral letter?", "How do I update my address?"]
+QUESTIONS = ["How do I reset my password?", "What are your branch opening hours?", "How do I order a replacement card?",
+             "How long does a transfer take?", "How do I update my address?"]
 
 
 def main() -> None:
@@ -140,7 +140,7 @@ def main() -> None:
 Done. Project id: {pid}
 API key (shown once): {key['secret']}
 
-Sign in to the web console as admin@acme.test and open support-assistant.
+Sign in to the web console as admin@harbourbank.test and open support-assistant.
 Then follow docs/TEST-SCENARIO.md.""")
 
 

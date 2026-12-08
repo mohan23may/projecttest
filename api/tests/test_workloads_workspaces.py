@@ -32,7 +32,7 @@ def test_user_opens_a_workspace(client, lab, hub):
     r = create(client, lab, profile="gpu-1", image="pytorch")
     assert r.status_code == 201, r.text
     w = r.json()
-    assert w["status"] == "starting" and w["gpus"] == 1 and w["owner"] == "dev@acme.test"
+    assert w["status"] == "starting" and w["gpus"] == 1 and w["owner"] == "dev@harbourbank.test"
     user, server, profile, image = hub.calls[0][1:]
     assert server == "nb" and profile == "gpu-1" and image.startswith("quay.io/jupyter/pytorch-notebook")
     hub.clock.t += 31
@@ -56,12 +56,12 @@ def test_gpu_workspaces_count_against_quota(client, lab, hub):
 def test_only_owner_or_admin_stops(client, lab, hub):
     w = create(client, lab).json()
     from .conftest import as_user
-    other_dev = as_user("dev2@acme.test")
+    other_dev = as_user("dev2@harbourbank.test")
     from app import models
     from app.db import SessionLocal
     with SessionLocal() as db:                     # a second developer in ML engineering
         g = db.query(models.Group).filter_by(name="ML engineering").one()
-        u = models.User(organisation_id=g.organisation_id, email="dev2@acme.test")
+        u = models.User(organisation_id=g.organisation_id, email="dev2@harbourbank.test")
         db.add(u)
         db.flush()
         db.add(models.GroupMember(group_id=g.id, user_id=u.id))

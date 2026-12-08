@@ -98,8 +98,8 @@ uvicorn app.main:app --reload
 ```
 
 It uses a local SQLite file by default and seeds sample data on first start. Open http://127.0.0.1:8000/docs.
-Sign in for development by sending the header `Authorization: Bearer dev:admin@acme.test`.
-Seeded users: `admin@acme.test` (organisation admin), `dev@acme.test` (developer), `app@acme.test` (inference user), `admin@other.test` (another organisation).
+Sign in for development by sending the header `Authorization: Bearer dev:admin@harbourbank.test`.
+Seeded users: `admin@harbourbank.test` (organisation admin), `dev@harbourbank.test` (developer), `app@harbourbank.test` (inference user), `admin@other.test` (another organisation).
 
 ## Run the web console
 

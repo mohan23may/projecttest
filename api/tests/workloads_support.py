@@ -10,7 +10,7 @@ from .conftest import ADMIN, as_user
 OPERATOR = {"X-Operator-Key": "dev-operator-key"}
 WORKLOAD_SERVICES = ["k8s", "slurm", "jobs", "workspaces", "models", "inference", "retrieval"]
 RIVAL = as_user("admin@rival.test")
-VIEWER = as_user("viewer@acme.test")
+VIEWER = as_user("viewer@harbourbank.test")
 
 
 class Clock:
@@ -41,14 +41,14 @@ def mark_ready(cluster_id):
 
 @pytest.fixture()
 def lab(client):
-    """An Acme project with every AI workloads service on the ready 4 x H200 sample cluster. ML engineering are
+    """An Harbour Bank project with every AI workloads service on the ready 4 x H200 sample cluster. ML engineering are
     developers; a viewer group is added."""
     org_id = entitle(client, ADMIN)
     groups = {g["name"]: g["id"] for g in client.get("/v1/groups", headers=ADMIN).json()}
     viewers = client.post("/v1/groups", json={"name": "Viewers", "member_emails": []}, headers=ADMIN).json()
     with SessionLocal() as db:                   # a viewer user in the Viewers group
         org = db.get(models.Group, viewers["id"]).organisation_id
-        u = models.User(organisation_id=org, email="viewer@acme.test")
+        u = models.User(organisation_id=org, email="viewer@harbourbank.test")
         db.add(u)
         db.flush()
         db.add(models.GroupMember(group_id=viewers["id"], user_id=u.id))

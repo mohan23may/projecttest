@@ -42,7 +42,7 @@ Development sign-in only: you pick a seeded user, no password (`AUTH_MODE=mock`)
 
 | # | Do | Expect |
 |---|----|--------|
-| 1 | Sign in as `admin@acme.test`, open **support-assistant** | Home shows the six lifecycle steps, 1 own model, 2 endpoints, 1 fine-tuning job and this month's amount. Nav shows four groups: Infrastructure, AI workloads, Inference and Operate. Only Monitoring says "Later phase". Services the organisation is not entitled to are greyed out (section D2 entitles them). |
+| 1 | Sign in as `admin@harbourbank.test`, open **support-assistant** | Home shows the six lifecycle steps, 1 own model, 2 endpoints, 1 fine-tuning job and this month's amount. Nav shows four groups: Infrastructure, AI workloads, Inference and Operate. Only Monitoring says "Later phase". Services the organisation is not entitled to are greyed out (section D2 entitles them). |
 | 2 | **Models** | 5 catalogue models (stage `approved`) and `support-assistant-lora` v1 in stage `canary`. Click it: lineage shows the training job and dataset. Catalogue versions have no Approve/Reject buttons. |
 | 3 | **Datasets**, **Fine-tuning jobs** | One validated dataset; one succeeded LoRA job on H200, 5 days ago, with its log. |
 | 4 | **Evaluations** | One finished evaluation of the LoRA version against the Llama 3.1 8B baseline, passed. |
@@ -55,13 +55,13 @@ Development sign-in only: you pick a seeded user, no password (`AUTH_MODE=mock`)
 | 11 | Back on **Endpoints**, click **Promote** on `support-chat` | LoRA goes to 100%; Llama route removed; on **Models** the LoRA version is `live`. |
 | 11b | (instead of 11) **Roll back** | LoRA route removed, Llama back to 100%; LoRA version back to `approved`. |
 | 12 | **API keys**: create a key | The secret is shown once, then only the last four characters. Revoke removes it. |
-| 13 | Sign out, sign in as `app@acme.test` (inference user) | Only the Inference items, and Usage, are usable; admin-only items (Quotas and reservations, Invoices and reconciliation, Operator: bare metal) are hidden. Home has no model or job tiles. Opening `/p/<id>/models` directly shows "Your role in this project does not include this service", not data. |
-| 14 | Sign in as `dev@acme.test` (developer) | Build and Serve pages work; no Scope selector on Usage (organisation admins only). |
-| 15 | Sign in as `admin@northwind.test`, open **research** | Usage shows **On contract** instead of an amount, GPU-hours by day (H100 endpoint, 3 days), Price and Amount columns show "–". No Acme data anywhere. |
-| 16 | Sign in as `admin@other.test` | No Acme projects. Opening an Acme project URL gives "not found". |
+| 13 | Sign out, sign in as `app@harbourbank.test` (inference user) | Only the Inference items, and Usage, are usable; admin-only items (Quotas and reservations, Invoices and reconciliation, Operator: bare metal) are hidden. Home has no model or job tiles. Opening `/p/<id>/models` directly shows "Your role in this project does not include this service", not data. |
+| 14 | Sign in as `dev@harbourbank.test` (developer) | Build and Serve pages work; no Scope selector on Usage (organisation admins only). |
+| 15 | Sign in as `admin@northwind.test`, open **research** | Usage shows **On contract** instead of an amount, GPU-hours by day (H100 endpoint, 3 days), Price and Amount columns show "–". No Harbour Bank data anywhere. |
+| 16 | Sign in as `admin@other.test` | No Harbour Bank projects. Opening an Harbour Bank project URL gives "not found". |
 
 Things you can check through the API docs at http://localhost:8000/docs (sign-in header
-`Authorization: Bearer dev:admin@acme.test`):
+`Authorization: Bearer dev:admin@harbourbank.test`):
 
 - `GET /v1/usage?project_id=...&group_by=sku` returns the same totals as the page.
 - `GET /v1/usage/export?format=focus` returns the header `X-FOCUS-Version: 1.4`.
@@ -121,15 +121,15 @@ error is logged, and the tag is not retried until that version's stage changes a
 
 ## D2. Platform, inference and AI-workload screens (console C.5)
 
-Setup, once, against a fresh API (operator key `dev-operator-key`, sign-in `Bearer dev:admin@acme.test`):
+Setup, once, against a fresh API (operator key `dev-operator-key`, sign-in `Bearer dev:admin@harbourbank.test`):
 
-1. Entitle Acme for every service: `PUT /v1/internal/organisations/{org}/entitlements` with
+1. Entitle Harbour Bank for every service: `PUT /v1/internal/organisations/{org}/entitlements` with
    `{"services": ["bare_metal","k8s","slurm","gpu_instances","jobs","workspaces","models","inference","serverless","observability","security","retrieval","confidential_ai"]}`.
 2. Create a project `platform-lab` on `shared-serve` with `gpu_quota` 24 and all those services; enable them on
    **support-assistant** too (`PUT /v1/projects/{id}/services`).
 3. Read the fleet: `POST /v1/internal/bare-metal/reconcile` and `POST /v1/internal/platform/reconcile` (body `{}`).
 
-Signed in as `admin@acme.test`. Every page shows a spinner while loading, an empty message with no data and a red box
+Signed in as `admin@harbourbank.test`. Every page shows a spinner while loading, an empty message with no data and a red box
 for an API error; buttons the API would refuse are hidden or disabled.
 
 | # | Screen (project) | Do | Expect |
@@ -170,7 +170,7 @@ Follow `docs/RUN-LOCALLY.md`. Expected, on a laptop CPU with Qwen 0.5B and `supp
 | Train, 24 steps | The progress bar and the log follow each step; done in under a minute (after the first model download), final loss about 2 |
 | Evaluate | The gate passes. The scores are simulated in local mode. |
 | Approve, then deploy | The endpoint shows "support-bot v1 · 100% · stable" |
-| Chat | A reply in the clinic's support tone, "Qwen/Qwen2.5-0.5B-Instruct + your LoRA adapter on cpu", plus token counts |
+| Chat | A reply in the bank's support tone, "Qwen/Qwen2.5-0.5B-Instruct + your LoRA adapter on cpu", plus token counts |
 | Restart the script | Datasets, jobs, endpoints and chat still work: their state is in `local-data` |
 
 Screenshots of this run are in `docs/screenshots/local-*.png`.

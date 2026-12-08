@@ -209,7 +209,7 @@ def test_changes_are_audited(client, project, live):
     client.delete(f"/v1/api-keys/{key['id']}", params=q(project), headers=DEV)
     client.delete(f"/v1/endpoints/{live['id']}", params=q(project), headers=DEV)
     with SessionLocal() as db:
-        actions = [a.action for a in db.query(models.AuditLog).filter_by(actor="dev@acme.test").order_by(models.AuditLog.at)]
+        actions = [a.action for a in db.query(models.AuditLog).filter_by(actor="dev@harbourbank.test").order_by(models.AuditLog.at)]
     assert actions == ["endpoint.create", "endpoint.deploy", "api_key.create", "api_key.revoke", "endpoint.delete"]
 
 

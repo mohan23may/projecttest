@@ -55,7 +55,7 @@ req = urllib.request.Request(api + path, data=body, method=method, headers=heade
 print(urllib.request.urlopen(req).read().decode())
 PY
 }
-admin="Authorization=Bearer dev:admin@acme.test"
+admin="Authorization=Bearer dev:admin@harbourbank.test"
 
 echo "== operator: entitle the sample organisation to inference, models and bare metal"
 org="$(call GET /v1/organisation "" "$admin" | "$PYTHON" -c 'import json,sys; print(json.load(sys.stdin)["id"])')"
@@ -64,7 +64,7 @@ call PUT "/v1/internal/organisations/$org/entitlements" \
   "X-Operator-Key=dev-operator-key" > /dev/null
 
 cp "$here/examples/full-deployment/main.tf" "$WORK/example/"
-export TF_CLI_CONFIG_FILE="$WORK/tofurc" AICLOUD_API_URL="$api" AICLOUD_TOKEN="dev:admin@acme.test"
+export TF_CLI_CONFIG_FILE="$WORK/tofurc" AICLOUD_API_URL="$api" AICLOUD_TOKEN="dev:admin@harbourbank.test"
 cd "$WORK/example"
 
 echo "== tofu apply"
