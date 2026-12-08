@@ -239,6 +239,7 @@ class DataPlaneMixin:
         self.routes: dict[tuple, dict] = {}       # (project_id, name) -> {"rules": [...], "default": [...]}
         self.adapters: dict[str, dict] = {}       # "<endpoint model>:<adapter>" -> {adapter_id, endpoint_id, organisation_id, project_id}
         self.blocked: dict[str, str] = {}         # endpoint id -> reason (licence gate, A1.6)
+        self.guardrails: dict[str, dict] = {}     # project id -> rail switches (docs/REDESIGN.md section 5)
         self._seq = 0
 
     # ---- configuration pushed by the console ----
@@ -266,6 +267,12 @@ class DataPlaneMixin:
 
     def reserved_tpm(self, model: str) -> int:
         return sum(r["tpm"] for r in self.reservations.values() if r["model"] == model and r["cancelled"] is None)
+
+    def set_guardrails(self, project_id: str, config: dict | None) -> None:
+        if config is None:
+            self.guardrails.pop(project_id, None)
+        else:
+            self.guardrails[project_id] = config
 
     def set_route(self, project_id: str, name: str, rules: dict | None) -> None:
         if rules is None:
@@ -347,9 +354,32 @@ class DataPlaneMixin:
             raise GatewayError(403, "scope_not_allowed", "Key does not allow inference")
         if req.service_tier not in TIERS:
             raise GatewayError(400, "invalid_service_tier", f"service_tier must be one of {list(TIERS)}")
-        if req.model.startswith("route/"):
-            return self._routed(key, req, serverless_allowed)
-        return self._serve(key, req, serverless_allowed)
+        rails = self.guardrails.get(key["project_id"]) if req.kind == "chat" else None
+        if rails:
+            req = self._input_rails(rails, req)
+        out = self._routed(key, req, serverless_allowed) if req.model.startswith("route/") else self._serve(key, req, serverless_allowed)
+        if rails and out.get("text"):
+            from .guardrails import get_rails
+            res = get_rails().check_output(rails, out["text"])
+            out["text"] = res.text if res.allowed else "I can't help with that."
+            out["guardrails"] = res.fired
+        return out
+
+    def _input_rails(self, rails: dict, req: InferenceRequest) -> InferenceRequest:
+        """Input rails over the user's messages: a blocked request stops here; PII is masked before the model sees it."""
+        from .gateway import GatewayError
+        from .guardrails import get_rails
+        msgs, fired = [], []
+        for m in req.messages:
+            if m.get("role") == "user" and isinstance(m.get("content"), str):
+                res = get_rails().check_input(rails, m["content"])
+                fired += res.fired
+                if not res.allowed:
+                    raise GatewayError(400, "guardrail_blocked", "The request was blocked by the project's guardrails",
+                                       rails=[f["rail"] for f in res.fired if f["rail"] != "pii_masking"])
+                m = {**m, "content": res.text}
+            msgs.append(m)
+        return InferenceRequest(**{**req.__dict__, "messages": msgs})
 
     def _routed(self, key: dict, req: InferenceRequest, serverless_allowed: bool) -> dict:
         """A1.19: a virtual model name resolved by the project's routing rules, with a fall-back chain."""
