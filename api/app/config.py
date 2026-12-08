@@ -40,3 +40,12 @@ LOCAL_TRAINER = os.getenv("LOCAL_TRAINER", "")             # path to train_lora.
 LOCAL_TRAIN_PYTHON = os.getenv("LOCAL_TRAIN_PYTHON", "")   # Python with torch, transformers, peft; empty: this one
 LOCAL_DEVICE = os.getenv("LOCAL_DEVICE", "auto")           # auto | cuda | mps | cpu
 MAX_UPLOAD_MB = int(os.getenv("MAX_UPLOAD_MB", "500"))
+
+# Inference products (app/products/inference; programme document section 7 and 14.3).
+BATCH_ADAPTER = os.getenv("BATCH_ADAPTER", "mock")                  # mock | rafay (A1.9 batch system)
+MOCK_BATCH_START_SECONDS = float(os.getenv("MOCK_BATCH_START_SECONDS", "60"))   # mock: wait for spare capacity this long
+ONBOARDING_ADAPTER = os.getenv("ONBOARDING_ADAPTER", "mock")        # mock | k8s (A1.22 quantise, benchmark, quality jobs)
+# Licence ids a model must carry to be deployed or served (A1.6). Comma-separated; Legal owns the list.
+INFERENCE_APPROVED_LICENCES = [s.strip() for s in os.getenv(
+    "INFERENCE_APPROVED_LICENCES",
+    "Apache-2.0,MIT,Llama 3.1 Community License,Llama 3.3 Community License").split(",") if s.strip()]

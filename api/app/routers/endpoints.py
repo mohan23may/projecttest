@@ -2,7 +2,7 @@
 
 A serverless endpoint belongs to the `serverless` service; dedicated and batch endpoints belong to `inference`.
 Every route takes `?project_id=`. Deploy with `replace` or `canary`; finish a canary with promote or rollback.
-Metrics arrive in phase 5b.
+Metrics arrive in phase 5b. Deploy refuses a model without an approved licence (programme document A1.6).
 """
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy import select
@@ -100,6 +100,7 @@ def deploy(endpoint_id: str, project_id: str, body: schemas.DeployIn, user=Depen
         perm.deny("not_found", "Model version not found", 404)
     before = _split(db, endpoint)
     try:
+        licence_gate(db, version)
         auto = lifecycle.deploy(db, serving, gateway, endpoint, version, db.get(models.Model, version.model_id),
                                 lifecycle.settings_for(db, project), body.strategy, body.traffic_percent, user.email)
     except lifecycle.LifecycleError as e:
@@ -110,6 +111,12 @@ def deploy(endpoint_id: str, project_id: str, body: schemas.DeployIn, user=Depen
     audit(db, user, "endpoint.deploy", endpoint.id, {"before": before, "after": _split(db, endpoint), "strategy": body.strategy})
     db.commit()
     return endpoint_out(db, endpoint)
+
+
+def licence_gate(db: Session, version: models.ModelVersion) -> None:
+    """Programme document A1.6: a model without an approved licence cannot be deployed (app/products/inference)."""
+    from ..products.inference.catalogue import check_deployable
+    check_deployable(db, db.get(models.Model, version.model_id))
 
 
 def _split(db: Session, endpoint: models.Endpoint) -> dict:
