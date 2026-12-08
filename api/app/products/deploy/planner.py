@@ -11,7 +11,7 @@ from ...adapters.billing import CURRENCY, get_billing
 
 GPU_MEMORY_GB = {"H100": 80, "H200": 141, "B200": 180}
 GPU_SPEED = {"H100": 1.0, "H200": 1.3, "B200": 2.2}          # relative decode throughput per GPU
-BYTES = {"bf16": 2.0, "fp8": 1.0, "nvfp4": 0.5}
+BYTES = {"bf16": 2.0, "fp8": 1.0, "nvfp4": 0.5, "mxfp4": 0.55}   # mxfp4: gpt-oss ships its experts in MXFP4
 TP_SIZES = (1, 2, 4, 8)
 HOURS_PER_MONTH = 730
 TIERS = ("serverless", "dedicated", "shared", "bare_metal")
@@ -26,15 +26,17 @@ def tensor_parallel(params_b: float, gpu: str, precision: str) -> int | None:
     return None
 
 
-def gpu_options(params_b: float, task: str) -> list[dict]:
+def gpu_options(params_b: float, task: str, native: str | None = None) -> list[dict]:
+    """Every GPU and precision the model fits, fewest GPUs first."""
     out = []
     for gpu in GPU_MEMORY_GB:
-        for precision in ("bf16", "fp8") + (("nvfp4",) if gpu == "B200" else ()):
+        for precision in ((native,) if native else ("bf16", "fp8") + (("nvfp4",) if gpu == "B200" else ())):
             tp = tensor_parallel(params_b, gpu, precision)
             if tp:
                 out.append({"gpu_type": gpu, "count": tp, "precision": precision,
                             "engine": "vllm" if task in LLM_TASKS else "nim"})
-    return out
+    order = {g: i for i, g in enumerate(GPU_MEMORY_GB)}
+    return sorted(out, key=lambda o: (o["count"], order[o["gpu_type"]], BYTES[o["precision"]] * -1))
 
 
 def tiers_for(model_name: str, task: str) -> list[str]:
@@ -47,8 +49,8 @@ def tiers_for(model_name: str, task: str) -> list[str]:
     return tiers
 
 
-def default_precision(params_b: float, gpu: str) -> str:
-    return "fp8" if params_b >= 30 else "bf16"
+def default_precision(params_b: float, gpu: str, native: str | None = None) -> str:
+    return native or ("fp8" if params_b >= 30 else "bf16")
 
 
 def replica_tokens_per_second(active_b: float, gpu: str, tp: int) -> float:
@@ -76,7 +78,7 @@ def plan(*, source: dict, tier: str, load: dict, org_id: str, gpu_type: str | No
                 "price_basis": f"{s['price_input']} input / {s['price_output']} output per million tokens",
                 "throughput_tokens_per_second": None, "notes": notes}
     gpu = gpu_type or "H200"
-    prec = precision or default_precision(params, gpu)
+    prec = precision or default_precision(params, gpu, source.get("native_precision"))
     tp = tensor_parallel(params, gpu, prec)
     if tp is None:
         for g in ("H200", "B200"):

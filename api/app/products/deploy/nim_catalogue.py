@@ -58,6 +58,7 @@ _RAW = [
     ("nvidia/magpie-tts-multilingual", "nvidia", "magpie-tts-multilingual", "speech", "latest", 0.4, None, 0,
      "NVIDIA AI Enterprise", "Multilingual text to speech."),
 ]
+NATIVE_PRECISION = {"gpt-oss-120b": "mxfp4", "gpt-oss-20b": "mxfp4"}   # weights published in MXFP4
 TASKS = ["chat", "reasoning", "vision", "embedding", "reranking", "document", "safety", "speech"]
 LLM_TASKS = {"chat", "reasoning", "vision"}
 
@@ -68,7 +69,8 @@ def _item(row) -> dict:
     item = {"id": nid, "publisher": pub, "name": model, "task": task, "image": f"nvcr.io/nim/{pub}/{model}:{tag}",
             "tag": tag, "params_b": params, "active_params_b": active, "context_length": ctx or None, "licence": lic,
             "description": desc, "engine": "nim", "profiles_source": "estimated"}
-    item["gpus"] = gpu_options(params, task)
+    item["native_precision"] = NATIVE_PRECISION.get(model)
+    item["gpus"] = gpu_options(params, task, item["native_precision"])
     item["tiers"] = tiers_for(model, task)
     return item
 

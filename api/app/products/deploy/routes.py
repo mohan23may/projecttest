@@ -60,7 +60,7 @@ class PlanIn(BaseModel):
     tier: str = Field(pattern="^(serverless|dedicated|shared|bare_metal)$")
     load: LoadIn = LoadIn()
     gpu_type: str | None = Field(default=None, pattern="^(H100|H200|B200)$")
-    precision: str | None = Field(default=None, pattern="^(bf16|fp8|nvfp4)$")
+    precision: str | None = Field(default=None, pattern="^(bf16|fp8|nvfp4|mxfp4)$")
 
 
 class CreateIn(PlanIn):
@@ -88,6 +88,7 @@ def resolve_source(db: Session, project: models.Project, s: SourceIn) -> tuple[d
         version = _catalogue_version(db, item["name"])
         return ({"kind": "nim", "id": item["id"], "name": item["name"], "task": item["task"], "image": item["image"],
                  "params_b": item["params_b"], "active_params_b": item["active_params_b"], "engine": "nim",
+                 "native_precision": item["native_precision"],
                  "serverless_name": item["name"] if item["name"] in SERVERLESS else None, "tiers": item["tiers"]}, version)
     if s.kind == "model_version":
         version = reg.get_version(db, project, s.id)

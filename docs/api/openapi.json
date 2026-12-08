@@ -332,7 +332,7 @@
           "precision": {
             "anyOf": [
               {
-                "pattern": "^(bf16|fp8|nvfp4)$",
+                "pattern": "^(bf16|fp8|nvfp4|mxfp4)$",
                 "type": "string"
               },
               {
@@ -1713,7 +1713,7 @@
           "precision": {
             "anyOf": [
               {
-                "pattern": "^(bf16|fp8|nvfp4)$",
+                "pattern": "^(bf16|fp8|nvfp4|mxfp4)$",
                 "type": "string"
               },
               {
