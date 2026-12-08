@@ -1,0 +1,6 @@
+# Built provider binary and local OpenTofu/Terraform working files
+terraform-provider-aicloud
+.terraform/
+.terraform.lock.hcl
+*.tfstate
+*.tfstate.backup

@@ -9,6 +9,12 @@ starts the console with real local adapters. In the browser you can upload a cha
 fine-tune a Qwen model with LoRA (on your GPU or CPU, with a live log), evaluate and approve it, deploy it, and chat
 with it.
 
+## Automate it from code
+
+`docs/developer/` is the developer portal: getting started, authentication, the Python SDK (`sdk/python`), the
+`aicloud` CLI (`cli/`), the OpenTofu/Terraform provider (`terraform-provider/`) and examples. The API reference is
+`docs/api/openapi.json`, with the versioning and deprecation policy in `docs/api/README.md`.
+
 ## What is here (phases 0 to 5a of the spec, and the web console)
 
 - `api/`: FastAPI service with organisations, entitlements, projects, clusters, groups, role bindings and `GET /v1/me/access`.
