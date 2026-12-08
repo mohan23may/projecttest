@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI console demo</title>
+<meta name="claude:search" content="An interactive demo of an AI platform console that runs in the browser. You upload a dataset or documents, choose a base model, start a fine-tuning job with a live progress bar and loss chart, evaluate and approve the version, deploy it to an endpoint and chat with it in a playground. It looks like a cloud console with a dark sidebar, forms and tables. Training and replies are simulated.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a working cloud console, calm and exact, like the real one in web/.
+   IDEA: the console itself, mid-use: the lifecycle strip is the spine of every page.
+   PICTURE: the live training panel (progress, loss curve, log) and the chat.
+   COLOUR and TYPE: the console's own ink #0b2a3c, teal #0b5f5b, mark #00897b; Space Grotesk + Inter.
+   LAYOUT: dark sidebar, content up to 1180px; sidebar becomes a top bar under 860px. */
+:root{color-scheme:light dark;--bg:light-dark(#f3f6f7,#0f1a20);--card:light-dark(#fff,#16242c);--ink:light-dark(#0b2a3c,#e6eef1);--body:light-dark(#1d2b33,#d3dde1);--muted:light-dark(#4a5a62,#9fb0b7);--line:light-dark(#d5dee2,#2a3b44);--grid:light-dark(#e7edef,#22333c);--teal:light-dark(#0b5f5b,#4fc3b5);--mark:#00897b;--side:#0b2a3c;--warn:light-dark(#8a5a00,#f0b44c);--bad:light-dark(#9b1c1c,#f08080)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--body);font:15px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Space Grotesk",Inter,sans-serif;color:var(--ink);margin:0;line-height:1.15}
+h1{font-size:30px}h2{font-size:18px;margin-bottom:12px}h3{font-size:14px;margin:14px 0 6px}
+.app{display:grid;grid-template-columns:230px minmax(0,1fr);min-height:100vh}
+nav{background:var(--side);color:#dfe9ec;padding:22px 14px;position:sticky;top:0;height:100vh}
+nav b{display:block;font:600 17px "Space Grotesk";color:#fff;margin:0 8px 4px}nav small{display:block;margin:0 8px 18px;color:#9fb6be;font-size:12px}
+nav a{display:flex;justify-content:space-between;color:#dfe9ec;text-decoration:none;padding:9px 10px;border-radius:6px;font-size:14px}
+nav a:hover{background:#163c50}nav a[aria-current]{background:#1d4a60;color:#fff}nav a span{font-size:12px;color:#8fd3c8}
+main{padding:28px clamp(16px,3vw,40px) 60px;max-width:1180px;width:100%}
+.note{background:light-dark(#e8f4f2,#173431);border:1px solid light-dark(#b9ddd8,#2c5a55);border-radius:8px;padding:10px 14px;font-size:13.5px;margin-bottom:18px}
+.steps{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));border:1px solid var(--line);border-radius:8px;background:var(--card);overflow:hidden;margin:14px 0 22px}
+.steps a{padding:11px 12px;border-right:1px solid var(--line);color:var(--teal);text-decoration:none;font-weight:500;font-size:13.5px}
+.steps a:last-child{border:0}.steps a:hover{background:var(--bg)}.steps a i{font-style:normal;color:var(--muted);font-size:12px;display:block}.steps a.done i{color:var(--mark)}
+.sub{color:var(--muted);margin:6px 0 0}
+.card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:18px;margin-bottom:18px}
+.grid{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(190px,1fr))}
+.two{display:grid;gap:18px;grid-template-columns:minmax(0,2fr) minmax(0,1fr)}
+label{display:block;font-size:13.5px;font-weight:500;color:var(--ink)}
+input,select,textarea{width:100%;margin-top:4px;padding:9px 10px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--body);font:16px Inter,sans-serif}
+input:focus,select:focus,textarea:focus,button:focus-visible,a:focus-visible{outline:2px solid var(--teal);outline-offset:1px}
+.hint{font-size:12.5px;color:var(--muted);margin-top:3px}
+button{min-height:40px;padding:8px 14px;border-radius:6px;border:1px solid var(--teal);background:var(--teal);color:#fff;font:500 14px Inter,sans-serif;cursor:pointer}
+button.sec{background:var(--card);color:var(--ink);border-color:var(--line)}button:disabled{opacity:.5;cursor:not-allowed}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+table{width:100%;border-collapse:collapse;background:var(--card);border:1px solid var(--line);border-radius:8px;font-size:14px}
+th{text-align:left;font-size:12px;color:var(--muted);font-weight:500;padding:9px 12px;border-bottom:1px solid var(--line);background:var(--bg)}
+td{padding:9px 12px;border-bottom:1px solid var(--line);vertical-align:top}tr:last-child td{border:0}.r{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.badge{display:inline-block;padding:1px 8px;border-radius:4px;font-size:12px;font-weight:500;background:var(--grid);color:var(--ink)}
+.ok{background:light-dark(#d9f2e6,#1d3d2f);color:light-dark(#11583a,#8fe0b6)}.run{background:light-dark(#fdeccc,#3d3119);color:var(--warn)}.no{background:light-dark(#fde0e0,#3d1d1d);color:var(--bad)}
+.bar{height:10px;background:var(--grid);border-radius:5px;overflow:hidden}.bar>div{height:100%;background:var(--mark);transition:width .2s}
+.fig{position:relative;height:200px;margin-top:10px}.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+pre{background:#0b2a3c;color:#e6eef1;border-radius:6px;padding:12px;font:12px/1.5 ui-monospace,Menlo,monospace;height:220px;overflow:auto;margin:6px 0 0;white-space:pre-wrap}
+.chat{height:380px;overflow-y:auto;background:var(--bg);border-radius:6px;padding:12px;display:flex;flex-direction:column;gap:10px}
+.msg{max-width:85%;padding:9px 12px;border-radius:8px;background:var(--card);border:1px solid var(--line)}.msg.me{align-self:flex-end;border-color:transparent}
+.msg small{display:block;color:var(--muted);font-size:12px;margin-bottom:2px}
+.files{max-height:170px;overflow-y:auto;font-size:13px;margin:6px 0 0;padding-left:18px}.skip{color:var(--bad)}
+.err{border:1px solid light-dark(#f2b8b8,#6b2b2b);background:light-dark(#fdf0f0,#2d1616);color:var(--bad);padding:8px 12px;border-radius:6px;margin-bottom:12px;font-size:14px}
+a{color:var(--teal)}code{font-size:12.5px;overflow-wrap:anywhere}.scroll{overflow-x:auto}
+@media(max-width:860px){.app{grid-template-columns:1fr}nav{position:static;height:auto;display:flex;flex-wrap:wrap;gap:2px;padding:12px}nav b,nav small{width:100%;margin-bottom:4px}nav a span{display:none}.steps{grid-template-columns:repeat(3,minmax(0,1fr))}.steps a{border-bottom:1px solid var(--line)}.two{grid-template-columns:1fr}}
+@media(prefers-reduced-motion:reduce){.bar>div{transition:none}}
+</style>
+</head>
+<body>
+<div class="app">
+<nav aria-label="Console">
+  <b>AI platform console</b><small>Project my-lab · demo</small>
+  <div id="nav"></div>
+</nav>
+<main id="main"><p>Loading the console…</p></main>
+</div>
+<script>
+{
+const CHATS=[["How do I reset my password?","Open the Acme Health app, tap Sign in, then Forgot password. We will email you a reset link that works for 30 minutes."],["Can I change my appointment?","Yes. In the app, open Appointments, choose the booking and tap Reschedule. Changes are free up to 24 hours before the appointment."],["My referral letter has not arrived after a week.","Sorry about the delay. Please reply with your full name and date of birth and we will follow up with your doctor today."],["What do my blood test results mean?","I cannot interpret results. Please book a follow-up appointment so your doctor can go through them with you."],["How do I pay my invoice?","Open Invoices in the app and tap Pay. We accept credit cards, debit cards and Apple Pay."],["Can I book for my child?","Yes. Add your child under Profile, then Family members, and choose their name when booking."],["Where is the nearest clinic?","Open Clinics in the app to see every location on a map, with opening hours and parking information."],["How do I make a complaint?","We are sorry to hear that. Please use Feedback in the app or email feedback@acmehealth.example. A manager will respond within five business days."],["Do you offer flu vaccinations?","Yes, flu vaccinations are available from March to August. Book a Vaccination appointment in the app."],["How early should I arrive?","Please arrive 5 minutes before your appointment, or 15 minutes early for your first visit so we can complete your details."],["Is my data stored in Australia?","Yes, all patient data is stored in Australian data centres."],["How do I turn off SMS reminders?","Go to Profile, then Notifications, and switch off SMS reminders. We will still send reminders by email."],["What are your opening hours?","Our clinics are open 8 am to 6 pm Monday to Friday and 9 am to 1 pm on Saturday. We are closed on Sundays and public holidays."]];
+const BASES=[["qwen2.5-0.5b-instruct","Qwen/Qwen2.5-0.5B-Instruct","0.5B: trains on a laptop CPU"],["qwen2.5-1.5b-instruct","Qwen/Qwen2.5-1.5B-Instruct","1.5B: a GPU with 8 GB or more"],["qwen2.5-7b-instruct","Qwen/Qwen2.5-7B-Instruct","7B: a data-centre GPU"],["llama-3.1-8b-instruct","meta-llama/Llama-3.1-8B-Instruct","8B: a data-centre GPU"],["mistral-7b-instruct-v0.3","mistralai/Mistral-7B-Instruct-v0.3","7B: a data-centre GPU"]];
+const S={datasets:[{id:"d1",name:"support-chats",kind:"chat",rows:CHATS.length,words:CHATS.flat().join(" ").split(/\s+/).length,pairs:CHATS,chunks:[],files:[{file:"support-chats.jsonl",words:0,chunks:0,records:CHATS.length}],skipped:[]}],jobs:[],models:[],endpoints:[],usage:{tokens:{},chats:0},timer:null};
+const PAGES=[["home","Home"],["datasets","Datasets","1"],["jobs","Fine-tuning jobs","2"],["models","Models","3"],["endpoints","Endpoints","4"],["playground","Playground","5"],["usage","Usage","6"]];
+const $=s=>document.querySelector(s);
+const esc=v=>String(v).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[c]);
+const n=(v,d=0)=>new Intl.NumberFormat("en-AU",{maximumFractionDigits:d}).format(v);
+const badge=s=>`<span class="badge ${{succeeded:"ok",ready:"ok",approved:"ok",live:"ok","gate passed":"ok",running:"run",queued:"run",evaluating:"run",candidate:"",failed:"no",cancelled:"no"}[s]??""}">${esc(s)}</span>`;
+const words=t=>t.split(/\s+/).filter(Boolean);
+const tok=t=>Math.ceil(words(t).length*1.35);
+let route="home",err="";
+
+function chunks(text){const out=[];const w=words(text);for(let i=0;i<w.length;i+=270){const c=w.slice(i,i+300);if(c.length>=20)out.push(c.join(" "));}return out}
+function stepsDone(){return[S.datasets.length>1,S.jobs.some(j=>j.status==="succeeded"),S.models.some(m=>m.versions.some(v=>v.stage!=="candidate")),S.endpoints.some(e=>e.route),S.usage.chats>0,S.usage.chats>0]}
+function stepStrip(){const names=["Upload a dataset","Fine-tune","Evaluate and approve","Deploy","Chat","Usage"],d=stepsDone();return `<div class="steps">${names.map((x,i)=>`<a href="#${PAGES[i+1][0]}" class="${d[i]?"done":""}"><i>${d[i]?"✓ done":"step "+(i+1)}</i>${x}</a>`).join("")}</div>`}
+function head(t,sub){return `<h1>${t}</h1><p class="sub">${sub}</p>${stepStrip()}${err?`<div class="err" role="alert">${esc(err)}</div>`:""}`}
+
+const V={
+home(){return head("my-lab","Development project · services: models, inference · GPU quota 8")+`
+<div class="note"><b>This is an interactive demo that runs in your browser.</b> Uploads are read here and never leave your computer. Training, evaluation scores and chat replies are <b>simulated</b>, so you can try every screen in minutes. For real training on a Qwen model, run the console on your PC (<code>docs/RUN-LOCALLY.md</code> in the repository).</div>
+<div class="grid">${[["Datasets",S.datasets.length],["Fine-tuning jobs",S.jobs.length],["Your models",S.models.length],["Endpoints",S.endpoints.length]].map(([k,v])=>`<div class="card"><div class="hint">${k}</div><div style="font:600 28px 'Space Grotesk'">${v}</div></div>`).join("")}</div>
+<div class="card"><h2>Start here</h2><p>Follow the six steps above in order. A sample dataset of clinic-support chats is already loaded, so you can go straight to <a href="#jobs">Fine-tune</a>, or <a href="#datasets">upload your own</a>: a .jsonl of chats, PDFs, Word files, text, or a .zip of a whole folder.</p></div>`},
+
+datasets(){return head("Datasets","Training data. Documents are cut into pieces of about 300 words; chats are kept as they are.")+`
+<div class="card"><h2>Upload a dataset</h2><div class="two"><div><label for="file">File</label><input id="file" type="file" accept=".jsonl,.json,.zip,.pdf,.docx,.txt,.md,.html,.htm,.csv,.tsv">
+<p class="hint">A <b>.jsonl</b> of chats, a document (.pdf .docx .txt .md .html .csv .json), or a <b>.zip</b> of a folder. Read in this browser only.</p></div>
+<div><label for="dsname">Name</label><input id="dsname" placeholder="from the file name"></div></div>
+<div class="row" style="margin-top:10px"><button id="up">Upload</button><span id="upst" class="hint" aria-live="polite"></span></div><div id="rep"></div></div>
+<table><thead><tr><th>Dataset</th><th>Status</th><th>Kind</th><th class="r">Examples</th><th class="r">Words</th></tr></thead><tbody>
+${S.datasets.map(d=>`<tr><td><b>${esc(d.name)}</b><div class="hint">${d.files.length} file(s)${d.skipped.length?`, ${d.skipped.length} skipped`:""}</div></td><td>${badge("ready")}</td><td>${d.kind==="chat"?"chats":"documents"}</td><td class="r">${n(d.rows)}</td><td class="r">${n(d.words)}</td></tr>`).join("")}</tbody></table>`},
+
+jobs(){const ready=S.datasets;const j=S.jobs[S.jobs.length-1];return head("Fine-tuning jobs","LoRA fine-tuning. A job that succeeds registers a candidate version of your model.")+`
+<div class="card"><h2>New fine-tuning job</h2><div class="grid">
+<div><label for="base">Base model</label><select id="base">${BASES.map(b=>`<option value="${b[0]}">${b[0]}</option>`).join("")}</select><p class="hint" id="basehint">${BASES[0][2]}</p></div>
+<div><label for="ds">Dataset</label><select id="ds">${ready.map(d=>`<option value="${d.id}">${esc(d.name)} (${n(d.rows)})</option>`).join("")}</select></div>
+<div><label for="out">Output model name</label><input id="out" value="my-assistant"></div>
+<div><label for="gpu">GPU</label><select id="gpu"><option>H200</option><option>H100</option><option>B200</option></select></div>
+<div><label for="ep">Epochs</label><input id="ep" type="number" min="1" max="20" value="3"></div>
+<div><label for="lr">Learning rate</label><input id="lr" type="number" step="0.00005" value="0.0002"></div>
+<div><label for="rank">LoRA rank</label><input id="rank" type="number" value="16"></div>
+<div><label for="bs">Batch size</label><input id="bs" type="number" min="1" max="64" value="4"></div>
+<div><label for="ms">Stop after steps</label><input id="ms" type="number" min="0" value="0"><p class="hint">0 runs every epoch.</p></div>
+</div><div class="row" style="margin-top:12px"><button id="go" ${S.timer?"disabled":""}>Start fine-tuning</button><span class="hint" id="est"></span></div></div>
+${j?jobPanel(j):""}
+${S.jobs.length?`<table><thead><tr><th>Job</th><th>Base model</th><th>Dataset</th><th>Status</th><th class="r">Final loss</th><th class="r">GPU-seconds</th></tr></thead><tbody>${S.jobs.map(j=>`<tr><td><code>${j.id}</code></td><td>${esc(j.base)}</td><td>${esc(j.ds.name)}</td><td>${badge(j.status)}</td><td class="r">${j.status==="succeeded"?j.loss.at(-1).toFixed(3):"–"}</td><td class="r">${n(j.gpuSec)}</td></tr>`).join("")}</tbody></table>`:""}`},
+
+models(){const rows=S.models.flatMap(m=>m.versions.map(v=>({m,v})));return head("Models","A fine-tuned version is evaluated against its base model, then approved before it can be deployed.")+`
+${rows.length?`<table><thead><tr><th>Model</th><th>Version</th><th>Stage</th><th>Evaluation (candidate vs base)</th><th></th></tr></thead><tbody>${rows.map(({m,v})=>`<tr><td><b>${esc(m.name)}</b><div class="hint">LoRA on ${esc(m.base)} · data: ${esc(v.ds)}</div></td><td>v${v.n}</td><td>${badge(v.stage)}</td>
+<td>${v.eval?(v.eval==="running"?badge("evaluating"):`${badge(v.eval.pass?"gate passed":"failed")}<div class="hint">${v.eval.tasks.map(t=>`${t[0]}: ${t[1].toFixed(3)} vs ${t[2].toFixed(3)}`).join(" · ")}</div>`):"–"}</td>
+<td><div class="row">${v.stage==="candidate"?`<button class="sec" data-eval="${m.name}|${v.n}" ${v.eval==="running"?"disabled":""}>Evaluate</button><button data-approve="${m.name}|${v.n}" ${v.eval&&v.eval.pass?"":"disabled"}>Approve</button>`:""}</div></td></tr>`).join("")}</tbody></table><p class="hint">Scores are simulated in this demo.</p>`:`<div class="card">No fine-tuned models yet. <a href="#jobs">Start a fine-tuning job</a>.</div>`}
+<h3>Catalogue (base models, approved)</h3><table><thead><tr><th>Model</th><th>Hugging Face id</th><th>Size</th></tr></thead><tbody>${BASES.map(b=>`<tr><td>${b[0]}</td><td><code>${b[1]}</code></td><td>${b[2]}</td></tr>`).join("")}</tbody></table>`},
+
+endpoints(){const opts=deployable();return head("Endpoints","An endpoint serves one model version; customers call it by the model name shown.")+`
+<div class="two" style="grid-template-columns:1fr 1fr"><div class="card"><h2>Create an endpoint</h2><label for="en">Name</label><input id="en" value="assistant"><div class="row" style="margin-top:10px"><button id="create">Create endpoint</button></div></div>
+<div class="card"><h2>Deploy a version</h2><label for="et">Endpoint</label><select id="et">${S.endpoints.map(e=>`<option value="${e.name}">${esc(e.name)}</option>`).join("")}</select>
+<label for="ev" style="margin-top:8px">Approved version</label><select id="ev">${opts.map((o,i)=>`<option value="${i}">${esc(o.label)}</option>`).join("")}</select>
+<div class="row" style="margin-top:10px"><button id="deploy" ${S.endpoints.length?"":"disabled"}>Deploy</button></div><p class="hint">Tip: deploy the base model to a second endpoint to compare before and after training.</p></div></div>
+${S.endpoints.length?`<table><thead><tr><th>Endpoint</th><th>Model name</th><th>Serving</th><th>Status</th></tr></thead><tbody>${S.endpoints.map(e=>`<tr><td><b>${esc(e.name)}</b></td><td><code>my-lab/${esc(e.name)}</code></td><td>${e.route?esc(e.route.label)+" · 100%":"nothing deployed"}</td><td>${badge(e.route?"live":"ready")}</td></tr>`).join("")}</tbody></table>`:""}`},
+
+playground(){const eps=S.endpoints.filter(e=>e.route);return head("Playground","Chat with a deployed endpoint. The console stores no prompts or replies.")+(eps.length?`
+<div class="card"><div class="row"><div style="flex:1"><label for="pe">Endpoint</label><select id="pe">${eps.map(e=>`<option value="${e.name}">${esc(e.name)}: ${esc(e.route.label)}</option>`).join("")}</select></div><button class="sec" id="clear" style="align-self:flex-end">New chat</button></div>
+<div class="chat" id="chat" aria-live="polite" style="margin-top:12px"><p class="hint">Ask something your training data covers, for example “Can I change my appointment?”.</p></div>
+<div class="row" style="margin-top:10px;flex-wrap:nowrap"><textarea id="msg" rows="2" aria-label="Message" placeholder="Type a message; Enter sends"></textarea><button id="send">Send</button></div>
+<p class="hint">Replies here are simulated: a fine-tuned endpoint answers with the closest passage from its training data. A real model writes new text in that style and can invent details.</p></div>`:`<div class="card">Nothing deployed yet. <a href="#endpoints">Deploy a version</a> first.</div>`)},
+
+usage(){const t=S.usage.tokens;return head("Usage","What this project used, as the metering would report it. Prices are left out of the demo.")+`
+<div class="grid">${[["Training GPU-seconds",S.jobs.reduce((a,j)=>a+j.gpuSec,0)],["Chat requests",S.usage.chats],["Input tokens",Object.values(t).reduce((a,x)=>a+x.in,0)],["Output tokens",Object.values(t).reduce((a,x)=>a+x.out,0)]].map(([k,v])=>`<div class="card"><div class="hint">${k}</div><div style="font:600 28px 'Space Grotesk'">${n(v)}</div></div>`).join("")}</div>
+<table><thead><tr><th>Resource</th><th>Meter</th><th class="r">Quantity</th></tr></thead><tbody>${[...S.jobs.map(j=>[`job ${j.id} (${j.out})`,"GPU-seconds",j.gpuSec]),...Object.entries(t).flatMap(([e,x])=>[[`endpoint ${e}`,"input tokens",x.in],[`endpoint ${e}`,"output tokens",x.out]])].map(r=>`<tr><td>${esc(r[0])}</td><td>${r[1]}</td><td class="r">${n(r[2])}</td></tr>`).join("")||`<tr><td colspan="3">No usage yet.</td></tr>`}</tbody></table>`}
+};
+
+function jobPanel(j){const pct=100*j.step/j.total;return `<div class="card"><div class="row" style="justify-content:space-between"><h2 style="margin:0">Job <code>${j.id}</code> ${badge(j.status)}</h2>${j.status==="running"?`<button class="sec" id="cancel">Cancel</button>`:""}</div>
+<p class="sub">${esc(j.base)} · ${esc(j.ds.name)} · epochs ${j.hp.ep} · learning rate ${j.hp.lr} · LoRA rank ${j.hp.rank} · batch ${j.hp.bs} · ${j.gpu}</p>
+<div class="bar" role="progressbar" aria-label="Training progress" aria-valuenow="${Math.round(pct)}" aria-valuemin="0" aria-valuemax="100" style="margin-top:12px"><div style="width:${pct}%"></div></div>
+<p class="hint" id="jst">${j.status==="succeeded"?`Done: ${j.total} steps, final loss ${j.loss.at(-1).toFixed(3)}. A candidate version was registered. Next: <a href="#models">evaluate and approve it</a>.`:j.status==="cancelled"?"Cancelled.":`Step ${j.step} of ${j.total} · epoch ${Math.min(j.hp.ep,Math.floor(j.step/j.spe)+1)} · loss ${(j.loss.at(-1)??0).toFixed(3)}`}</p>
+<div class="two"><div><h3>Training loss</h3><div class="fig"><svg id="lossfig" role="img" aria-label="Training loss by step"></svg></div></div><div><h3>Trainer log</h3><pre id="log">${esc(j.log.join("\n"))}</pre></div></div></div>`}
+
+function drawLoss(){const s=$("#lossfig"),j=S.jobs.at(-1);if(!s||!j)return;const W=s.clientWidth,H=s.clientHeight,p=30,L=j.loss;if(!W)return;const max=Math.max(...L,3.2),min=0;const x=i=>p+(W-p-8)*(i/Math.max(1,j.total-1)),y=v=>8+(H-36)*(1-(v-min)/(max-min));
+const ticks=[0,1,2,3].filter(v=>v<=max);s.innerHTML=ticks.map(v=>`<line x1="${p}" x2="${W}" y1="${y(v)}" y2="${y(v)}" stroke="var(--grid)"/><text x="${p-6}" y="${y(v)+4}" text-anchor="end" font-size="11" fill="var(--muted)">${v}</text>`).join("")+`<text x="${W-4}" y="${H-6}" text-anchor="end" font-size="11" fill="var(--muted)">step ${j.total}</text><text x="${p}" y="${H-6}" font-size="11" fill="var(--muted)">step 1</text>`+(L.length?`<polyline fill="none" stroke="var(--mark)" stroke-width="2" points="${L.map((v,i)=>`${x(i)},${y(v)}`).join(" ")}"/><circle cx="${x(L.length-1)}" cy="${y(L.at(-1))}" r="4" fill="var(--mark)"/>`:"")}
+const ro=new ResizeObserver(drawLoss);
+
+function deployable(){const o=[];for(const m of S.models)for(const v of m.versions)if(v.stage!=="candidate")o.push({label:`${m.name} v${v.n} (fine-tuned)`,model:m,v});for(const b of BASES.slice(0,2))o.push({label:`${b[0]} (base model)`,base:b[0]});return o}
+
+async function readFile(f,report,say){const ext=(f.name.match(/\.[^.]+$/)||[""])[0].toLowerCase();const out={text:"",pairs:[]};
+ if([".txt",".md",".csv",".tsv",".json"].includes(ext))out.text=await f.text();
+ else if([".html",".htm"].includes(ext))out.text=(await f.text()).replace(/<(script|style)[\s\S]*?<\/\1>/gi," ").replace(/<[^>]+>/g," ");
+ else if(ext===".jsonl"){for(const l of (await f.text()).split(/\n/)){if(!l.trim())continue;try{const r=JSON.parse(l);if(r.messages){const u=r.messages.filter(m=>m.role==="user").at(-1),a=r.messages.at(-1);if(u&&a)out.pairs.push([u.content,a.content])}else if(r.prompt&&r.completion)out.pairs.push([r.prompt,r.completion]);else if(r.text)out.text+=r.text+"\n\n"}catch{}}}
+ else if(ext===".pdf"){if(!window.pdfjsLib)throw new Error("the PDF reader is still loading; try again in a moment");const doc=await pdfjsLib.getDocument({data:await f.arrayBuffer()}).promise;const parts=[];for(let i=1;i<=doc.numPages;i++){if(i%10===1)say(`Reading ${f.name}: page ${i} of ${doc.numPages}…`);const c=await doc.getPage(i).then(p=>p.getTextContent());parts.push(c.items.map(t=>t.str).join(" "))}out.text=parts.join("\n\n")}
+ else if(ext===".docx"){const z=await JSZip.loadAsync(await f.arrayBuffer());const x=await z.file("word/document.xml").async("string");out.text=x.replace(/<\/w:p>/g,"\n\n").replace(/<[^>]+>/g,"")}
+ else throw new Error(`${ext||"no extension"} is not a text format`);
+ return out}
+
+async function upload(){const f=$("#file").files[0];if(!f)return;const say=t=>{const e=$("#upst");if(e)e.textContent=t};$("#up").disabled=true;err="";
+ const name=($("#dsname").value||f.name.replace(/\.[^.]+$/,"")).toLowerCase().replace(/[^a-z0-9._-]+/g,"-").slice(0,50)||"dataset";
+ const d={id:"d"+(S.datasets.length+1),name,kind:"chat",rows:0,words:0,pairs:[],chunks:[],files:[],skipped:[]};
+ try{let items=[];if(/\.zip$/i.test(f.name)){say("Opening the zip…");const z=await JSZip.loadAsync(await f.arrayBuffer());for(const e of Object.values(z.files))if(!e.dir&&!/(^|\/)(\.|__MACOSX)/.test(e.name))items.push(new File([await e.async("blob")],e.name))}else items=[f];
+  for(const it of items){say(`Reading ${it.name}…`);try{const r=await readFile(it,d,say);const c=chunks(r.text);if(!c.length&&!r.pairs.length){d.skipped.push({file:it.name,reason:"no text found (a scanned PDF or an empty file?)"});continue}
+   d.chunks.push(...c);d.pairs.push(...r.pairs);const w=words(r.text).length+words(r.pairs.flat().join(" ")).length;d.words+=w;d.files.push({file:it.name,words:w,chunks:c.length,records:r.pairs.length})}catch(e){d.skipped.push({file:it.name,reason:e.message})}}
+  d.kind=d.chunks.length>d.pairs.length?"documents":"chat";d.rows=d.chunks.length+d.pairs.length;
+  if(!d.rows)throw new Error("Nothing to train on in that file.");S.datasets.push(d);render();
+  $("#rep").innerHTML=`<div class="note" style="margin-top:12px"><b>${esc(d.name)}</b> ${badge("ready")} ${n(d.rows)} training examples from ${n(d.words)} words.<ul class="files">${d.files.map(x=>`<li>✓ ${esc(x.file)}: ${n(x.words)} words, ${x.chunks} chunks${x.records?`, ${x.records} chats`:""}</li>`).join("")}${d.skipped.map(x=>`<li class="skip">✗ ${esc(x.file)}: ${esc(x.reason)}</li>`).join("")}</ul></div>`}
+ catch(e){err=e.message;render()}}
+
+function startJob(){const ds=S.datasets.find(d=>d.id===$("#ds").value),hp={ep:+$("#ep").value||1,lr:+$("#lr").value,rank:+$("#rank").value,bs:Math.max(1,+$("#bs").value||4),ms:+$("#ms").value||0};
+ const out=($("#out").value||"my-assistant").toLowerCase().replace(/[^a-z0-9._-]+/g,"-");const spe=Math.ceil(ds.rows/hp.bs);const total=Math.max(1,hp.ms?Math.min(hp.ms,spe*hp.ep):spe*hp.ep);
+ const base=$("#base").value,doc=ds.kind==="documents";const j={id:Math.random().toString(16).slice(2,10),base,ds,hp,out,gpu:$("#gpu").value,status:"running",step:0,total,spe,loss:[],gpuSec:0,log:[`job: LoRA on ${base}, ${ds.rows} examples from ${ds.name}`,`training ${n(hp.rank*0.27,2)}M adapter parameters (rank ${hp.rank})`]};
+ S.jobs.push(j);const start=doc?3.2:2.6,floor=doc?2.1:0.9,k=Math.min(4,1+hp.lr*8000);const every=Math.max(40,Math.min(250,20000/total));
+ render();S.timer=setInterval(()=>{if(j.status!=="running"){clearInterval(S.timer);S.timer=null;return}j.step++;const p=j.step/total;const l=floor+(start-floor)*Math.exp(-k*p*Math.min(1,hp.ep/2))+(Math.random()-.5)*.25;j.loss.push(Math.max(.2,l));j.gpuSec+=2;
+  j.log.push(`epoch ${Math.min(hp.ep,Math.floor((j.step-1)/spe)+1)} step ${j.step}/${total} loss ${l.toFixed(4)}`);
+  if(j.step>=total){j.status="succeeded";j.log.push(`done. adapter saved; candidate version registered for ${out}`);clearInterval(S.timer);S.timer=null;let m=S.models.find(m=>m.name===out);if(!m)S.models.push(m={name:out,base,versions:[]});m.versions.push({n:m.versions.length+1,stage:"candidate",ds:ds.name,data:ds,eval:null})}
+  if(route==="jobs"){if(j.status==="running"){const pnl=$("#jst");if(pnl){pnl.textContent=`Step ${j.step} of ${total} · loss ${l.toFixed(3)}`;$(".bar>div").style.width=100*j.step/total+"%";const lg=$("#log");lg.textContent=j.log.join("\n");lg.scrollTop=lg.scrollHeight;drawLoss()}}else render()}},every)}
+
+function reply(e,q){const r=e.route,qw=new Set(words(q.toLowerCase().replace(/[^a-z0-9 ]/g," ")).filter(w=>w.length>2));
+ if(r.base)return `(Base model ${r.base}, not trained on your data.) I'm a general assistant, so I can only answer in general terms: please check with the organisation directly for specifics about “${q.slice(0,80)}”.`;
+ const d=r.v.data,score=t=>{const ws=words(t.toLowerCase().replace(/[^a-z0-9 ]/g," "));return ws.filter(w=>qw.has(w)).length/Math.sqrt(ws.length+4)};
+ if(d.pairs.length&&(d.kind==="chat"||!d.chunks.length)){const best=d.pairs.map(p=>[score(p[0]),p]).sort((a,b)=>b[0]-a[0])[0];return best[0]>0?best[1][1]:"I'm sorry, I can only help with questions about the topics I was trained on."}
+ const best=d.chunks.map(c=>[score(c),c]).sort((a,b)=>b[0]-a[0])[0];const s=best[1].split(/(?<=[.!?])\s+/);const i=Math.max(0,s.findIndex(x=>score(x)>0));return s.slice(i,i+3).join(" ").slice(0,600)}
+
+function send(){const q=$("#msg").value.trim();if(!q)return;const e=S.endpoints.find(x=>x.name===$("#pe").value);const box=$("#chat");if(box.querySelector("p.hint"))box.innerHTML="";
+ box.insertAdjacentHTML("beforeend",`<div class="msg me" style="background:light-dark(#dcefeb,#1d3d38)"><small>You</small>${esc(q)}</div>`);$("#msg").value="";
+ const a=reply(e,q);setTimeout(()=>{const ti=tok(q)+20,to=tok(a);S.usage.chats++;const u=S.usage.tokens[e.name]??={in:0,out:0};u.in+=ti;u.out+=to;
+  box.insertAdjacentHTML("beforeend",`<div class="msg"><small>${esc(e.name)} · ${ti} in / ${to} out tokens · simulated</small>${esc(a)}</div>`);box.scrollTop=box.scrollHeight},500)}
+
+function render(){const h=location.hash.slice(1);route=V[h]?h:"home";$("#nav").innerHTML=PAGES.map(p=>`<a href="#${p[0]}" ${p[0]===route?'aria-current="page"':""}>${p[1]}${p[2]?`<span>${p[2]}</span>`:""}</a>`).join("");
+ $("#main").innerHTML=V[route]();const fig=$("#lossfig");if(fig){ro.disconnect();ro.observe(fig);drawLoss();const lg=$("#log");lg.scrollTop=lg.scrollHeight}
+ const est=()=>{const ds=S.datasets.find(d=>d.id===$("#ds").value);if(!ds)return;const spe=Math.ceil(ds.rows/Math.max(1,+$("#bs").value||4)),ms=+$("#ms").value||0,ep=+$("#ep").value||1;$("#est").textContent=`About ${n(ms?Math.min(ms,spe*ep):spe*ep)} training steps.`};
+ if($("#go")){["ds","bs","ms","ep"].forEach(i=>$("#"+i).addEventListener("input",est));est();$("#base").addEventListener("change",e=>{$("#basehint").textContent=BASES.find(b=>b[0]===e.target.value)[2]});$("#go").onclick=startJob}
+ if($("#cancel"))$("#cancel").onclick=()=>{S.jobs.at(-1).status="cancelled";render()};
+ if($("#up"))$("#up").onclick=upload;
+ document.querySelectorAll("[data-eval]").forEach(b=>b.onclick=()=>{const[m,v]=b.dataset.eval.split("|");const ver=S.models.find(x=>x.name===m).versions[v-1];ver.eval="running";render();
+  setTimeout(()=>{const t=[["general_qa",.58],["instruction_following",.62],["safety",.91]].map(([k,base])=>{const d=k==="safety"?-.004:.012+Math.random()*.03;return[k,+(base+d).toFixed(3),base]});ver.eval={tasks:t,pass:t.every(x=>x[1]>=x[2]-.01)};if(route==="models")render()},2500)});
+ document.querySelectorAll("[data-approve]").forEach(b=>b.onclick=()=>{const[m,v]=b.dataset.approve.split("|");S.models.find(x=>x.name===m).versions[v-1].stage="approved";render()});
+ if($("#create"))$("#create").onclick=()=>{const nm=$("#en").value.toLowerCase().replace(/[^a-z0-9-]+/g,"-");if(nm.length<2||S.endpoints.some(e=>e.name===nm)){err="Choose a new endpoint name of two or more letters.";return render()}err="";S.endpoints.push({name:nm,route:null});render()};
+ if($("#deploy"))$("#deploy").onclick=()=>{const o=deployable()[+$("#ev").value],e=S.endpoints.find(x=>x.name===$("#et").value);e.route=o;if(o.v)o.v.stage="live";render()};
+ if($("#send")){$("#send").onclick=send;$("#msg").addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();send()}});$("#clear").onclick=render}}
+addEventListener("hashchange",()=>{err="";render()});render();
+}
+</script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js"></script>
+</body>
+</html>
