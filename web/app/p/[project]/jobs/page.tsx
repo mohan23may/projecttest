@@ -138,7 +138,7 @@ function JobDetail({ id, onChange, onClose }: { id: string; onChange: () => void
         <div className="flex flex-wrap gap-1.5">{Object.entries(job.hyperparams).map(([k, v]) => <span key={k} className="rounded-md bg-slate-100 px-1.5 py-0.5 text-[11px] text-slate-700">{k.replace(/_/g, " ")} <b className="font-semibold">{v}</b></span>)}</div>
         <div className="mt-4">
           <Progress value={pct} label={job.status === "queued" ? "Waiting to start (the first run downloads the model)…" :
-            job.status === "succeeded" ? `Done: ${p.steps ?? "–"} steps, final loss ${p.final_loss ?? "–"} on ${p.device ?? "?"}` :
+            job.status === "succeeded" ? `Done: ${[p.steps != null && `${p.steps} steps`, p.final_loss != null && `final loss ${p.final_loss}`, p.device && `on ${p.device}`].filter(Boolean).join(", ") || "finished"}` :
             p.total_steps ? `Step ${p.step} of ${p.total_steps} · epoch ${p.epoch} · loss ${p.loss?.toFixed(3)}` : "Loading the model…"} />
         </div>
         {job.message && <p className="mt-2 text-sm text-red-800">{job.message}</p>}

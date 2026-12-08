@@ -221,12 +221,16 @@ export function SideSheet({ title, subtitle, onClose, children, footer, width = 
   title: React.ReactNode; subtitle?: React.ReactNode; onClose: () => void; children: React.ReactNode; footer?: React.ReactNode; width?: string }) {
   const id = useId();
   const ref = useRef<HTMLDivElement>(null);
+  const close = useRef(onClose);
+  close.current = onClose;
+  // Focus the sheet once when it opens. Callers often pass an inline onClose, so depending on it would re-run this on
+  // every render and pull focus out of the field being typed in.
   useEffect(() => {
-    const key = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    const key = (e: KeyboardEvent) => e.key === "Escape" && close.current();
     window.addEventListener("keydown", key);
     ref.current?.focus();
     return () => window.removeEventListener("keydown", key);
-  }, [onClose]);
+  }, []);
   return (
     <div className="fixed inset-0 z-50 flex justify-end">
       <button aria-label="Close" className="animate-fade absolute inset-0 cursor-default bg-slate-900/30" onClick={onClose} />

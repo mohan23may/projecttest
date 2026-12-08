@@ -22,8 +22,15 @@ bare metal as a service (`api/app/products/baremetal`), the platform (`.../platf
 AI workloads (`.../workloads`), the console screens (`web/`), infrastructure as code (`deploy/`, `infra/`), the CI/CD
 pipeline (`.github/workflows/`), performance tests (`perf/`) and the developer platform. `docs/PROGRAMME-STATUS.md`
 says, per work package, what is built, how it is tested here and what waits for hardware or partner access.
-`docs/video/narrated-demo.mp4` is a narrated demo from account to invoice (script in `docs/video/narrated-demo.md`), and `docs/video/platform-walkthrough.mp4` walks through the console screens; `docs/TEST-SCENARIO.md` section D2 lists the
-steps.
+**Demo video:** `docs/video/journey-demo.mp4` (about 5 minutes, narrated; script and timings in
+`docs/video/journey-demo.md`) follows Harbour Bank through the redesigned console: journeys and the Guide, fine-tuning,
+the deployment wizard's four tiers, the AI gateway (overview, keys and policies, service tiers, guardrails), the
+playground, the model library, an llm-d shared fleet, bare metal, workloads and usage. `docs/TEST-SCENARIO.md` section
+D3 lists the steps.
+
+Earlier versions, recorded on the previous console: `docs/video/narrated-demo.mp4` (narrated, account to invoice; script
+in `docs/video/narrated-demo.md`), `docs/video/platform-walkthrough.mp4` and `docs/video/full-app-walkthrough.mp4`
+(console screens; section D2).
 
 ## What is here (phases 0 to 5a of the spec, and the web console)
 
