@@ -71,9 +71,8 @@ class EndpointIn(BaseModel):
 
 class DeployIn(BaseModel):
     model_version_id: str
-    # `canary` with promote and rollback arrives in phase 4 (SPEC.md 11).
-    strategy: str = Field(default="replace", pattern="^replace$")
-    traffic_percent: int = Field(default=100, ge=100, le=100)
+    strategy: str = Field(default="replace", pattern="^(replace|canary)$")
+    traffic_percent: int | None = Field(default=None, ge=1, le=100)   # canary share; replace is always 100
 
 
 class ApiKeyIn(BaseModel):
@@ -114,3 +113,19 @@ class TrainingJobIn(BaseModel):
     hyperparams: Hyperparams = Hyperparams()
     gpu_type: str
     gpu_count: int = Field(default=1, ge=1, le=64)
+
+
+class EvaluationIn(BaseModel):
+    model_version_id: str
+    baseline_version_id: str | None = None   # defaults to the base the version was fine-tuned from, else the live version
+    suite: str = Field(default="general", pattern="^(general|reasoning|truthfulness)$")
+    max_regression: float | None = Field(default=None, ge=0, le=0.5)
+
+
+class ProjectPatch(BaseModel):
+    """Lifecycle settings (SPEC.md 5 and 8). Other project fields are changed through their own routes."""
+    model_config = {"extra": "forbid"}
+    require_eval_gate: bool | None = None
+    auto_approve: bool | None = None
+    default_eval_suite: str | None = Field(default=None, pattern="^(general|reasoning|truthfulness|none)$")
+    max_regression: float | None = Field(default=None, ge=0, le=0.5)

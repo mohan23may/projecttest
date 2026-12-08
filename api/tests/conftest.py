@@ -8,7 +8,7 @@ os.environ["RECONCILE_INTERVAL"] = "0"   # tests drive the reconciler themselves
 import pytest
 from fastapi.testclient import TestClient
 
-from app.adapters import gateway, orchestration, registry, serving, storage, training
+from app.adapters import evaluation, gateway, orchestration, registry, serving, storage, training
 from app.db import Base, engine
 from app.main import app
 
@@ -22,6 +22,7 @@ def client():
     gateway._instance = None
     storage._instance = None
     training._instance = None
+    evaluation._instance = None
     with TestClient(app) as c:
         yield c
 

@@ -256,3 +256,49 @@ class TrainingJob(Base):
     model_version_id: Mapped[str | None] = mapped_column(ForeignKey("model_versions.id"), nullable=True, unique=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
     created_by: Mapped[str] = mapped_column(String)
+
+
+# Phase 4: evaluations, project lifecycle settings and canary rollouts (SPEC.md sections 5 and 8).
+# New tables only, so an existing database keeps working without a migration.
+
+class ProjectSettings(Base):
+    __tablename__ = "project_settings"
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id"), primary_key=True)
+    organisation_id: Mapped[str] = mapped_column(ForeignKey("organisations.id"), index=True)
+    require_eval_gate: Mapped[bool] = mapped_column(default=True)
+    auto_approve: Mapped[bool] = mapped_column(default=False)
+    default_eval_suite: Mapped[str | None] = mapped_column(String, nullable=True)
+    max_regression: Mapped[float] = mapped_column(default=0.0)   # how far a score may fall below the baseline and still pass
+
+
+class Evaluation(Base):
+    __tablename__ = "evaluations"
+    id: Mapped[str] = mapped_column(String, primary_key=True, default=_id)
+    organisation_id: Mapped[str] = mapped_column(ForeignKey("organisations.id"), index=True)
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id"), index=True)
+    model_version_id: Mapped[str] = mapped_column(ForeignKey("model_versions.id"), index=True)
+    baseline_version_id: Mapped[str] = mapped_column(ForeignKey("model_versions.id"))
+    suite: Mapped[str] = mapped_column(String)
+    tasks: Mapped[list] = mapped_column(JSON)
+    max_regression: Mapped[float] = mapped_column(default=0.0)
+    status: Mapped[str] = mapped_column(String, default="queued")   # queued | running | succeeded | failed
+    message: Mapped[str | None] = mapped_column(String, nullable=True)
+    results: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    gate_passed: Mapped[bool | None] = mapped_column(nullable=True)
+    external_id: Mapped[str | None] = mapped_column(String, nullable=True)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    created_by: Mapped[str] = mapped_column(String)
+
+
+class EndpointCanary(Base):
+    """The rollout in progress on an endpoint: which route is the canary and which is stable."""
+    __tablename__ = "endpoint_canaries"
+    endpoint_id: Mapped[str] = mapped_column(ForeignKey("endpoints.id"), primary_key=True)
+    organisation_id: Mapped[str] = mapped_column(ForeignKey("organisations.id"), index=True)
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id"), index=True)
+    canary_version_id: Mapped[str] = mapped_column(ForeignKey("model_versions.id"))
+    stable_version_id: Mapped[str] = mapped_column(ForeignKey("model_versions.id"))
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    started_by: Mapped[str] = mapped_column(String)

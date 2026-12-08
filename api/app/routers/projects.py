@@ -7,6 +7,7 @@ from .. import models, permissions as perm, schemas
 from ..adapters.orchestration import OrchestrationAdapter, get_orchestration
 from ..auth import current_user
 from ..db import get_db
+from ..services import lifecycle
 
 router = APIRouter(prefix="/v1")
 
@@ -116,9 +117,34 @@ def _check_principal(db: Session, org_id: str, g: schemas.GrantIn) -> None:
         perm.deny("not_found", f"{g.principal_type} not found", 404)
 
 
+def _settings_out(st: models.ProjectSettings) -> dict:
+    return {"require_eval_gate": st.require_eval_gate, "auto_approve": st.auto_approve,
+            "default_eval_suite": st.default_eval_suite, "max_regression": st.max_regression}
+
+
 @router.get("/projects/{project_id}")
 def get_project(project_id: str, user=Depends(current_user), db: Session = Depends(get_db)):
-    return _project_out(db, perm.require(db, user, project_id, "read"))
+    project = perm.require(db, user, project_id, "read")
+    settings = lifecycle.settings_for(db, project)
+    db.commit()
+    return {**_project_out(db, project), "settings": _settings_out(settings)}
+
+
+@router.patch("/projects/{project_id}")
+def patch_project(project_id: str, body: schemas.ProjectPatch, user=Depends(current_user), db: Session = Depends(get_db)):
+    """Lifecycle settings: `require_eval_gate`, `auto_approve`, `default_eval_suite` (`none` clears it), `max_regression`.
+    Project admins and organisation admins only."""
+    project = perm.require(db, user, project_id, "manage")
+    settings = lifecycle.settings_for(db, project)
+    before = _settings_out(settings)
+    changes = body.model_dump(exclude_none=True)
+    if changes.get("default_eval_suite") == "none":
+        changes["default_eval_suite"] = None
+    for key, value in changes.items():
+        setattr(settings, key, value)
+    _audit(db, user, "project.settings", project.id, {"before": before, "after": _settings_out(settings)})
+    db.commit()
+    return {**_project_out(db, project), "settings": _settings_out(settings)}
 
 
 @router.put("/projects/{project_id}/services")

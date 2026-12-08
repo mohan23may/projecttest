@@ -17,6 +17,7 @@ services:
       GATEWAY_ADAPTER: mock
       STORAGE_ADAPTER: mock
       TRAINING_ADAPTER: mock
+      EVAL_ADAPTER: mock
       OPERATOR_KEY: dev-operator-key
     depends_on: [db]
     ports: ["8000:8000"]

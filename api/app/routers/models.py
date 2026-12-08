@@ -11,7 +11,7 @@ from .. import models, permissions as perm, schemas
 from ..adapters.registry import RegistryAdapter, RegistryError, get_registry
 from ..auth import current_user
 from ..db import get_db
-from ..services import registry as reg
+from ..services import lifecycle, registry as reg
 from .common import MAX_LIMIT, audit as _audit, page as _page
 
 router = APIRouter(prefix="/v1")
@@ -110,3 +110,35 @@ def get_version(version_id: str, project_id: str, user=Depends(current_user), db
             "lineage": {"base_model": model.base_model, "dataset_id": version.dataset_id, "job_id": version.job_id,
                         "evaluation_id": version.eval_id,
                         "endpoints": [{"id": e.id, "name": e.name, "traffic_percent": e.traffic_percent} for e in serving]}}
+
+
+def _stage_change(version_id: str, project_id: str, user, db: Session, change) -> dict:
+    """Approve, reject or archive. Developers and project admins may change stages (SPEC.md 15.3)."""
+    project = perm.require(db, user, project_id, "create", SERVICE)
+    version = reg.get_version(db, project, version_id)
+    if version is None:
+        perm.deny("not_found", "Model version not found", 404)
+    before = version.stage
+    try:
+        change(db, version, lifecycle.settings_for(db, project))
+    except lifecycle.LifecycleError as e:
+        perm.deny(e.code, e.message, e.status)
+    _audit(db, user, "model_version.stage", version.id, {"before": before, "after": version.stage})
+    db.commit()
+    return _version_out(version)
+
+
+@router.post("/model-versions/{version_id}/approve")
+def approve(version_id: str, project_id: str, user=Depends(current_user), db: Session = Depends(get_db)):
+    """Needs a passed evaluation while the project's `require_eval_gate` is on."""
+    return _stage_change(version_id, project_id, user, db, lambda d, v, s: lifecycle.approve(d, v, s))
+
+
+@router.post("/model-versions/{version_id}/reject")
+def reject(version_id: str, project_id: str, user=Depends(current_user), db: Session = Depends(get_db)):
+    return _stage_change(version_id, project_id, user, db, lambda d, v, s: lifecycle.reject(d, v))
+
+
+@router.post("/model-versions/{version_id}/archive")
+def archive(version_id: str, project_id: str, user=Depends(current_user), db: Session = Depends(get_db)):
+    return _stage_change(version_id, project_id, user, db, lambda d, v, s: lifecycle.archive(d, v))

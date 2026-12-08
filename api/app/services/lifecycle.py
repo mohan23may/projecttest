@@ -1,4 +1,4 @@
-"""Section 8 handlers. Phase 2 holds event 3 (deploy) and endpoint deletion; later phases add the rest."""
+"""Section 8 handlers for serving (events 3 and 4) and the model version stage machine (SPEC.md 5)."""
 from datetime import datetime, timezone
 
 from sqlalchemy import func, select
@@ -8,7 +8,7 @@ from .. import config, models
 from ..adapters.gateway import GatewayAdapter
 from ..adapters.serving import EndpointSpec, Route, ServingAdapter
 
-DEPLOYABLE = {"approved", "live"}  # SPEC.md 5: deploy only from approved. The project switch `require_eval_gate` is phase 4.
+SERVING_STAGES = ("approved", "canary", "live")   # a version in one of these may be routed to
 
 
 class LifecycleError(Exception):
@@ -65,57 +65,196 @@ def create_endpoint(db: Session, serving: ServingAdapter, project: models.Projec
     return endpoint
 
 
+def settings_for(db: Session, project: models.Project) -> models.ProjectSettings:
+    s = db.get(models.ProjectSettings, project.id)
+    if s is None:
+        s = models.ProjectSettings(project_id=project.id, organisation_id=project.organisation_id,
+                                   require_eval_gate=True, auto_approve=False, max_regression=0.0)
+        db.add(s)
+        db.flush()
+    return s
+
+
 def routes_of(db: Session, endpoint: models.Endpoint) -> list[models.EndpointRoute]:
     return list(db.scalars(select(models.EndpointRoute).where(
-        models.EndpointRoute.organisation_id == endpoint.organisation_id, models.EndpointRoute.endpoint_id == endpoint.id)))
+        models.EndpointRoute.organisation_id == endpoint.organisation_id, models.EndpointRoute.endpoint_id == endpoint.id)
+        .order_by(models.EndpointRoute.traffic_percent.desc())))
 
 
-def _set_stage(db: Session, version: models.ModelVersion, stage: str) -> None:
-    # Catalogue versions are shared by every organisation, so one tenant's deploy never changes their stage.
-    if version.organisation_id is not None:
-        version.stage = stage
+def canary_of(db: Session, endpoint: models.Endpoint) -> models.EndpointCanary | None:
+    return db.get(models.EndpointCanary, endpoint.id)
 
 
-def _still_routed(db: Session, version_id: str) -> bool:
-    return bool(db.scalar(select(func.count()).select_from(models.EndpointRoute).where(models.EndpointRoute.model_version_id == version_id)))
+def restage(db: Session, version_id: str) -> None:
+    """Derives a serving version's stage from its routes: stable somewhere -> live; only as a canary -> canary;
+    no longer routed -> approved. Catalogue versions are shared by every organisation and keep their stage."""
+    db.flush()
+    v = db.get(models.ModelVersion, version_id)
+    if v is None or v.organisation_id is None or v.stage not in SERVING_STAGES:
+        return
+    routes = list(db.scalars(select(models.EndpointRoute).where(models.EndpointRoute.model_version_id == v.id)))
+    canary_endpoints = set(db.scalars(select(models.EndpointCanary.endpoint_id).where(models.EndpointCanary.canary_version_id == v.id)))
+    if any(r.endpoint_id not in canary_endpoints for r in routes):
+        v.stage = "live"
+    elif routes:
+        v.stage = "canary"
+    else:
+        v.stage = "approved"
+
+
+def _check_deployable(db: Session, version: models.ModelVersion, settings: models.ProjectSettings) -> bool:
+    """Returns True when the version had to be approved on the way because the project does not require the gate."""
+    if version.stage in SERVING_STAGES:
+        return False
+    if version.stage == "candidate" and not settings.require_eval_gate:
+        version.stage = "approved"
+        return True
+    if version.stage == "candidate":
+        raise LifecycleError(409, "version_not_approved",
+                             f"Version {version.version} is a candidate; it must pass evaluation and be approved first")
+    raise LifecycleError(409, "version_not_deployable", f"Version {version.version} is {version.stage}")
+
+
+def _route(version: models.ModelVersion, model: models.Model, percent: int) -> Route:
+    return Route(version.id, version.artifact_uri, version.kind, model.base_model, percent)
+
+
+def _publish(gateway: GatewayAdapter, endpoint: models.Endpoint) -> None:
+    endpoint.url = config.GATEWAY_URL
+    gateway.publish_endpoint(endpoint.id, endpoint.url, endpoint.model_name, endpoint.organisation_id, endpoint.project_id)
 
 
 def deploy(db: Session, serving: ServingAdapter, gateway: GatewayAdapter, endpoint: models.Endpoint,
-           version: models.ModelVersion, model: models.Model) -> list[models.EndpointRoute]:
-    """SPEC.md 8, event 3, with the `replace` strategy: the version takes 100 percent of the endpoint's traffic."""
+           version: models.ModelVersion, model: models.Model, settings: models.ProjectSettings,
+           strategy: str = "replace", traffic_percent: int | None = None, actor: str = "console") -> bool:
+    """SPEC.md 8, event 3. `replace` gives the version 100 percent. `canary` adds it beside the stable route.
+    Returns True when the version was approved on the way (require_eval_gate is off)."""
     if endpoint.status != "ready":
         raise LifecycleError(409, "endpoint_not_ready", f"Endpoint is {endpoint.status}")
-    if version.stage not in DEPLOYABLE:
-        raise LifecycleError(409, "version_not_approved", f"Version {version.version} is {version.stage}; only approved versions deploy")
-    route = Route(version.id, version.artifact_uri, version.kind, model.base_model, 100)
-    serving.set_routes(endpoint.external_id, [route])     # for a LoRA version the adapter loads it on the base model
-    previous = routes_of(db, endpoint)
-    for r in previous:
-        db.delete(r)
+    if canary_of(db, endpoint) is not None:
+        raise LifecycleError(409, "canary_in_progress", "Promote or roll back the canary on this endpoint first")
+    current = routes_of(db, endpoint)
+    if strategy == "canary":
+        if traffic_percent is None or not 1 <= traffic_percent <= 99:
+            raise LifecycleError(422, "invalid_request", "A canary needs traffic_percent from 1 to 99")
+        if len(current) != 1:
+            raise LifecycleError(409, "no_stable_route", "A canary needs one stable version on the endpoint; deploy with replace first")
+        if current[0].model_version_id == version.id:
+            raise LifecycleError(409, "already_serving", "This version already serves the endpoint")
+    elif traffic_percent not in (None, 100):
+        raise LifecycleError(422, "invalid_request", "replace always sends 100 percent; use strategy canary for a split")
+    auto_approved = _check_deployable(db, version, settings)
+
+    if strategy == "replace":
+        serving.set_routes(endpoint.external_id, [_route(version, model, 100)])   # LoRA versions load on their base model
+        for r in current:
+            db.delete(r)
+        db.flush()
+        db.add(models.EndpointRoute(organisation_id=endpoint.organisation_id, project_id=endpoint.project_id,
+                                    endpoint_id=endpoint.id, model_version_id=version.id, traffic_percent=100))
+    else:
+        stable = current[0]
+        stable_version = db.get(models.ModelVersion, stable.model_version_id)
+        stable_model = db.get(models.Model, stable_version.model_id)
+        serving.set_routes(endpoint.external_id, [_route(stable_version, stable_model, 100 - traffic_percent),
+                                                  _route(version, model, traffic_percent)])
+        stable.traffic_percent = 100 - traffic_percent
+        db.add(models.EndpointRoute(organisation_id=endpoint.organisation_id, project_id=endpoint.project_id,
+                                    endpoint_id=endpoint.id, model_version_id=version.id, traffic_percent=traffic_percent))
+        db.add(models.EndpointCanary(endpoint_id=endpoint.id, organisation_id=endpoint.organisation_id,
+                                     project_id=endpoint.project_id, canary_version_id=version.id,
+                                     stable_version_id=stable_version.id, started_by=actor))
     db.flush()
-    db.add(models.EndpointRoute(organisation_id=endpoint.organisation_id, project_id=endpoint.project_id, endpoint_id=endpoint.id,
-                                model_version_id=version.id, traffic_percent=100))
+    for vid in {r.model_version_id for r in current} | {version.id}:
+        restage(db, vid)
+    _publish(gateway, endpoint)
+    return auto_approved
+
+
+def _finish_canary(db: Session, serving: ServingAdapter, endpoint: models.Endpoint, keep_version_id: str) -> tuple[str, str]:
+    canary = canary_of(db, endpoint)
+    if canary is None:
+        raise LifecycleError(409, "no_canary", "There is no canary on this endpoint")
+    keep = db.get(models.ModelVersion, keep_version_id)
+    serving.set_routes(endpoint.external_id, [_route(keep, db.get(models.Model, keep.model_id), 100)])
+    for r in routes_of(db, endpoint):
+        if r.model_version_id == keep_version_id:
+            r.traffic_percent = 100
+        else:
+            db.delete(r)
+    pair = (canary.canary_version_id, canary.stable_version_id)
+    db.delete(canary)
     db.flush()
-    for r in previous:
-        if r.model_version_id != version.id and not _still_routed(db, r.model_version_id):
-            _set_stage(db, db.get(models.ModelVersion, r.model_version_id), "approved")
-    _set_stage(db, version, "live")
-    endpoint.url = config.GATEWAY_URL
-    gateway.publish_endpoint(endpoint.id, endpoint.url, endpoint.model_name, endpoint.organisation_id, endpoint.project_id)
-    return routes_of(db, endpoint)
+    for vid in pair:
+        restage(db, vid)
+    return pair
+
+
+def promote(db: Session, serving: ServingAdapter, endpoint: models.Endpoint) -> tuple[str, str]:
+    """SPEC.md 8, event 4: the canary takes 100 percent; the previous version leaves the endpoint."""
+    canary = canary_of(db, endpoint)
+    return _finish_canary(db, serving, endpoint, canary.canary_version_id if canary else "")
+
+
+def rollback(db: Session, serving: ServingAdapter, endpoint: models.Endpoint) -> tuple[str, str]:
+    """Undoes a canary: the stable version is restored at 100 percent."""
+    canary = canary_of(db, endpoint)
+    return _finish_canary(db, serving, endpoint, canary.stable_version_id if canary else "")
 
 
 def delete_endpoint(db: Session, serving: ServingAdapter, gateway: GatewayAdapter, endpoint: models.Endpoint) -> None:
     """Unpublish first so no traffic reaches a deployment that is going away (acceptance test 7)."""
     gateway.unpublish_endpoint(endpoint.id)
     serving.delete(endpoint.external_id)
+    canary = canary_of(db, endpoint)
+    if canary is not None:
+        db.delete(canary)
     previous = routes_of(db, endpoint)
     for r in previous:
         db.delete(r)
     db.flush()
     for r in previous:
-        if not _still_routed(db, r.model_version_id):
-            _set_stage(db, db.get(models.ModelVersion, r.model_version_id), "approved")
+        restage(db, r.model_version_id)
     endpoint.status = "deleted"
     endpoint.url = None
     endpoint.deleted_at = datetime.now(timezone.utc)
+
+
+# Manual stage changes (SPEC.md 6: approve, reject, archive).
+
+def _own(version: models.ModelVersion) -> None:
+    if version.organisation_id is None:
+        raise LifecycleError(409, "catalogue_version", "Catalogue versions are managed by Sharon AI")
+
+
+def latest_evaluation(db: Session, version: models.ModelVersion) -> models.Evaluation | None:
+    return db.scalar(select(models.Evaluation).where(
+        models.Evaluation.organisation_id == version.organisation_id, models.Evaluation.model_version_id == version.id,
+        models.Evaluation.status == "succeeded").order_by(models.Evaluation.finished_at.desc()).limit(1))
+
+
+def approve(db: Session, version: models.ModelVersion, settings: models.ProjectSettings) -> None:
+    _own(version)
+    if version.stage != "candidate":
+        raise LifecycleError(409, "invalid_stage", f"Only a candidate can be approved; this version is {version.stage}")
+    if settings.require_eval_gate:
+        ev = latest_evaluation(db, version)
+        if ev is None or not ev.gate_passed:
+            raise LifecycleError(409, "eval_gate_not_passed", "The latest evaluation has not passed the gate")
+    version.stage = "approved"
+
+
+def reject(db: Session, version: models.ModelVersion) -> None:
+    _own(version)
+    if version.stage not in ("candidate", "approved"):
+        raise LifecycleError(409, "invalid_stage", f"A {version.stage} version cannot be rejected")
+    version.stage = "rejected"
+
+
+def archive(db: Session, version: models.ModelVersion) -> None:
+    _own(version)
+    if db.scalar(select(func.count()).select_from(models.EndpointRoute).where(models.EndpointRoute.model_version_id == version.id)):
+        raise LifecycleError(409, "version_in_use", "Remove the version from its endpoints first")
+    if version.stage == "archived":
+        raise LifecycleError(409, "invalid_stage", "Already archived")
+    version.stage = "archived"

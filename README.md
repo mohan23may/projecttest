@@ -2,7 +2,7 @@
 
 Independent prototype built from `SPEC.md`. Not a Sharon AI product.
 
-## What is here (phases 0, 0a, 0b, 1, 2 and 3 of the spec)
+## What is here (phases 0 to 4 of the spec)
 
 - `api/`: FastAPI service with organisations, entitlements, projects, clusters, groups, role bindings and `GET /v1/me/access`.
 - A mock orchestration adapter standing in for Rafay.
@@ -18,8 +18,13 @@ Independent prototype built from `SPEC.md`. Not a Sharon AI product.
   adapters (`STORAGE_ADAPTER`, `TRAINING_ADAPTER`). A reconciler (`app/workers/reconciler.py`, every
   `RECONCILE_INTERVAL` seconds) registers one `candidate` LoRA version per successful job, with the job and dataset as
   lineage. The mock trainer finishes after `MOCK_TRAINING_QUEUED_SECONDS` + `MOCK_TRAINING_RUNNING_SECONDS`.
+- Phase 4: evaluations against a baseline (`/v1/evaluations`, mock `EVAL_ADAPTER`), the version stage machine
+  (`/v1/model-versions/{id}/approve`, `/reject`, `/archive`), canary deploys (`strategy: canary`), `promote` and
+  `rollback` on endpoints, and project lifecycle settings through `PATCH /v1/projects/{id}` (`require_eval_gate`,
+  `auto_approve`, `default_eval_suite`, `max_regression`). With a default suite set, a finished training job starts its
+  evaluation automatically.
 - Tests for tenant isolation, entitlement checks, quota, roles, the model registry, endpoints, keys, the playground,
-  datasets and fine-tuning.
+  datasets, fine-tuning, evaluation and the stage machine.
 - `web/`: empty; the Next.js console is the next phase.
 
 ## Run the tests (no Docker needed)

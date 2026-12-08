@@ -7,9 +7,10 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from .. import config, models
+from ..adapters.evaluation import EvalAdapter
 from ..adapters.registry import RegistryAdapter, RegistryError
 from ..adapters.training import TrainingAdapter, TrainingJobSpec
-from . import lifecycle, registry as reg
+from . import evaluation, lifecycle, registry as reg
 from .lifecycle import LifecycleError
 
 ACTIVE = ("queued", "running")
@@ -72,7 +73,8 @@ def submit(db: Session, training: TrainingAdapter, registry: RegistryAdapter, pr
     return job
 
 
-def reconcile(db: Session, training: TrainingAdapter, registry: RegistryAdapter, job: models.TrainingJob) -> None:
+def reconcile(db: Session, training: TrainingAdapter, registry: RegistryAdapter, job: models.TrainingJob,
+              evals: EvalAdapter | None = None) -> None:
     """Brings one job up to date with the adapter. On success, registers exactly one candidate version."""
     with _lock:
         db.refresh(job)
@@ -86,11 +88,12 @@ def reconcile(db: Session, training: TrainingAdapter, registry: RegistryAdapter,
         if before != job.status:
             _audit(db, job.organisation_id, "reconciler", "training_job.status", job.id, {"before": before, "after": job.status})
         if job.status == "succeeded" and job.model_version_id is None:
-            _register(db, registry, job, st.artifact_uri or job.output_uri)
+            _register(db, registry, job, st.artifact_uri or job.output_uri, evals)
         db.commit()
 
 
-def _register(db: Session, registry: RegistryAdapter, job: models.TrainingJob, artifact_uri: str) -> None:
+def _register(db: Session, registry: RegistryAdapter, job: models.TrainingJob, artifact_uri: str,
+              evals: EvalAdapter | None) -> None:
     existing = db.scalar(select(models.ModelVersion).where(models.ModelVersion.job_id == job.id))
     if existing is not None:
         job.model_version_id = existing.id
@@ -110,21 +113,23 @@ def _register(db: Session, registry: RegistryAdapter, job: models.TrainingJob, a
     job.message = None
     _audit(db, job.organisation_id, "reconciler", "model_version.register", version.id,
            {"model_id": model.id, "version": version.version, "stage": "candidate", "job_id": job.id, "dataset_id": job.dataset_id})
-    # SPEC.md 8: "Starts the default evaluation if the project has one" arrives with evaluations in phase 4.
+    if evals is not None:
+        evaluation.start_default(db, evals, version)
 
 
-def reconcile_all(db: Session, training: TrainingAdapter, registry: RegistryAdapter) -> int:
+def reconcile_all(db: Session, training: TrainingAdapter, registry: RegistryAdapter, evals: EvalAdapter | None = None) -> int:
     pending = list(db.scalars(select(models.TrainingJob).where(
         (models.TrainingJob.status.in_(ACTIVE)) |
         ((models.TrainingJob.status == "succeeded") & (models.TrainingJob.model_version_id.is_(None))))))
     for job in pending:
-        reconcile(db, training, registry, job)
+        reconcile(db, training, registry, job, evals)
     return len(pending)
 
 
-def cancel(db: Session, training: TrainingAdapter, registry: RegistryAdapter, job: models.TrainingJob) -> None:
-    reconcile(db, training, registry, job)
+def cancel(db: Session, training: TrainingAdapter, registry: RegistryAdapter, job: models.TrainingJob,
+           evals: EvalAdapter | None = None) -> None:
+    reconcile(db, training, registry, job, evals)
     if job.status not in ACTIVE:
         raise LifecycleError(409, "not_cancellable", f"Job is {job.status}")
     training.cancel(job.external_id)
-    reconcile(db, training, registry, job)
+    reconcile(db, training, registry, job, evals)

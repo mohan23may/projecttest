@@ -18,3 +18,6 @@ MOCK_TRAINING_QUEUED_SECONDS = float(os.getenv("MOCK_TRAINING_QUEUED_SECONDS", "
 MOCK_TRAINING_RUNNING_SECONDS = float(os.getenv("MOCK_TRAINING_RUNNING_SECONDS", "8"))
 RECONCILE_INTERVAL = float(os.getenv("RECONCILE_INTERVAL", "2"))  # seconds between reconciler passes; 0 turns the loop off
 PUBLIC_API_URL = os.getenv("PUBLIC_API_URL", "http://localhost:8000")  # used for the mock storage's upload URLs
+EVAL_ADAPTER = os.getenv("EVAL_ADAPTER", "mock")  # mock | k8s
+MOCK_EVAL_QUEUED_SECONDS = float(os.getenv("MOCK_EVAL_QUEUED_SECONDS", "1"))
+MOCK_EVAL_RUNNING_SECONDS = float(os.getenv("MOCK_EVAL_RUNNING_SECONDS", "4"))

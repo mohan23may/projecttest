@@ -7,6 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .. import models, permissions as perm, schemas
+from ..adapters.evaluation import EvalAdapter, get_eval
 from ..adapters.registry import RegistryAdapter, get_registry
 from ..adapters.training import TrainingAdapter, get_training
 from ..auth import current_user
@@ -65,20 +66,22 @@ def create_job(project_id: str, body: schemas.TrainingJobIn, user=Depends(curren
 
 @router.get("/training-jobs/{job_id}")
 def get_job(job_id: str, project_id: str, user=Depends(current_user), db: Session = Depends(get_db),
-            training: TrainingAdapter = Depends(get_training), registry: RegistryAdapter = Depends(get_registry)):
+            training: TrainingAdapter = Depends(get_training), registry: RegistryAdapter = Depends(get_registry),
+            evals: EvalAdapter = Depends(get_eval)):
     project = perm.require(db, user, project_id, "read", SERVICE)
     job = load_job(db, project, job_id)
-    svc.reconcile(db, training, registry, job)       # fresh status without waiting for the next reconciler pass
+    svc.reconcile(db, training, registry, job, evals)   # fresh status without waiting for the next reconciler pass
     return job_out(job)
 
 
 @router.post("/training-jobs/{job_id}/cancel")
 def cancel_job(job_id: str, project_id: str, user=Depends(current_user), db: Session = Depends(get_db),
-               training: TrainingAdapter = Depends(get_training), registry: RegistryAdapter = Depends(get_registry)):
+               training: TrainingAdapter = Depends(get_training), registry: RegistryAdapter = Depends(get_registry),
+               evals: EvalAdapter = Depends(get_eval)):
     project = perm.require(db, user, project_id, "create", SERVICE)
     job = load_job(db, project, job_id)
     try:
-        svc.cancel(db, training, registry, job)
+        svc.cancel(db, training, registry, job, evals)
     except LifecycleError as e:
         perm.deny(e.code, e.message, e.status)
     audit(db, user, "training_job.cancel", job.id, {"after": {"status": job.status}})

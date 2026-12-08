@@ -4,17 +4,19 @@ import logging
 import threading
 import time
 
+from ..adapters.evaluation import get_eval
 from ..adapters.registry import get_registry
 from ..adapters.training import get_training
 from ..db import SessionLocal
-from ..services import training
+from ..services import evaluation, training
 
 log = logging.getLogger("reconciler")
 
 
 def run_once() -> int:
     with SessionLocal() as db:
-        return training.reconcile_all(db, get_training(), get_registry())
+        done = training.reconcile_all(db, get_training(), get_registry(), get_eval())
+        return done + evaluation.reconcile_all(db, get_eval())
 
 
 def loop(interval: float, stop: threading.Event) -> None:

@@ -6,7 +6,7 @@ from fastapi.responses import JSONResponse
 from . import catalogue, config, seed
 from .adapters.registry import get_registry
 from .db import Base, SessionLocal, engine
-from .routers import api_keys, datasets, endpoints, internal, models, playground, projects, training_jobs
+from .routers import api_keys, datasets, endpoints, evaluations, internal, models, playground, projects, training_jobs
 from .workers import reconciler
 
 
@@ -33,6 +33,7 @@ app.include_router(api_keys.router)
 app.include_router(playground.router)
 app.include_router(datasets.router)
 app.include_router(training_jobs.router)
+app.include_router(evaluations.router)
 if config.STORAGE_ADAPTER == "mock" and config.AUTH_MODE == "mock":
     from .routers import dev_storage
     app.include_router(dev_storage.router)
