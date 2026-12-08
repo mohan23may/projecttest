@@ -13,6 +13,8 @@ from .adapters.registry import RegistryAdapter
 CATALOGUE = [
     ("llama-3.1-8b-instruct", "meta-llama/Llama-3.1-8B-Instruct", "Llama 3.1 Community License", "General chat, 8B parameters"),
     ("llama-3.3-70b-instruct", "meta-llama/Llama-3.3-70B-Instruct", "Llama 3.3 Community License", "General chat, 70B parameters"),
+    ("qwen2.5-0.5b-instruct", "Qwen/Qwen2.5-0.5B-Instruct", "Apache-2.0", "Small chat model, 0.5B parameters: fine-tunes on a laptop CPU"),
+    ("qwen2.5-1.5b-instruct", "Qwen/Qwen2.5-1.5B-Instruct", "Apache-2.0", "Chat, 1.5B parameters: a GPU with 8 GB or more is advised"),
     ("qwen2.5-7b-instruct", "Qwen/Qwen2.5-7B-Instruct", "Apache-2.0", "General chat and code, 7B parameters"),
     ("mistral-7b-instruct-v0.3", "mistralai/Mistral-7B-Instruct-v0.3", "Apache-2.0", "General chat, 7B parameters"),
     ("gpt-oss-20b", "openai/gpt-oss-20b", "Apache-2.0", "Reasoning, 21B parameters (mixture of experts)"),

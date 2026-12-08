@@ -133,6 +133,9 @@ def main() -> None:
              json={"name": "assistant", "type": "dedicated", "gpu_type": "H100", "gpus_per_replica": 2})
         clock(0)
 
+    print("7. Collect usage and sync prices from the billing platform (phase 5a)")
+    call("POST", "/v1/internal/usage/collect", headers=OPERATOR, json={})
+
     print(f"""
 Done. Project id: {pid}
 API key (shown once): {key['secret']}

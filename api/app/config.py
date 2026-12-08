@@ -23,4 +23,20 @@ MOCK_EVAL_QUEUED_SECONDS = float(os.getenv("MOCK_EVAL_QUEUED_SECONDS", "1"))
 MOCK_EVAL_RUNNING_SECONDS = float(os.getenv("MOCK_EVAL_RUNNING_SECONDS", "4"))
 METERING_ADAPTER = os.getenv("METERING_ADAPTER", "mock")  # mock | rafay
 BILLING_ADAPTER = os.getenv("BILLING_ADAPTER", "mock")    # mock | solvimon | monetize360 | amdocs
+# Seconds between usage collection and billing sync passes in the reconciler (phase 5a); 0 turns them off.
+COLLECT_INTERVAL = float(os.getenv("COLLECT_INTERVAL", "300"))
+# Runtimes (app/adapters/runtimes.py): kind=base URL, comma-separated. Kinds: vllm, llm-d, dynamo, triton, nim, nemo.
+RUNTIME_URLS = os.getenv("RUNTIME_URLS", "")
+# kind=NAME of an environment variable that holds that runtime's key (e.g. nim=NVIDIA_API_KEY). The key is not stored.
+RUNTIME_KEY_ENVS = os.getenv("RUNTIME_KEY_ENVS", "")
+# With GATEWAY_ADAPTER=openai, the runtime kind that answers console and playground chats (default vllm).
+GATEWAY_RUNTIME = os.getenv("GATEWAY_RUNTIME", "vllm")
 CORS_ORIGINS = [o for o in os.getenv("CORS_ORIGINS", "http://localhost:3000").split(",") if o]
+
+# Local development runtimes (STORAGE_ADAPTER=local, TRAINING_ADAPTER=local, GATEWAY_ADAPTER=local): files, real
+# fine-tuning with examples/qwen-finetune/train_lora.py, and real answers from the trained model, on this machine.
+LOCAL_DATA_DIR = os.getenv("LOCAL_DATA_DIR", "local-data")
+LOCAL_TRAINER = os.getenv("LOCAL_TRAINER", "")             # path to train_lora.py; empty: the copy in examples/
+LOCAL_TRAIN_PYTHON = os.getenv("LOCAL_TRAIN_PYTHON", "")   # Python with torch, transformers, peft; empty: this one
+LOCAL_DEVICE = os.getenv("LOCAL_DEVICE", "auto")           # auto | cuda | mps | cpu
+MAX_UPLOAD_MB = int(os.getenv("MAX_UPLOAD_MB", "500"))

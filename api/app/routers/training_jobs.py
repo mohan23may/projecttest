@@ -28,7 +28,17 @@ def job_out(j: models.TrainingJob) -> dict:
             "base_model": j.base_model, "base_model_version_id": j.base_model_version_id, "dataset_id": j.dataset_id,
             "model_id": j.model_id, "model_version_id": j.model_version_id, "output_uri": j.output_uri,
             "created_at": iso(j.created_at), "started_at": iso(j.started_at), "finished_at": iso(j.finished_at),
-            "created_by": j.created_by}
+            "created_by": j.created_by, "progress": _progress(j)}
+
+
+def _progress(j: models.TrainingJob) -> dict:
+    """Live progress and final metrics from the trainer (step, epoch, loss), read through the adapter."""
+    if not j.external_id:
+        return {}
+    try:
+        return get_training().status(j.external_id).metrics or {}
+    except Exception:                      # progress is a nice-to-have; never fail the request for it
+        return {}
 
 
 def load_job(db: Session, project: models.Project, job_id: str) -> models.TrainingJob:

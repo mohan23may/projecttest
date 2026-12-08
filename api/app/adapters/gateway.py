@@ -102,6 +102,38 @@ class MockGateway:
         return self.chat(model_name, messages, {})
 
 
+class OpenAIGateway(MockGateway):
+    """GATEWAY_ADAPTER=openai: keys and published models are kept as in the mock, but chats go to a real
+    OpenAI-compatible runtime (vLLM, llm-d, Dynamo, Triton's OpenAI frontend or NIM; GATEWAY_RUNTIME picks which).
+    Token counts come from the runtime's `usage` object, as a gateway meters them; prompts and replies are not kept.
+    For development and connection tests; production traffic goes through Rafay Token Router (SPEC.md 17.2)."""
+
+    def __init__(self, client=None) -> None:
+        super().__init__()
+        from .runtimes import RuntimeClient
+        self.client = client or RuntimeClient.from_config(config.GATEWAY_RUNTIME)
+
+    def chat(self, model_name, messages, params):
+        from .runtimes import RuntimeError_
+        if model_name not in self.published:
+            raise GatewayError(404, "model_not_found", f"No published endpoint for {model_name}")
+        target = self.published[model_name]
+        try:
+            res = self.client.chat(messages, model=params.get("runtime_model"), max_tokens=int(params.get("max_tokens") or 128),
+                                   temperature=float(params.get("temperature") or 0.0))
+        except RuntimeError_ as e:
+            raise GatewayError(502, "runtime_error", e.message) from e
+        self.requests.append({"ts": self.clock(), "endpoint_id": target["endpoint_id"], "organisation_id": target["organisation_id"],
+                              "project_id": target["project_id"], "input_tokens": res.input_tokens,
+                              "cache_read_input_tokens": res.cache_read_input_tokens, "output_tokens": res.output_tokens})
+        prompt = res.input_tokens + res.cache_read_input_tokens
+        return {"id": "chatcmpl-" + uuid.uuid4().hex[:12], "object": "chat.completion", "model": model_name,
+                "runtime": self.client.kind, "runtime_model": res.model,
+                "choices": [{"index": 0, "message": {"role": "assistant", "content": res.content}, "finish_reason": "stop"}],
+                "usage": {"prompt_tokens": prompt, "completion_tokens": res.output_tokens, "total_tokens": prompt + res.output_tokens,
+                          "prompt_tokens_details": {"cached_tokens": res.cache_read_input_tokens}}}
+
+
 class NotBuiltGateway:
     def __init__(self, reason: str) -> None:
         self.reason = reason
@@ -118,6 +150,11 @@ def get_gateway() -> GatewayAdapter:
     if _instance is None:
         if config.GATEWAY_ADAPTER == "mock":
             _instance = MockGateway()
+        elif config.GATEWAY_ADAPTER == "openai":
+            _instance = OpenAIGateway()
+        elif config.GATEWAY_ADAPTER == "local":
+            from .local_runtime import LocalGateway
+            _instance = LocalGateway()
         elif config.GATEWAY_ADAPTER == "rafay":
             _instance = NotBuiltGateway("Rafay Token Router adapter is blocked until Rafay supplies its API reference (SPEC.md 4)")
         else:

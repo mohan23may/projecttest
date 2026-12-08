@@ -1,4 +1,4 @@
-# Test scenario: phases 1 to 5 in the web console
+# Test scenario: phases 1 to 5a in the web console
 
 This walks through the console with the demo data: models, fine-tuning, evaluation, a canary, keys, the playground
 and usage and billing (phase 5). Every external system is a mock unless you switch the registry to MLflow (part C).
@@ -108,12 +108,43 @@ MLflow holds the registered model, version and artifact location, with the stage
 after the console's change commits. If MLflow is unreachable at that moment, the console's change still stands, the
 error is logged, and the tag is not retried until that version's stage changes again (a retry queue is not built yet).
 
-## D. Automated tests
+## D. Phase 5a: ledger, rate card, bare metal
+
+1. With the demo loaded (step 7 of `demo.py` collects), open *Usage and billing*. The subtitle shows "Data as of" the
+   collection time. Below the usage lines is the *Rate card*, from the billing platform's cache.
+2. Collect again (it is safe to repeat):
+   `curl -X POST -H "X-Operator-Key: dev-operator-key" -H "Content-Type: application/json" -d "{}" localhost:8000/v1/internal/usage/collect`.
+   The totals do not change, because events are keyed by `event_id`.
+3. Lines the billing platform has not rated yet show `pending` and a yellow note. The total leaves them out.
+4. Bare metal (`POST /v1/bare-metal?project_id=...` with `{"name": "n1", "gpu_type": "H200", "nodes": 1}`) needs the
+   `bare_metal` entitlement. Each node takes 8 GPUs of quota, and appears in usage as node-hours once collected.
+
+## E. The full flow with real training (local mode)
+
+Follow `docs/RUN-LOCALLY.md`. Expected, on a laptop CPU with Qwen 0.5B and `support-chats.jsonl`:
+
+| Step | What you see |
+|---|---|
+| Upload | "48 training examples · 48 chat" |
+| Train, 24 steps | The progress bar and the log follow each step; done in under a minute (after the first model download), final loss about 2 |
+| Evaluate | The gate passes. The scores are simulated in local mode. |
+| Approve, then deploy | The endpoint shows "support-bot v1 · 100% · stable" |
+| Chat | A reply in the clinic's support tone, "Qwen/Qwen2.5-0.5B-Instruct + your LoRA adapter on cpu", plus token counts |
+| Restart the script | Datasets, jobs, endpoints and chat still work: their state is in `local-data` |
+
+Screenshots of this run are in `docs/screenshots/local-*.png`.
+
+## F. Automated tests
 
 ```bash
 cd api && pytest
 ```
 
-94 tests pass; 3 MLflow live tests are skipped unless `MLFLOW_LIVE_URI` is set. Phase 5 tests are in
+123 tests pass. Four are skipped:
+- three MLflow live tests, unless `MLFLOW_LIVE_URI` is set;
+- the real-model test in `tests/test_local.py`, unless `LOCAL_MODEL_TEST=1` is set and torch is installed.
+
+Phase 5a tests are in `tests/test_ledger.py`. Runtime tests are in `tests/test_runtimes.py`, and local-mode tests in
+`tests/test_local.py`. Phase 5 tests are in
 `tests/test_usage.py`: usage only comes from the metering adapter, contract mode hides amounts, contract prices apply
 to one organisation, tenant isolation, roles, and the FOCUS export.

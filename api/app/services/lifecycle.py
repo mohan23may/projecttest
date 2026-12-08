@@ -25,14 +25,17 @@ def choose_routing(max_replicas: int, requested: str | None) -> str:
 
 
 def gpus_in_use(db: Session, project: models.Project) -> int:
-    """GPUs held by the project's dedicated and batch endpoints and its queued or running training jobs."""
+    """GPUs held by the project's dedicated and batch endpoints, its queued or running training jobs and its bare-metal nodes."""
     endpoints = select(func.coalesce(func.sum(models.Endpoint.max_replicas * models.Endpoint.gpus_per_replica), 0)).where(
         models.Endpoint.organisation_id == project.organisation_id, models.Endpoint.project_id == project.id,
         models.Endpoint.type != "serverless", models.Endpoint.status != "deleted")
     jobs = select(func.coalesce(func.sum(models.TrainingJob.gpu_count), 0)).where(
         models.TrainingJob.organisation_id == project.organisation_id, models.TrainingJob.project_id == project.id,
         models.TrainingJob.status.in_(("queued", "running")))
-    return db.scalar(endpoints) + db.scalar(jobs)
+    bare_metal = select(func.coalesce(func.sum(models.BareMetalAllocation.nodes * models.BareMetalAllocation.gpus_per_node), 0)).where(
+        models.BareMetalAllocation.organisation_id == project.organisation_id, models.BareMetalAllocation.project_id == project.id,
+        models.BareMetalAllocation.status == "allocated")
+    return db.scalar(endpoints) + db.scalar(jobs) + db.scalar(bare_metal)
 
 
 def has_cluster(db: Session, project: models.Project) -> bool:

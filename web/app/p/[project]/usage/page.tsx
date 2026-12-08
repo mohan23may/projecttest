@@ -2,7 +2,7 @@
 // Usage and billing (SPEC.md 9, 16.6, 17.4, 17.5). Usage comes from the MeteringAdapter (Rafay) and amounts from the
 // BillingAdapter; the console counts nothing. Contract customers see usage without amounts.
 import { useMemo, useState } from "react";
-import { api, download, qs, Usage } from "@/lib/api";
+import { api, download, qs, RateCard, Usage } from "@/lib/api";
 import { compact, day, money, num, when } from "@/lib/format";
 import { useProject } from "@/lib/project";
 import { useLoad } from "@/lib/useLoad";
@@ -29,6 +29,7 @@ export default function UsagePage() {
   const params = { project_id: scope === "project" ? project.id : undefined, group_by: groupBy, ...windowFor(period) };
   const { data, error, loading } = useLoad(() => api<Usage>(`/v1/usage${qs(params)}`), [JSON.stringify(params)]);
   const contract = data?.billing_mode === "contract";
+  const card = useLoad(() => api<RateCard>(`/v1/prices${qs({ project_id: project.id })}`), [project.id]);
 
   const daily = useMemo(() => {
     if (!data) return [];
@@ -50,7 +51,7 @@ export default function UsagePage() {
   return (
     <>
       <PageHeader title="Usage and billing"
-        subtitle={data ? <>Data as of {when(data.data_as_of)} · Usage from Rafay metering, amounts from the billing platform · {contract ? "Billed on contract: amounts are on your contract schedule" : "Billed on use"}</> : null}
+        subtitle={data ? <>{data.data_as_of ? <>Data as of {when(data.data_as_of)}</> : "Not collected yet: usage is collected every few minutes"} · Usage from Rafay metering, amounts from the billing platform · {contract ? "Billed on contract: amounts are on your contract schedule" : "Billed on use"}</> : null}
         actions={<>
           <Button variant="secondary" onClick={() => download(`/v1/usage/export${exportParams}&format=csv`, "usage.csv").catch(setErr)}>Export CSV</Button>
           <Button variant="secondary" onClick={() => download(`/v1/usage/export${exportParams}&format=focus`, "usage-focus.csv").catch(setErr)}>Export FOCUS 1.4</Button>
@@ -80,6 +81,7 @@ export default function UsagePage() {
               note={`${day(data.from.slice(0, 10))} – ${day(data.to.slice(0, 10))}`} />
             <StatTile label="Serving GPU-hours" value={num(data.totals.serving_gpu_hours, 1)} note="Dedicated endpoints" />
             <StatTile label="Training GPU-hours" value={num(data.totals.training_gpu_hours, 2)} note="Fine-tuning jobs" />
+            {(data.totals.node_hours ?? 0) > 0 && <StatTile label="Bare-metal node-hours" value={num(data.totals.node_hours ?? 0, 1)} note="Whole nodes, 8 GPUs each" />}
             <StatTile label="Tokens" value={compact(data.totals.tokens)}
               note={`${compact(data.totals.by_meter.input_tokens ?? 0)} in · ${compact(data.totals.by_meter.cache_read_input_tokens ?? 0)} cached · ${compact(data.totals.by_meter.output_tokens ?? 0)} out`} />
           </div>
@@ -91,6 +93,8 @@ export default function UsagePage() {
                 note: Object.entries(g.quantity_by_unit).map(([u, q]) => `${num(q)} ${u}`).join(", ") }))} />
             </Card>
           </div>
+          {(data.totals.pending_lines ?? 0) > 0 && <p className="mb-3 rounded-md border border-amber-300 bg-amber-50 px-4 py-2 text-sm text-amber-900">
+            {data.totals.pending_lines} line(s) are waiting for prices from the billing platform; their amounts show as “pending” and the total leaves them out.</p>}
           <h2 className="mb-2 text-base font-semibold">Usage lines</h2>
           <Table rows={data.lines} caption="Usage lines" empty="No usage in this period." columns={[
             { label: "Day", render: (l) => day(l.day) },
@@ -99,8 +103,17 @@ export default function UsagePage() {
             { label: "SKU", render: (l) => <code className="text-xs">{l.sku}</code> },
             { label: "Quantity", render: (l) => `${num(l.quantity)} ${l.unit}`, align: "right" },
             { label: "Price", render: (l) => l.unit_price === null ? "–" : <>{money(l.unit_price)} / {l.pricing_unit}{l.contract_price && <p className="text-xs text-teal">contract price</p>}</>, align: "right" },
-            { label: "Amount", render: (l) => money(l.amount), align: "right" },
+            { label: "Amount", render: (l) => l.rating === "pending" ? <span className="text-amber-800">pending</span> : money(l.amount), align: "right" },
           ]} />
+          {!contract && card.data && card.data.prices.length > 0 && <>
+            <h2 className="mb-2 mt-6 text-base font-semibold">Rate card</h2>
+            <p className="mb-2 text-sm text-muted">From the billing platform{card.data.synced_at ? `, synced ${when(card.data.synced_at)}` : ""}. Your organisation’s own prices replace list prices.</p>
+            <Table rows={card.data.prices} caption="Rate card" columns={[
+              { label: "SKU", render: (p) => <code className="text-xs">{p.sku}</code> },
+              { label: "Meter", render: (p) => p.meter.replace(/_/g, " ") },
+              { label: "Price", render: (p) => <>{money(p.unit_price, p.currency)} / {p.pricing_unit}{p.contract_price && <p className="text-xs text-teal">your price</p>}</>, align: "right" },
+            ]} />
+          </>}
         </>
       )}
     </>

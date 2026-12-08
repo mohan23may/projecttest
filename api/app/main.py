@@ -7,7 +7,7 @@ from fastapi.responses import JSONResponse
 from . import catalogue, config, seed
 from .adapters.registry import get_registry
 from .db import Base, SessionLocal, engine
-from .routers import api_keys, datasets, endpoints, evaluations, internal, models, playground, projects, training_jobs, usage
+from .routers import api_keys, bare_metal, datasets, endpoints, evaluations, internal, models, playground, projects, training_jobs, usage
 from .services import registry_sync  # noqa: F401  (registers the stage mirror)
 from .workers import reconciler
 
@@ -26,6 +26,12 @@ async def lifespan(app: FastAPI):
         worker[1].set()
 
 
+_LOCAL = [n for n, a in (("STORAGE_ADAPTER", config.STORAGE_ADAPTER), ("TRAINING_ADAPTER", config.TRAINING_ADAPTER),
+                          ("SERVING_ADAPTER", config.SERVING_ADAPTER), ("GATEWAY_ADAPTER", config.GATEWAY_ADAPTER)) if a == "local"]
+if _LOCAL and config.AUTH_MODE != "mock":
+    # The local adapters run code and read files on this machine: development only (docs/RUN-LOCALLY.md).
+    raise RuntimeError(f"{', '.join(_LOCAL)}=local needs AUTH_MODE=mock; local adapters are for development only")
+
 app = FastAPI(title="Sharon AI Cloud console API (prototype)", version="0.1.0", lifespan=lifespan)
 app.add_middleware(CORSMiddleware, allow_origins=config.CORS_ORIGINS, allow_methods=["*"], allow_headers=["*"],
                    expose_headers=["X-FOCUS-Version", "X-Data-As-Of", "Content-Disposition"])
@@ -39,7 +45,8 @@ app.include_router(datasets.router)
 app.include_router(training_jobs.router)
 app.include_router(evaluations.router)
 app.include_router(usage.router)
-if config.AUTH_MODE == "mock" and all(a == "mock" for a in (
+app.include_router(bare_metal.router)
+if config.AUTH_MODE == "mock" and all(a in ("mock", "local") for a in (
         config.STORAGE_ADAPTER, config.SERVING_ADAPTER, config.GATEWAY_ADAPTER, config.TRAINING_ADAPTER,
         config.EVAL_ADAPTER, config.METERING_ADAPTER)):
     from .routers import dev

@@ -97,6 +97,9 @@ def get_serving() -> ServingAdapter:
     if _instance is None:
         if config.SERVING_ADAPTER == "mock":
             _instance = MockServing()
+        elif config.SERVING_ADAPTER == "local":
+            from .local_runtime import LocalServing
+            _instance = LocalServing()
         elif config.SERVING_ADAPTER == "rafay":
             _instance = NotBuiltServing("Rafay Token Factory adapter is blocked until Rafay supplies its API reference (SPEC.md 4)")
         else:

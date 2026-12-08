@@ -1,9 +1,12 @@
-"""Operator-only routes: onboard a customer and set its services (SPEC.md 15.6)."""
+"""Operator-only routes: onboard a customer and set its services (SPEC.md 15.6); run the usage collector and billing
+sync now instead of waiting for the reconciler (phase 5a)."""
 from fastapi import APIRouter, Depends
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .. import models, permissions as perm, schemas
+from ..adapters.billing import BillingAdapter, get_billing
+from ..adapters.metering import MeteringAdapter, get_metering
 from ..adapters.orchestration import OrchestrationAdapter, get_orchestration
 from ..auth import operator
 from ..db import get_db
@@ -43,3 +46,19 @@ def set_entitlements(org_id: str, body: schemas.EntitlementsIn, db: Session = De
         db.add(models.Entitlement(organisation_id=org_id, service_key=key))
     db.commit()
     return {"organisation_id": org_id, "services": sorted(wanted)}
+
+
+@router.post("/usage/collect")
+def collect_usage(body: schemas.CollectIn | None = None, db: Session = Depends(get_db),
+                  metering: MeteringAdapter = Depends(get_metering), billing: BillingAdapter = Depends(get_billing)):
+    """Copy usage events, prices and rated lines now. Idempotent: running it twice changes nothing."""
+    from ..services import ledger
+    body = body or schemas.CollectIn()
+    return ledger.run(db, metering, billing, body.organisation_ids, body.start, body.end)
+
+
+@router.get("/runtimes")
+def runtimes():
+    """Connection check for every configured runtime (RUNTIME_URLS): health, models, documented metrics."""
+    from ..adapters import runtimes as rt
+    return {"runtimes": rt.probe_all(), "known_kinds": sorted(rt.PROFILES)}

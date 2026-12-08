@@ -36,7 +36,7 @@ def _free_quota(db: Session, org: models.Organisation, exclude_project_id: str |
 def organisation(user=Depends(current_user), db: Session = Depends(get_db)):
     org = db.get(models.Organisation, user.organisation_id)
     return {"id": org.id, "name": org.name, "billing_mode": org.billing_mode,
-            "gpu_quota_total": org.gpu_quota_total, "gpu_quota_free": _free_quota(db, org)}
+            "gpu_quota_total": org.gpu_quota_total, "gpu_quota_free": _free_quota(db, org), "is_org_admin": user.is_org_admin}
 
 
 @router.get("/organisation/entitlements")

@@ -79,7 +79,7 @@ def test_upload_returns_a_presigned_url_and_validates(client, project):
     st.get_storage().put(r["uri"], GOOD)
     done = client.post(f"/v1/datasets/{r['id']}/complete", params=q(project), headers=DEV).json()
     assert done["status"] == "ready" and done["rows"] == 3 and done["size_bytes"] == len(GOOD)
-    assert done["validation"]["shape"] == {"chat": 2, "completion": 1}
+    assert done["validation"]["shape"] == {"chat": 2, "completion": 1, "text": 0}
 
 
 def test_invalid_rows_are_reported_by_line_without_content(client, project):

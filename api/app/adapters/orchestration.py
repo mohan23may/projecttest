@@ -1,4 +1,5 @@
 """OrchestrationAdapter (SPEC.md 15.7). The mock stands in for Rafay."""
+import time
 import uuid
 from typing import Protocol
 
@@ -14,13 +15,20 @@ class OrchestrationAdapter(Protocol):
     def set_quota(self, project_id: str, gpus: int) -> None: ...
     def bind_group(self, project_id: str, principal: str, role: str) -> None: ...
     def unbind_group(self, project_id: str, principal: str, role: str) -> None: ...
+    def allocate_bare_metal(self, org_id: str, project_id: str, allocation_id: str, gpu_type: str, nodes: int) -> str: ...
+    def release_bare_metal(self, external_id: str) -> None: ...
 
 
 class MockOrchestration:
-    """Records calls so tests can assert on them. Every method is idempotent."""
+    """Records calls so tests can assert on them. Every method is idempotent.
 
-    def __init__(self) -> None:
+    Bare-metal allocations keep their lifecycle times, which the mock metering reports as node-seconds the way Rafay
+    Usage Metering would (no GPU metrics involved, SPEC.md 16.4)."""
+
+    def __init__(self, clock=time.time) -> None:
         self.calls: list[tuple] = []
+        self.clock = clock
+        self.allocations: dict[str, dict] = {}
 
     def _rec(self, *call) -> None:
         self.calls.append(call)
@@ -51,6 +59,20 @@ class MockOrchestration:
 
     def unbind_group(self, project_id, principal, role):
         self._rec("unbind_group", project_id, principal, role)
+
+    def allocate_bare_metal(self, org_id, project_id, allocation_id, gpu_type, nodes):
+        self._rec("allocate_bare_metal", org_id, project_id, allocation_id, gpu_type, nodes)
+        external_id = "rafay-bm-" + allocation_id[:8]
+        self.allocations.setdefault(external_id, {"organisation_id": org_id, "project_id": project_id,
+                                                  "allocation_id": allocation_id, "gpu_type": gpu_type, "nodes": nodes,
+                                                  "allocated_at": self.clock(), "released_at": None})
+        return external_id
+
+    def release_bare_metal(self, external_id):
+        self._rec("release_bare_metal", external_id)
+        a = self.allocations.get(external_id)
+        if a is not None and a["released_at"] is None:
+            a["released_at"] = self.clock()
 
 
 class RafayOrchestration:

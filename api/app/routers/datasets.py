@@ -32,11 +32,34 @@ def load_dataset(db: Session, project: models.Project, dataset_id: str) -> model
     return d
 
 
+def _convert(storage: StorageAdapter, d: models.Dataset) -> dict:
+    """`documents` datasets: turn the uploaded file into training text next to it (`<id>.jsonl`)."""
+    import json
+    import zipfile
+    from pathlib import PurePosixPath
+    from ..services import documents
+    source = d.uri
+    raw = storage.read_bytes(source)
+    if raw is None:
+        perm.deny("upload_missing", "Nothing has been uploaded to the dataset's location yet", 409)
+    try:
+        records, report = documents.convert(PurePosixPath(source).name, raw)
+    except (ValueError, OSError, zipfile.BadZipFile) as e:          # a broken zip, too many files
+        perm.deny("invalid_upload", str(e), 422)
+    d.uri = source.rsplit("/", 1)[0] + ".jsonl"
+    storage.put(d.uri, "\n".join(json.dumps(r, ensure_ascii=False) for r in records).encode())
+    d.format = "jsonl"
+    return {"source_uri": source, **report}
+
+
 def _validate(db: Session, storage: StorageAdapter, d: models.Dataset) -> None:
+    source = _convert(storage, d) if d.format == "documents" else None
     size = storage.size(d.uri)
     if size is None:
         perm.deny("upload_missing", "Nothing has been uploaded to the dataset's location yet", 409)
     result = validate_jsonl(storage.read_lines(d.uri))
+    if source is not None:
+        result["documents"] = source
     d.size_bytes, d.rows, d.validation = size, result["valid_rows"], result
     d.status = "ready" if result["error_count"] == 0 else "invalid"
 
@@ -66,7 +89,17 @@ def create_dataset(project_id: str, body: schemas.DatasetIn, user=Depends(curren
     db.add(d)
     db.flush()
     upload = None
-    if body.uri is None:
+    if body.format == "documents":
+        from pathlib import PurePosixPath
+        from ..services.documents import DOCUMENT_EXTENSIONS
+        name = PurePosixPath((body.filename or "").replace("\\", "/")).name
+        ext = PurePosixPath(name).suffix.lower()
+        if ext not in DOCUMENT_EXTENSIONS or body.uri is not None:
+            perm.deny("invalid_request", f"documents need a filename ending in one of {sorted(DOCUMENT_EXTENSIONS)}", 422)
+        d.uri = f"{prefix}datasets/{d.id}/source{ext}"
+        target = storage.upload_url(d.uri)
+        upload = {"url": target.url, "method": "PUT", "expires_at": target.expires_at}
+    elif body.uri is None:
         d.uri = f"{prefix}datasets/{d.id}.jsonl"
         target = storage.upload_url(d.uri)
         upload = {"url": target.url, "method": "PUT", "expires_at": target.expires_at}

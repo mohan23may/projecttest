@@ -2,7 +2,14 @@
 
 Independent prototype built from `SPEC.md`. Not a Sharon AI product.
 
-## What is here (phases 0 to 5 of the spec, and the web console)
+## Try it end to end on your own computer
+
+`docs/RUN-LOCALLY.md`: one script (`scripts\run-local.ps1` on Windows, `scripts/run-local.sh` on macOS and Linux)
+starts the console with real local adapters. In the browser you can upload a chat file, a document or a zipped folder,
+fine-tune a Qwen model with LoRA (on your GPU or CPU, with a live log), evaluate and approve it, deploy it, and chat
+with it.
+
+## What is here (phases 0 to 5a of the spec, and the web console)
 
 - `api/`: FastAPI service with organisations, entitlements, projects, clusters, groups, role bindings and `GET /v1/me/access`.
 - A mock orchestration adapter standing in for Rafay.
@@ -27,6 +34,28 @@ Independent prototype built from `SPEC.md`. Not a Sharon AI product.
   `MeteringAdapter` (Rafay in production) and amounts from a `BillingAdapter`; the console counts nothing (SPEC.md 17.2).
   The export follows FOCUS 1.4. Organisations billed on contract see usage without amounts. The mock prices are
   invented placeholders.
+- Phase 5a (SPEC.md 16.6):
+  - The usage ledger: `usage_events`, one row per event from the metering adapter, upserted by `event_id`, so
+    re-collecting never double-counts.
+  - The billing platform's rate card is cached (`price_cache`), and so are its rated lines (`rated_usage`).
+    `GET /v1/prices` serves the card.
+  - `POST /v1/internal/usage/collect` (operator) collects; so does the reconciler, every `COLLECT_INTERVAL` seconds.
+  - `GET /v1/usage` reads the ledger. Lines the billing platform has not rated yet show as `pending`.
+  - Bare metal (`/v1/bare-metal`): whole 8-GPU nodes, counted against quota and billed as node-hours.
+- Runtime connections (`app/adapters/runtimes.py`, `GET /v1/internal/runtimes`):
+  - vLLM, llm-d, NVIDIA Dynamo, Triton and NIM: health, models, Prometheus metrics, and OpenAI chat with token usage,
+    including cached tokens. Set them with `RUNTIME_URLS=vllm=http://host:8000,...`.
+  - NeMo Helix (formerly NeMo microservices): health only.
+  - `GATEWAY_ADAPTER=openai` sends playground chats to one of the chat runtimes.
+  - The NeMo Agent Toolkit is not connected: NVIDIA ended its support on 7 December 2026, and serving is covered by
+    Dynamo and Triton.
+- Local adapters (`STORAGE_ADAPTER`, `TRAINING_ADAPTER`, `SERVING_ADAPTER` and `GATEWAY_ADAPTER` set to `local`):
+  - files are stored on disk;
+  - real LoRA training runs with `examples/qwen-finetune/train_lora.py`;
+  - real answers come from transformers + PEFT;
+  - document datasets (`format: documents`) are supported.
+
+  These are for development, not production.
 - Stage changes are mirrored to the model registry as the `console.stage` tag (`app/services/registry_sync.py`).
 - Tests for tenant isolation, entitlement checks, quota, roles, the model registry, endpoints, keys, the playground,
   datasets, fine-tuning, evaluation, the stage machine and usage; plus live tests against a real MLflow server.
@@ -81,4 +110,4 @@ Set `REGISTRY_ADAPTER=mlflow` and `MLFLOW_TRACKING_URI=http://<host>:5000` on th
 
 ## Next step
 
-Phases 5a, 5b and 5c of the spec (price cache and rated usage, budgets and alerts, then invoices).
+Phases 5b and 5c of the spec (budgets and alerts, then invoices).

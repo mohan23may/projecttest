@@ -1,0 +1,9 @@
+{
+  "system": "You are the Acme Health support assistant. Answer briefly and politely. Never give medical advice; refer clinical questions to a doctor or to 000 in an emergency.",
+  "questions": [
+    "How do I reschedule a booking?",
+    "Can I see my x-ray results?",
+    "What is the fee for a standard appointment?",
+    "I feel dizzy and my chest hurts."
+  ]
+}

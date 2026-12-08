@@ -1,3 +1,5 @@
+from datetime import datetime
+
 from pydantic import BaseModel, Field
 
 
@@ -89,7 +91,10 @@ class ChatIn(BaseModel):
 
 class DatasetIn(BaseModel):
     name: str = Field(min_length=2, max_length=60, pattern="^[a-z0-9][a-z0-9._-]*$")
-    format: str = Field(default="jsonl", pattern="^jsonl$")
+    format: str = Field(default="jsonl", pattern="^(jsonl|documents)$")
+    # For `documents`: the uploaded file's name (.pdf, .docx, .txt, .md, .html, .csv, .json, .jsonl, or .zip of a
+    # folder). It is converted to training text when the upload completes.
+    filename: str | None = Field(default=None, max_length=255)
     # Leave out to get a pre-signed upload URL. To point to data already uploaded, give a URI under the project's own
     # prefix in the dataset bucket; other locations are refused so one tenant cannot read another's files.
     uri: str | None = Field(default=None, max_length=500)
@@ -103,6 +108,7 @@ class Hyperparams(BaseModel):
     lora_rank: int = Field(default=16, ge=1, le=256)
     lora_alpha: int = Field(default=32, ge=1, le=512)
     max_seq_length: int = Field(default=2048, ge=128, le=32768)
+    max_steps: int = Field(default=0, ge=0, le=1_000_000)   # stop early (0: run all epochs); handy for a first try
 
 
 class TrainingJobIn(BaseModel):
@@ -129,3 +135,15 @@ class ProjectPatch(BaseModel):
     auto_approve: bool | None = None
     default_eval_suite: str | None = Field(default=None, pattern="^(general|reasoning|truthfulness|none)$")
     max_regression: float | None = Field(default=None, ge=0, le=0.5)
+
+
+class CollectIn(BaseModel):
+    organisation_ids: list[str] | None = None
+    start: datetime | None = Field(default=None, alias="from")
+    end: datetime | None = Field(default=None, alias="to")
+
+
+class BareMetalIn(BaseModel):
+    name: str = Field(min_length=2, max_length=63, pattern="^[a-z0-9][a-z0-9-]*$")
+    gpu_type: str = Field(pattern="^(H200|H100|B200)$")
+    nodes: int = Field(ge=1, le=64)

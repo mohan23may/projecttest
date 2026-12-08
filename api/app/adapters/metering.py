@@ -1,9 +1,11 @@
 """MeteringAdapter (SPEC.md 17.6). Usage is counted by Rafay, not by the console (17.2):
 compute usage comes from Rafay Usage Metering, token usage from Rafay Token Factory.
 
-The mock plays Rafay: it reads what the mock gateway, serving and training systems recorded, and returns usage lines
-split by UTC day.
+The mock plays Rafay: it reads what the mock gateway, serving, training and orchestration systems recorded, and
+returns usage lines split by UTC day. Each line carries an idempotency key (`event_id`, SPEC.md 16.6): the same
+resource, meter, SKU and day always has the same key, and its quantity grows until the day ends.
 """
+import hashlib
 import time
 from collections import defaultdict
 from dataclasses import dataclass
@@ -21,12 +23,20 @@ class UsageLine:
     project_id: str
     service_key: str
     resource_id: str          # console id of the endpoint or training job
-    meter: str                # gpu_seconds | input_tokens | cache_read_input_tokens | output_tokens (SPEC.md 16.6, 17.4)
+    meter: str                # node_seconds | gpu_seconds | input_tokens | cache_read_input_tokens | output_tokens (16.6, 17.4)
     quantity: float
-    unit: str                 # GPU-seconds | tokens
+    unit: str                 # node-seconds | GPU-seconds | tokens
     sku: str
     ts_start: datetime
     ts_end: datetime
+    event_id: str = ""        # idempotency key from the metering system; derived by `event_key` when not given
+
+
+def event_key(line: UsageLine) -> str:
+    if line.event_id:
+        return line.event_id
+    raw = "|".join([line.organisation_id, line.project_id, line.resource_id, line.meter, line.sku, line.ts_start.isoformat()])
+    return "ue_" + hashlib.sha256(raw.encode()).hexdigest()[:32]
 
 
 @dataclass(frozen=True)
@@ -66,9 +76,18 @@ class MockMetering:
         return get_gateway(), get_serving(), get_training()
 
     def compute_usage(self, org_id, start, end):
+        from .orchestration import get_orchestration
         _, serving, training = self._systems()
         s, e = start.timestamp(), end.timestamp()
         lines = []
+        orch = get_orchestration()
+        for external_id, a in getattr(orch, "allocations", {}).items():   # bare metal: allocation time, whole nodes
+            if a["organisation_id"] != org_id:
+                continue
+            stop = a["released_at"] or orch.clock()
+            for x, y in split_by_day(a["allocated_at"], stop, s, e):
+                lines.append(UsageLine(org_id, a["project_id"], "bare_metal", a["allocation_id"], "node_seconds",
+                                       (y - x) * a["nodes"], "node-seconds", f"node.{a['gpu_type']}.bare_metal", _dt(x), _dt(y)))
         for ep in getattr(serving, "endpoints", {}).values():            # dedicated and batch endpoints: GPU time held
             spec = ep["spec"]
             if spec.organisation_id != org_id or spec.type == "serverless":

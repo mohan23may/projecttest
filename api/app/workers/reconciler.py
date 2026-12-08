@@ -4,11 +4,13 @@ import logging
 import threading
 import time
 
+from ..adapters.billing import get_billing
 from ..adapters.evaluation import get_eval
+from ..adapters.metering import get_metering
 from ..adapters.registry import get_registry
 from ..adapters.training import get_training
 from ..db import SessionLocal
-from ..services import evaluation, training
+from ..services import evaluation, ledger, training
 
 log = logging.getLogger("reconciler")
 
@@ -16,7 +18,9 @@ log = logging.getLogger("reconciler")
 def run_once() -> int:
     with SessionLocal() as db:
         done = training.reconcile_all(db, get_training(), get_registry(), get_eval())
-        return done + evaluation.reconcile_all(db, get_eval())
+        done += evaluation.reconcile_all(db, get_eval())
+        ledger.maybe_run(db, get_metering(), get_billing(), time.time())   # usage ledger and billing copies (5a)
+        return done
 
 
 def loop(interval: float, stop: threading.Event) -> None:

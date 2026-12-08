@@ -21,11 +21,13 @@ def _check(record) -> str | None:
         return None
     if isinstance(record.get("prompt"), str) and isinstance(record.get("completion"), str):
         return None
-    return "expected `messages`, or `prompt` and `completion`"
+    if isinstance(record.get("text"), str) and record["text"].strip():
+        return None
+    return "expected `messages`, `prompt` and `completion`, or `text`"
 
 
 def validate_jsonl(lines: Iterable[str]) -> dict:
-    rows, errors, error_count, shape = 0, [], 0, {"chat": 0, "completion": 0}
+    rows, errors, error_count, shape = 0, [], 0, {"chat": 0, "completion": 0, "text": 0}
     for number, line in enumerate(lines, start=1):
         if not line.strip():
             continue
@@ -40,7 +42,7 @@ def validate_jsonl(lines: Iterable[str]) -> dict:
                 errors.append({"line": number, "reason": problem})
             continue
         rows += 1
-        shape["chat" if "messages" in record else "completion"] += 1
+        shape["chat" if "messages" in record else "completion" if "prompt" in record else "text"] += 1
     if rows == 0 and not error_count:
         errors.append({"line": 0, "reason": "file is empty"})
         error_count = 1

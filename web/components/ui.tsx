@@ -97,3 +97,28 @@ export function StatTile({ label, value, note }: { label: string; value: React.R
     </div>
   );
 }
+
+export const inputCls = "mt-1 w-full rounded-md border border-line bg-white px-2 py-1.5 text-sm focus:border-teal focus:outline-none";
+
+export function Field({ label, htmlFor, hint, children }: { label: string; htmlFor: string; hint?: React.ReactNode; children: React.ReactNode }) {
+  return (
+    <div>
+      <label className="block text-sm font-medium" htmlFor={htmlFor}>{label}</label>
+      {children}
+      {hint && <p className="mt-1 text-xs text-muted">{hint}</p>}
+    </div>
+  );
+}
+
+export function Progress({ value, label }: { value: number; label: string }) {
+  const pct = Math.max(0, Math.min(100, value));
+  return (
+    <div>
+      <div className="h-2.5 overflow-hidden rounded bg-grid" role="progressbar" aria-label={label} aria-valuenow={Math.round(pct)}
+        aria-valuemin={0} aria-valuemax={100}>
+        <div className="h-full rounded bg-mark transition-[width]" style={{ width: `${pct}%` }} />
+      </div>
+      <p className="mt-1 text-xs text-muted tabular">{label}</p>
+    </div>
+  );
+}

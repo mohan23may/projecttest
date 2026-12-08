@@ -6,7 +6,8 @@ import { useProject } from "@/lib/project";
 import { useLoad } from "@/lib/useLoad";
 import { Badge, Card, PageHeader, StatTile } from "@/components/ui";
 
-const STAGES = ["Dataset", "Fine-tune", "Evaluate", "Register", "Deploy", "Usage"];
+const STAGES = [["Upload a dataset", "datasets"], ["Fine-tune", "jobs"], ["Evaluate and approve", "models"],
+  ["Deploy", "endpoints"], ["Chat", "playground"], ["Usage", "usage"]];
 
 export default function Home() {
   const { project, can } = useProject();
@@ -20,9 +21,11 @@ export default function Home() {
     <>
       <PageHeader title={project.name} subtitle={`${project.environment} · ${project.services.join(", ")} · ${project.clusters.map((c) => c.name).join(", ") || "serverless only"}`} />
       <ol className="mb-6 grid grid-cols-6 overflow-hidden rounded-lg border border-line bg-white text-sm" aria-label="Model lifecycle">
-        {STAGES.map((s, i) => (
-          <li key={s} className="border-r border-line px-3 py-3 last:border-0">
-            <span className="text-xs text-muted">{i + 1}</span> <span className="font-medium text-ink">{s}</span>
+        {STAGES.map(([s, href], i) => (
+          <li key={s} className="border-r border-line last:border-0">
+            <Link href={`/p/${project.id}/${href}`} className="block h-full px-3 py-3 hover:bg-ground">
+              <span className="text-xs text-muted">{i + 1}</span> <span className="font-medium text-teal underline-offset-2 hover:underline">{s}</span>
+            </Link>
           </li>
         ))}
       </ol>

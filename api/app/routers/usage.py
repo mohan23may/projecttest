@@ -13,8 +13,6 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .. import models, permissions as perm
-from ..adapters.billing import BillingAdapter, get_billing
-from ..adapters.metering import MeteringAdapter, get_metering
 from ..auth import current_user
 from ..db import get_db
 from ..services import usage as svc
@@ -46,30 +44,28 @@ def _scope(db: Session, user: models.User, project_id: str | None) -> set[str]:
     return set(db.scalars(select(models.Project.id).where(models.Project.organisation_id == user.organisation_id)))
 
 
-def _report(db, user, project_id, start, end, metering, billing):
+def _report(db, user, project_id, start, end):
     projects = _scope(db, user, project_id)
     start, end = _window(start, end)
     org = db.get(models.Organisation, user.organisation_id)
-    return svc.report(db, metering, billing, org, projects, start, end), org
+    return svc.report(db, org, projects, start, end), org
 
 
 @router.get("/usage")
 def usage(project_id: str | None = None, start: datetime | None = Query(default=None, alias="from"),
           end: datetime | None = Query(default=None, alias="to"),
           group_by: str = Query(default="sku", pattern="^(sku|service|resource|day|project|meter)$"),
-          user=Depends(current_user), db: Session = Depends(get_db),
-          metering: MeteringAdapter = Depends(get_metering), billing: BillingAdapter = Depends(get_billing)):
-    rep, _ = _report(db, user, project_id, start, end, metering, billing)
+          user=Depends(current_user), db: Session = Depends(get_db)):
+    rep, _ = _report(db, user, project_id, start, end)
     return {**rep, "group_by": group_by, "groups": svc.group(rep["lines"], group_by)}
 
 
 @router.get("/usage/export")
 def export(project_id: str | None = None, start: datetime | None = Query(default=None, alias="from"),
            end: datetime | None = Query(default=None, alias="to"), format: str = Query(default="csv", pattern="^(csv|focus)$"),
-           user=Depends(current_user), db: Session = Depends(get_db),
-           metering: MeteringAdapter = Depends(get_metering), billing: BillingAdapter = Depends(get_billing)):
+           user=Depends(current_user), db: Session = Depends(get_db)):
     """`csv`: one row per usage line. `focus`: FinOps FOCUS columns, one row per SKU, project and day (SPEC.md 17.4)."""
-    rep, org = _report(db, user, project_id, start, end, metering, billing)
+    rep, org = _report(db, user, project_id, start, end)
     if format == "focus":
         rows = svc.focus_rows(rep, org)
         columns = list(rows[0]) if rows else ["BillingAccountId", "SubAccountId", "ServiceCategory", "SkuId", "ConsumedQuantity",
@@ -83,7 +79,13 @@ def export(project_id: str | None = None, start: datetime | None = Query(default
     writer = csv.DictWriter(buf, fieldnames=columns, extrasaction="ignore")
     writer.writeheader()
     writer.writerows(rows)
-    headers = {"Content-Disposition": f'attachment; filename="usage-{format}.csv"', "X-Data-As-Of": rep["data_as_of"]}
+    headers = {"Content-Disposition": f'attachment; filename="usage-{format}.csv"', "X-Data-As-Of": rep["data_as_of"] or ""}
     if format == "focus":
         headers["X-FOCUS-Version"] = svc.FOCUS_VERSION
     return Response(buf.getvalue(), media_type="text/csv", headers=headers)
+
+
+@router.get("/prices")
+def prices(user=Depends(current_user), db: Session = Depends(get_db)):
+    """The rate card from the billing platform, as last synced. Contract customers see none (SPEC.md 17.5)."""
+    return svc.rate_card(db, db.get(models.Organisation, user.organisation_id))

@@ -302,3 +302,83 @@ class EndpointCanary(Base):
     stable_version_id: Mapped[str] = mapped_column(ForeignKey("model_versions.id"))
     started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
     started_by: Mapped[str] = mapped_column(String)
+
+
+class BareMetalAllocation(Base):
+    """Whole GPU servers ordered through the OrchestrationAdapter (SPEC.md 16.2, 17.2: the console orders and shows
+    status; Rafay runs the lifecycle). Billed on allocation time as node-seconds, never on GPU metrics (16.4)."""
+    __tablename__ = "bare_metal_allocations"
+    id: Mapped[str] = mapped_column(String, primary_key=True, default=_id)
+    organisation_id: Mapped[str] = mapped_column(ForeignKey("organisations.id"), index=True)
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id"), index=True)
+    name: Mapped[str] = mapped_column(String)
+    gpu_type: Mapped[str] = mapped_column(String)
+    nodes: Mapped[int] = mapped_column(Integer)
+    gpus_per_node: Mapped[int] = mapped_column(Integer, default=8)
+    status: Mapped[str] = mapped_column(String, default="allocated")   # allocated | released
+    external_id: Mapped[str | None] = mapped_column(String, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    created_by: Mapped[str] = mapped_column(String)
+    released_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class UsageEvent(Base):
+    """The Sharon AI usage ledger (SPEC.md 16.6; project document 2.1 and F.5). A copy of what the MeteringAdapter
+    reports (Rafay Usage Metering and Token Factory), keyed by `event_id` so collecting the same event again changes
+    nothing but its latest quantity. The console does not count usage itself (17.2)."""
+    __tablename__ = "usage_events"
+    event_id: Mapped[str] = mapped_column(String, primary_key=True)
+    organisation_id: Mapped[str] = mapped_column(ForeignKey("organisations.id"), index=True)
+    project_id: Mapped[str] = mapped_column(String, index=True)
+    service_key: Mapped[str] = mapped_column(String)
+    resource_id: Mapped[str] = mapped_column(String)
+    meter: Mapped[str] = mapped_column(String)          # node_seconds | gpu_seconds | input_tokens | ...
+    quantity: Mapped[str] = mapped_column(String)       # decimal as text, exact
+    unit: Mapped[str] = mapped_column(String)
+    sku: Mapped[str] = mapped_column(String)
+    ts_start: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    ts_end: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    source: Mapped[str] = mapped_column(String)         # compute | tokens (which metering call reported it)
+    collected_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class PriceCache(Base):
+    """Read-only copy of SKU prices from the billing platform (SPEC.md 16.6). `organisation_id` is set for a price
+    that applies to one organisation only."""
+    __tablename__ = "price_cache"
+    id: Mapped[str] = mapped_column(String, primary_key=True, default=_id)
+    organisation_id: Mapped[str | None] = mapped_column(ForeignKey("organisations.id"), nullable=True, index=True)
+    sku: Mapped[str] = mapped_column(String, index=True)
+    meter: Mapped[str] = mapped_column(String)
+    pricing_unit: Mapped[str] = mapped_column(String)
+    units_per_pricing_unit: Mapped[int] = mapped_column(Integer)
+    unit_price: Mapped[str] = mapped_column(String)     # decimal as text
+    currency: Mapped[str] = mapped_column(String)
+    valid_from: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    valid_to: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    synced_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class RatedUsage(Base):
+    """Read-only copy of rated lines from the billing platform (SPEC.md 16.6), one row per usage event."""
+    __tablename__ = "rated_usage"
+    event_id: Mapped[str] = mapped_column(String, primary_key=True)
+    organisation_id: Mapped[str] = mapped_column(ForeignKey("organisations.id"), index=True)
+    sku: Mapped[str] = mapped_column(String)
+    pricing_quantity: Mapped[str] = mapped_column(String)
+    pricing_unit: Mapped[str] = mapped_column(String)
+    unit_price: Mapped[str] = mapped_column(String)
+    contract_price: Mapped[bool] = mapped_column(default=False)
+    amount: Mapped[str] = mapped_column(String)
+    currency: Mapped[str] = mapped_column(String)
+    synced_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class UsageSyncState(Base):
+    """When usage, prices and rated lines were last copied for an organisation, for the "data as of" times."""
+    __tablename__ = "usage_sync_state"
+    organisation_id: Mapped[str] = mapped_column(ForeignKey("organisations.id"), primary_key=True)
+    usage_as_of: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    usage_collected_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    prices_synced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    rated_synced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
