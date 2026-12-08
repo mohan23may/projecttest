@@ -17,7 +17,7 @@ API and to the console's **AI gateway** screen.
 | A1.19 Model routing | Route by task and cost with fall-back chains; a rule change needs no client change | `/v1/inference/routes` (`model: route/<name>`) | Routing and fallback |
 | A1.20 API breadth | OpenAI Chat Completions and Responses, Anthropic Messages, structured output, tools, embeddings, rerank | `/v1/inference/chat/completions`, `/responses`, `/anthropic/v1/messages`, `/embeddings`, `/rerank` | Connect (base URL, formats, code) |
 | 3.6 NeMo Guardrails (option) | Content controls in front of endpoints | `/v1/gateway/guardrails`, `/guardrails/test`, `/config` | Guardrails |
-| Observability (section 14.5 tests) | Throughput, latency, errors per model | `/v1/gateway/analytics`, `/v1/deployments/{id}/metrics` | Overview; deployment detail |
+| Observability (section 14.5 tests; A1.23, F.6) | Throughput, latency, errors per model; GPU utilisation (busy = DCGM SM active) and idle cost per deployment; tokens per GPU-hour and cost per million tokens against the serverless price of the same tokens | `/v1/gateway/analytics`, `/v1/deployments/{id}/metrics`, `/v1/utilisation`, `/v1/utilisation/tokens` (operators: `/v1/internal/fleet/utilisation`, `/token-economics`; see `docs/FLEET.md`) | Overview; deployment detail |
 
 What the gateway records per request is counts and timings only (tokens, latency, time to first token, service tier,
 refusal code). Prompts and outputs are never stored (house rule 3).

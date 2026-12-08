@@ -11,7 +11,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from ... import models as core, permissions as perm
+from ... import config, models as core, permissions as perm
 from ...auth import current_user, operator
 from ...db import get_db
 from ...routers.common import MAX_LIMIT, audit, page
@@ -327,9 +327,20 @@ def get_host(host_id: str, db: Session = Depends(get_db)):
     h = _host(db, host_id)
     events = db.scalars(select(HostEvent).where(HostEvent.host_id == h.id).order_by(HostEvent.seq))
     runs = db.scalars(select(BurnInResult).where(BurnInResult.host_id == h.id).order_by(BurnInResult.at))
-    return {**host_out(h),
+    return {**host_out(h), "location": _location(db, h.id),
             "events": [{"from": e.from_state, "to": e.to_state, "reason": e.reason, "at": _iso(e.at)} for e in events],
             "burn_in": [{"suite": r.suite, "passed": r.passed, "checks": r.checks, "at": _iso(r.at)} for r in runs]}
+
+
+def _location(db: Session, host_id: str) -> dict | None:
+    """Site, room, rack and U position from DCIM (docs/FLEET.md); None until the host is in the DCIM layout."""
+    from ..fleet import facility
+    loc = facility.host_location(db, host_id)
+    if loc is None and config.DCIM_ADAPTER == "mock":
+        facility.ensure(db)                     # the mock layout places new inventory hosts on read
+        db.commit()
+        loc = facility.host_location(db, host_id)
+    return loc
 
 
 @internal.post("/hosts/import", status_code=201)

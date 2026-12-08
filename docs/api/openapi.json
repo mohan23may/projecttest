@@ -2149,6 +2149,39 @@
         "title": "QuotaIn",
         "type": "object"
       },
+      "RackIn": {
+        "additionalProperties": false,
+        "properties": {
+          "inlet_c": {
+            "anyOf": [
+              {
+                "maximum": 50.0,
+                "minimum": 5.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Inlet C"
+          },
+          "phase_skew": {
+            "anyOf": [
+              {
+                "maximum": 0.5,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Phase Skew"
+          }
+        },
+        "title": "RackIn",
+        "type": "object"
+      },
       "ReconcileIn": {
         "properties": {
           "day": {
@@ -2550,6 +2583,65 @@
           }
         },
         "title": "SovereigntyIn",
+        "type": "object"
+      },
+      "TelemetryIn": {
+        "additionalProperties": false,
+        "properties": {
+          "mem": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mem"
+          },
+          "sm": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sm"
+          },
+          "temp_add": {
+            "anyOf": [
+              {
+                "maximum": 40.0,
+                "minimum": -20.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Temp Add"
+          },
+          "xid": {
+            "anyOf": [
+              {
+                "maximum": 100.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Xid"
+          }
+        },
+        "title": "TelemetryIn",
         "type": "object"
       },
       "TemplateParams": {
@@ -9183,6 +9275,583 @@
         ]
       }
     },
+    "/v1/internal/dcim/alerts": {
+      "get": {
+        "operationId": "alerts_v1_internal_dcim_alerts_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "severity",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^(critical|warning)$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Severity"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-operator-key",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "X-Operator-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Alerts",
+        "tags": [
+          "dcim (operator)"
+        ]
+      }
+    },
+    "/v1/internal/dcim/capacity": {
+      "get": {
+        "operationId": "capacity_v1_internal_dcim_capacity_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "gpu_type",
+            "required": false,
+            "schema": {
+              "default": "H200",
+              "title": "Gpu Type",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-operator-key",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "X-Operator-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Capacity",
+        "tags": [
+          "dcim (operator)"
+        ]
+      }
+    },
+    "/v1/internal/dcim/racks": {
+      "get": {
+        "operationId": "racks_v1_internal_dcim_racks_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "site_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Site Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-operator-key",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "X-Operator-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Racks",
+        "tags": [
+          "dcim (operator)"
+        ]
+      }
+    },
+    "/v1/internal/dcim/racks/{rack_id}": {
+      "get": {
+        "operationId": "rack_v1_internal_dcim_racks__rack_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "rack_id",
+            "required": true,
+            "schema": {
+              "title": "Rack Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-operator-key",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "X-Operator-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Rack",
+        "tags": [
+          "dcim (operator)"
+        ]
+      }
+    },
+    "/v1/internal/dcim/sites": {
+      "get": {
+        "operationId": "sites_v1_internal_dcim_sites_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-operator-key",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "X-Operator-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Sites",
+        "tags": [
+          "dcim (operator)"
+        ]
+      }
+    },
+    "/v1/internal/dcim/sync": {
+      "post": {
+        "description": "Pull sites, racks, devices and power feeds from the DCIM system (NetBox with DCIM_ADAPTER=netbox) and record\nwhat changed.",
+        "operationId": "sync_v1_internal_dcim_sync_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-operator-key",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "X-Operator-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Sync",
+        "tags": [
+          "dcim (operator)"
+        ]
+      }
+    },
+    "/v1/internal/dcim/sync-runs": {
+      "get": {
+        "operationId": "sync_runs_v1_internal_dcim_sync_runs_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-operator-key",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "X-Operator-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Sync Runs",
+        "tags": [
+          "dcim (operator)"
+        ]
+      }
+    },
+    "/v1/internal/fleet/tenants/{organisation_id}/utilisation": {
+      "get": {
+        "description": "One tenant's resources across all its projects (the customer view, for operations).",
+        "operationId": "tenant_utilisation_v1_internal_fleet_tenants__organisation_id__utilisation_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "organisation_id",
+            "required": true,
+            "schema": {
+              "title": "Organisation Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "days",
+            "required": false,
+            "schema": {
+              "default": 7,
+              "maximum": 90,
+              "minimum": 1,
+              "title": "Days",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-operator-key",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "X-Operator-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Tenant Utilisation",
+        "tags": [
+          "fleet (operator)"
+        ]
+      }
+    },
+    "/v1/internal/fleet/token-economics": {
+      "get": {
+        "description": "A1.23: tokens and revenue per GPU-hour per pool and model, serve-or-rent decision, P2 cost per million tokens,\nand the section 14.6 scenarios (`tps` and `price` change their inputs).",
+        "operationId": "token_economics_v1_internal_fleet_token_economics_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "days",
+            "required": false,
+            "schema": {
+              "default": 7,
+              "maximum": 90,
+              "minimum": 1,
+              "title": "Days",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "tps",
+            "required": false,
+            "schema": {
+              "default": 2500.0,
+              "exclusiveMinimum": 0,
+              "title": "Tps",
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "price",
+            "required": false,
+            "schema": {
+              "default": 0.6,
+              "minimum": 0,
+              "title": "Price",
+              "type": "number"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-operator-key",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "X-Operator-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Token Economics",
+        "tags": [
+          "fleet (operator)"
+        ]
+      }
+    },
+    "/v1/internal/fleet/utilisation": {
+      "get": {
+        "description": "Allocation and utilisation of the whole fleet, by pool, product, tenant and day, against the targets.",
+        "operationId": "fleet_utilisation_v1_internal_fleet_utilisation_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "days",
+            "required": false,
+            "schema": {
+              "default": 7,
+              "maximum": 90,
+              "minimum": 1,
+              "title": "Days",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "region",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Region"
+            }
+          },
+          {
+            "in": "query",
+            "name": "gpu_type",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Gpu Type"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-operator-key",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "X-Operator-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Fleet Utilisation",
+        "tags": [
+          "fleet (operator)"
+        ]
+      }
+    },
     "/v1/internal/inference/pools/{pool}": {
       "put": {
         "description": "Operator: resize a capacity pool (`shared:<model>`, `endpoint:<id>`), e.g. to drain it or for an overload test.",
@@ -13821,6 +14490,213 @@
         "summary": "Export",
         "tags": [
           "usage"
+        ]
+      }
+    },
+    "/v1/utilisation": {
+      "get": {
+        "description": "GPU-hours held and busy, cost and idle cost, per day and per resource, with a recommendation per resource.",
+        "operationId": "utilisation_v1_utilisation_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "days",
+            "required": false,
+            "schema": {
+              "default": 7,
+              "maximum": 90,
+              "minimum": 1,
+              "title": "Days",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Authorization",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Utilisation",
+        "tags": [
+          "utilisation"
+        ]
+      }
+    },
+    "/v1/utilisation/resources/{kind}/{resource_id}": {
+      "get": {
+        "description": "One resource: its GPUs now (per GPU) and an hourly series over the window.",
+        "operationId": "resource_v1_utilisation_resources__kind___resource_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "title": "Kind",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "resource_id",
+            "required": true,
+            "schema": {
+              "title": "Resource Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "days",
+            "required": false,
+            "schema": {
+              "default": 7,
+              "maximum": 90,
+              "minimum": 1,
+              "title": "Days",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Authorization",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Resource",
+        "tags": [
+          "utilisation"
+        ]
+      }
+    },
+    "/v1/utilisation/tokens": {
+      "get": {
+        "description": "Tokens per GPU-hour, cost per million output tokens, and the serverless cost of the same tokens, per\ndeployment and per serverless model.",
+        "operationId": "tokens_v1_utilisation_tokens_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "days",
+            "required": false,
+            "schema": {
+              "default": 7,
+              "maximum": 90,
+              "minimum": 1,
+              "title": "Days",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Authorization",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Tokens",
+        "tags": [
+          "utilisation"
         ]
       }
     },

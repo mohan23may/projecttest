@@ -111,6 +111,16 @@ assert exprs and all('namespace=~"$namespace"' in e for e in exprs), "every quer
 assert any("DCGM_" in e for e in exprs) and any("vllm:" in e for e in exprs)
 print(len(d["panels"]), "panels,", len(exprs), "queries")
 EOF
+run "fleet operator dashboard is valid and reads DCGM busy" "$PYTHON" - "$ROOT/deploy/components/platform-dashboards/manifests/fleet-operator.json" <<'EOF'
+import json, sys
+d = json.load(open(sys.argv[1]))
+assert [v["name"] for v in d["templating"]["list"]] == ["datasource", "model", "host"]
+assert "operator" in d["tags"] and "tenant" not in d["tags"]
+exprs = [t["expr"] for p in d["panels"] for t in p.get("targets", [])]
+assert exprs and all('Hostname=~"$host"' in e for e in exprs)
+assert any("DCGM_FI_PROF_SM_ACTIVE" in e for e in exprs) and any("changes(DCGM_FI_DEV_XID_ERRORS" in e for e in exprs)
+print(len(d["panels"]), "panels,", len(exprs), "queries")
+EOF
 
 # ---- 4. Schemas ------------------------------------------------------------------------------------------------
 step "CRDs of the pinned components"

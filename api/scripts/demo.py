@@ -12,6 +12,9 @@ What it creates (organisation "Harbour Bank", signed in as admin@harbourbank.tes
     "support-chat" that is left for you to promote or roll back
   - an API key
   - a second organisation, "Northwind Labs", billed on contract, so its usage shows without amounts
+  - project "risk-models" (bare metal, Kubernetes, GPU instances): an 8-GPU H200 server training for six days, a
+    Kubernetes cluster for four, and a half-H100 notebook instance left idle for two; the DCIM layout synced, an Xid
+    error on the server, and a warm rack inlet, so GPU utilisation, token economics and DCIM (docs/FLEET.md) have data
 
 The mock systems' clock is moved back with the development-only `PUT /v1/dev/clock` to create the history.
 """
@@ -133,7 +136,39 @@ def main() -> None:
              json={"name": "assistant", "type": "dedicated", "gpu_type": "H100", "gpus_per_replica": 2})
         clock(0)
 
-    print("7. Collect usage and sync prices from the billing platform (phase 5a)")
+    print("7. Fleet: bare metal, a Kubernetes cluster and a GPU instance; DCIM and telemetry")
+    org_id = call("GET", "/v1/organisation")["id"]
+    entitled = {e["key"] for e in call("GET", "/v1/organisation/entitlements") if e["entitled"]}
+    call("PUT", f"/v1/internal/organisations/{org_id}/entitlements", headers=OPERATOR,
+         json={"services": sorted(entitled | {"bare_metal", "k8s", "gpu_instances"})})
+    call("PUT", f"/v1/internal/platform/organisations/{org_id}/quotas", headers=OPERATOR,
+         json={"quotas": {"H200": 32, "H100": 16}})
+    risk = call("POST", "/v1/projects", json={
+        "name": "risk-models", "environment": "production", "gpu_quota": 20,
+        "services": ["bare_metal", "k8s", "gpu_instances"],
+        "grants": [{"principal_type": "group", "principal_id": groups["ML engineering"], "role": "developer"}]})
+    rq = {"project_id": risk["id"]}
+    clock(6)
+    server = call("POST", "/v1/bare-metal", params=rq, json={"name": "risk-train", "gpu_type": "H200", "nodes": 1})
+    clock(4)
+    k8s = call("POST", "/v1/platform/clusters", params=rq, json={"name": "risk-batch", "shape": "k8s-h200-small"})
+    clock(2)
+    vm = call("POST", "/v1/platform/instances", params=rq, json={"name": "analyst-notebook", "sku_id": "vm-h100-half"})
+    clock(0)
+    # Mock telemetry (development routes): the training server busy, the notebook forgotten, the cluster running hot.
+    pins = [(server["id"], {"sm": 0.78}), (vm["id"], {"sm": 0.03}), (k8s["id"], {"temp_add": 14})]
+    for rid, body in pins:
+        call("PUT", f"/v1/dev/fleet/telemetry/{rid}", json=body, ok=(200, 404))
+    call("POST", "/v1/internal/dcim/sync", headers=OPERATOR)
+    host = call("GET", f"/v1/bare-metal/{server['id']}", params=rq)["hosts"][0]
+    call("POST", "/v1/internal/bare-metal/health-events", headers=OPERATOR,
+         json={"events": [{"serial": host["serial"], "code": "XID_13", "gpu_index": 5}]})
+    where = call("GET", f"/v1/internal/bare-metal/hosts/{host['id']}", headers=OPERATOR).get("location") or {}
+    if where.get("rack_id"):
+        call("PUT", f"/v1/dev/fleet/racks/{where['rack_id']}", json={"inlet_c": 28.5}, ok=(200, 404))
+        print(f"   {host['name']} sits in {where['site']}, {where['room']}, rack {where['rack']}, U{where['position']}")
+
+    print("8. Collect usage and sync prices from the billing platform (phase 5a)")
     call("POST", "/v1/internal/usage/collect", headers=OPERATOR, json={})
 
     print(f"""
@@ -141,7 +176,8 @@ Done. Project id: {pid}
 API key (shown once): {key['secret']}
 
 Sign in to the web console as admin@harbourbank.test and open support-assistant.
-Then follow docs/TEST-SCENARIO.md.""")
+Then follow docs/TEST-SCENARIO.md. GPU utilisation: GET /v1/utilisation?project_id={risk['id']};
+fleet and DCIM views for operators: docs/FLEET.md.""")
 
 
 if __name__ == "__main__":

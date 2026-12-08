@@ -10,3 +10,7 @@ configMapGenerator:
   - name: dashboard-tenant-overview
     files:
       - tenant-overview.json
+  # Operator-only (whole fleet, not tenant-scoped): provision into the operators' folder.
+  - name: dashboard-fleet-operator
+    files:
+      - fleet-operator.json

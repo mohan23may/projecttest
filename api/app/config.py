@@ -106,3 +106,17 @@ ONBOARDING_ADAPTER = os.getenv("ONBOARDING_ADAPTER", "mock")        # mock | k8s
 INFERENCE_APPROVED_LICENCES = [s.strip() for s in os.getenv(
     "INFERENCE_APPROVED_LICENCES",
     "Apache-2.0,MIT,Llama 3.1 Community License,Llama 3.3 Community License").split(",") if s.strip()]
+# Fleet: GPU utilisation, token economics and DCIM (app/products/fleet; programme A1.23, F.6, B.1, section 14.6, P2).
+TELEMETRY_ADAPTER = os.getenv("TELEMETRY_ADAPTER", "mock")            # mock | prometheus (DCGM exporter metrics)
+PROMETHEUS_URL = os.getenv("PROMETHEUS_URL", "http://localhost:9090")
+PROMETHEUS_TOKEN_ENV = os.getenv("PROMETHEUS_TOKEN_ENV", "PROMETHEUS_TOKEN")   # NAME of the variable holding a bearer token
+# DCGM exporter metric names: classic (3.x and 4.x releases: DCGM_FI_DEV_GPU_UTIL, DCGM_FI_DEV_FB_USED, ...) or units
+# (the renamed set on the exporter's main branch: DCGM_FI_DEV_GPU_UTIL_RATIO, DCGM_FI_DEV_FB_USED_BYTES, ...).
+DCGM_METRIC_SCHEME = os.getenv("DCGM_METRIC_SCHEME", "classic")
+DCIM_ADAPTER = os.getenv("DCIM_ADAPTER", "mock")                      # mock | netbox (uses NETBOX_URL and NETBOX_TOKEN)
+DCIM_READINGS_ADAPTER = os.getenv("DCIM_READINGS_ADAPTER", "mock")    # mock | redfish (Chassis Power and Thermal per host)
+# Operator targets for the fleet utilisation view (programme 14.6: 70% utilisation is the planning case).
+FLEET_TARGET_ALLOCATION_PCT = float(os.getenv("FLEET_TARGET_ALLOCATION_PCT", "85"))
+FLEET_TARGET_UTILISATION_PCT = float(os.getenv("FLEET_TARGET_UTILISATION_PCT", "70"))
+# What one GPU-hour costs the platform (P2 input; placeholders until finance supplies real figures), as type=price pairs.
+FLEET_GPU_COST_PER_HOUR = os.getenv("FLEET_GPU_COST_PER_HOUR", "H100=2.10,H200=2.60,B200=3.90,L40S=0.90")

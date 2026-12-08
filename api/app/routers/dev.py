@@ -41,8 +41,10 @@ class ClockIn(BaseModel):
 def set_clock(body: ClockIn):
     offset = body.offset_seconds
     clock = (lambda: time.time() - offset) if offset else time.time
+    from ..products.platform import adapters as platform
     for system in (serving.get_serving(), gateway.get_gateway(), training.get_training(), evaluation.get_eval(),
-                   metering.get_metering(), orchestration.get_orchestration()):
+                   metering.get_metering(), orchestration.get_orchestration(), platform.get_clusters(),
+                   platform.get_instances()):
         if hasattr(system, "clock"):
             system.clock = clock
     return {"offset_seconds": offset}
