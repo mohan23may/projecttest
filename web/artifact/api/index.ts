@@ -11,6 +11,9 @@ import { S } from "./state";
 import * as Core from "./routes_core";
 import * as Sv from "./services";
 import * as BareMetal from "./baremetal";
+import * as Deploy from "./deploy";
+import * as Gateway from "./gateway";
+import * as Guide from "./guide";
 import * as Inference from "./inference";
 import * as Platform from "./platform";
 import * as Workloads from "./workloads";
@@ -37,6 +40,9 @@ export function commit() { if (current?.snapshot) current.snapshot = snapshot();
 
 const PRODUCTS: [string, Product][] = [
   ["baremetal", { register: BareMetal.register, init: BareMetal.init, reconcile: BareMetal.reconcile }],
+  ["deploy", { register: Deploy.register, init: Deploy.init }],
+  ["gateway", { register: Gateway.register, reconcile: Gateway.reconcile }],
+  ["guide", { register: Guide.register }],
   ["inference", { register: (R) => { Inference.registerDataplane(R); Inference.registerControl(R); Inference.registerInternal(R); }, init: Inference.init }],
   ["platform", { register: (R) => { Platform.register(R); Platform.registerInternal(R); }, init: Platform.init, reconcile: Platform.reconcile }],
   ["workloads", { register: Workloads.register, init: Workloads.init }],

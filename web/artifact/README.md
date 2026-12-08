@@ -35,17 +35,21 @@ cd artifact/dist && python3 -m http.server 8790    # then open http://127.0.0.1:
 - `adapters.ts`: the mock systems behind the core adapters (registry, serving, gateway, storage, training, evaluation,
   orchestration, metering, billing), with the same timings. `services.ts`: lifecycle, training, evaluation, usage view
   and ledger. `routes_core.ts`: the core routers.
-- One module per product package: `baremetal.ts`, `inference.ts` (+ `infcatalogue.ts`), `platform.ts`
-  (catalogue in `data/skus.json`, made from `api/app/products/platform/skus.yaml`), `workloads.ts`.
+- One module per product package: `baremetal.ts`, `deploy.ts` (NIM catalogue snapshot, sizing planner, manifests and
+  `/v1/deployments`), `gateway.ts` (guardrail switches, test and `config.yml`; the rails themselves are
+  `guardrails.ts`, the mock of `adapters/guardrails.py`, and run in the gateway data plane in `inference.ts`),
+  `guide.ts` (journey states), `inference.ts` (+ `infcatalogue.ts`), `platform.ts` (catalogue in `data/skus.json`,
+  made from `api/app/products/platform/skus.yaml`), `workloads.ts`.
 - `seed.ts`: sample data (see below).
 
-**Adding a route.** Write it next to its siblings, for example
+**Adding a route.** Write it next to its siblings, for example (from `gateway.ts`)
 
 ```ts
 R.get("/v1/gateway/config", (r) => {
-  const u = P.currentUser(r); const pid = r.q("project_id"); r.check();   // dependencies, then query and body validation
-  const project = P.require(u, pid, "read", "inference");
-  return { ... };                                                           // JSON 200; deny(code, message, status) for errors
+  const user = P.currentUser(r); const pid = r.q("project_id"); r.check();   // dependencies, then query and body validation
+  const [project] = P.requireAny(user, pid, "read", SERVICES);
+  const row = rowOf(user, project);
+  return { config_yml: renderConfig(Rails.merged(row ? row.config : {})) };   // JSON 200; deny(code, message, status) for errors
 });
 ```
 
@@ -71,7 +75,8 @@ State lives in memory: reloading the page starts again from the sample data.
 
 ## Checks
 
-- **Contract** (`contract/compare.mjs`): runs one request sequence (D2 setup and every screen's calls, 158 requests)
+- **Contract** (`contract/compare.mjs`): runs one request sequence (D2 setup and every screen's calls, including the
+  journeys, NIM catalogue, deployment planner and tiers, guardrails and the rails in the data plane; 201 requests)
   against the real API in MOCK mode and against the in-browser API in Node, and compares status codes and JSON shapes
   (keys, recursively; ids, timestamps and values ignored).
 
@@ -80,13 +85,15 @@ State lives in memory: reloading the page starts again from the sample data.
   cd web && node artifact/contract/compare.mjs --real http://127.0.0.1:8102     # start the API with a fresh database each time
   ```
 
-- **Browser** (`check/browser-walk.cjs`, Playwright with Chromium): signs in, walks sections B and D2 of
-  `docs/TEST-SCENARIO.md` doing each screen's main action, opens every project screen, then loads the page in an
-  iframe with `sandbox="allow-scripts allow-forms"`. Fails on page errors, console errors and red error boxes.
+- **Browser** (`check/browser-walk.cjs`, Playwright with Chromium): signs in and opens every screen of two projects
+  (each nav entry and tab from `lib/nav.ts`, the old routes, the five journeys), then loads the page in an iframe with
+  `sandbox="allow-scripts allow-forms"` and does the key flows there: Home journeys, the model catalogue, the
+  deployment wizard (plan and create) and guardrails (save and test). Fails on page errors, console errors, requests
+  to other hosts and red error boxes.
 
   ```bash
   cd web/artifact/dist && python3 -m http.server 8790
-  node web/artifact/check/browser-walk.cjs --base http://127.0.0.1:8790 [--shots /tmp/shots]
+  node web/artifact/check/browser-walk.cjs --base http://127.0.0.1:8790 [--shots /tmp/shots] [--only top|iframe]
   ```
 
 ## Differences from the API

@@ -1,0 +1,564 @@
+// products/deploy: the NVIDIA NIM catalogue snapshot (nim_catalogue.py), the sizing planner (planner.py), the
+// Kubernetes objects for each tier (manifests.py) and the /v1/deployments routes (routes.py).
+/* eslint-disable @typescript-eslint/no-explicit-any */
+import * as A from "./adapters";
+import { def, deny, int, iso, obj, opt, Router, Row, str, uuid } from "./core";
+import { checkDeployable, SERVERLESS } from "./infcatalogue";
+import * as P from "./perm";
+import * as Sv from "./services";
+import { byId, find, insert, where } from "./state";
+import { stamp } from "./time";
+
+const SERVICES = ["inference", "serverless"];
+
+// ------------------------------------------------------------------ planner.py
+
+const GPU_MEMORY_GB: Record<string, number> = { H100: 80, H200: 141, B200: 180 };
+const GPU_SPEED: Record<string, number> = { H100: 1.0, H200: 1.3, B200: 2.2 };
+const BYTES: Record<string, number> = { bf16: 2.0, fp8: 1.0, nvfp4: 0.5, mxfp4: 0.55 };
+const TP_SIZES = [1, 2, 4, 8];
+const HOURS_PER_MONTH = 730;
+export const LLM_TASKS = new Set(["chat", "reasoning", "vision"]);
+
+// Python's str(Decimal): list prices carry two places ("3.50"), contract prices as given.
+const money = (n: number) => { const s = String(n); const dp = s.includes(".") ? s.split(".")[1].length : 0; return n.toFixed(Math.max(2, dp)); };
+const cents = (n: number) => (Math.round((n + Number.EPSILON) * 100) / 100).toFixed(2);
+
+function tensorParallel(params: number, gpu: string, precision: string): number | null {
+  const need = params * BYTES[precision] * 1.25 + 4;
+  for (const tp of TP_SIZES) if (need <= GPU_MEMORY_GB[gpu] * tp * 0.9) return tp;
+  return null;
+}
+
+function gpuOptions(params: number, task: string, native: string | null): Row[] {
+  const out: Row[] = [];
+  for (const gpu of Object.keys(GPU_MEMORY_GB))
+    for (const precision of native ? [native] : ["bf16", "fp8", ...(gpu === "B200" ? ["nvfp4"] : [])]) {
+      const tp = tensorParallel(params, gpu, precision);
+      if (tp) out.push({ gpu_type: gpu, count: tp, precision, engine: LLM_TASKS.has(task) ? "vllm" : "nim" });
+    }
+  const order = Object.keys(GPU_MEMORY_GB);
+  return out.sort((a, b) => a.count - b.count || order.indexOf(a.gpu_type) - order.indexOf(b.gpu_type) || BYTES[b.precision] - BYTES[a.precision]);
+}
+
+export function tiersFor(modelName: string, task: string): string[] {
+  const tiers = modelName in SERVERLESS ? ["serverless"] : [];
+  tiers.push("dedicated");
+  if (LLM_TASKS.has(task)) tiers.push("shared");
+  tiers.push("bare_metal");
+  return tiers;
+}
+
+const defaultPrecision = (params: number, native: string | null) => native || (params >= 30 ? "fp8" : "bf16");
+
+const replicaTps = (active: number, gpu: string, tp: number) =>
+  2500.0 * (8.0 / Math.max(active, 0.5)) ** 0.8 * GPU_SPEED[gpu] * (tp > 1 ? 0.8 * tp : 1.0);
+
+class PlanError extends Error {}
+
+function plan(o: { source: Row; tier: string; load: Row; orgId: string; gpuType: string | null; precision: string | null }): Row {
+  const { source, tier, load } = o;
+  const params = source.params_b, active = source.active_params_b || source.params_b;
+  const rpm = load.requests_per_minute ?? 60, pTok = load.prompt_tokens ?? 500, oTok = load.output_tokens ?? 200;
+  const notes: string[] = [];
+  if (tier === "serverless") {
+    const s = SERVERLESS[source.serverless_name];
+    const monthRequests = rpm * 60 * HOURS_PER_MONTH;
+    const cost = (monthRequests * pTok * s.price_input + monthRequests * oTok * s.price_output) / 1_000_000;
+    if (rpm > s.rpm) notes.push(`${rpm} requests a minute is above the published limit of ${s.rpm}: reserve throughput or go dedicated.`);
+    notes.push("Billed per token on a shared pool run by the platform; nothing to size.");
+    return { tier, engine: "pool", gpu_type: null, gpu_count: 0, tensor_parallel: 0, replicas: 0, precision: null,
+      monthly_cost: cents(cost), currency: A.CURRENCY, price_basis: `${money(s.price_input)} input / ${money(s.price_output)} output per million tokens`,
+      throughput_tokens_per_second: null, notes };
+  }
+  let gpu = o.gpuType || "H200";
+  let prec = o.precision || defaultPrecision(params, source.native_precision ?? null);
+  let tp = tensorParallel(params, gpu, prec);
+  if (tp === null) {
+    for (const g of ["H200", "B200"]) {
+      tp = tensorParallel(params, g, "fp8");
+      if (tp) {
+        gpu = g; prec = "fp8";
+        notes.push(`The model does not fit ${o.gpuType || "the chosen GPU"} at ${o.precision || "the default precision"}; planned on ${g} at FP8 instead.`);
+        break;
+      }
+    }
+  }
+  if (tp === null) throw new PlanError("The model needs more than 8 GPUs per replica; use multi-node serving on bare metal");
+  let perReplica = replicaTps(active, gpu, tp);
+  if (tier === "shared") {
+    perReplica *= 1.3;
+    notes.push("llm-d routes by prefix-cache and load, which typically lifts throughput by about a third on chat traffic with shared system prompts.");
+  }
+  const need = rpm * (oTok + 0.1 * pTok) / 60.0;
+  const replicas = Math.max(1, Math.ceil(need / perReplica));
+  const gpus = replicas * tp;
+  let price: A.Price, cost: number, basis: string;
+  if (tier === "bare_metal") {
+    const nodes = Math.ceil(gpus / 8);
+    price = A.priceFor(o.orgId, `node.${gpu}.bare_metal`);
+    cost = price.unit_price * nodes * HOURS_PER_MONTH;
+    notes.push(`${nodes} whole ${gpu} server${nodes > 1 ? "s" : ""} (8 GPUs each); you run the serving stack with the manifests below.`);
+    basis = `${money(price.unit_price)} per node-hour`;
+  } else {
+    price = A.priceFor(o.orgId, `gpu.${gpu}.serving`);
+    cost = price.unit_price * gpus * HOURS_PER_MONTH;
+    basis = `${money(price.unit_price)} per GPU-hour`;
+  }
+  if (tier === "dedicated") notes.push("Single tenant: the replicas serve only this project. vLLM with --enable-lora serves your adapters on the same GPUs.");
+  notes.push(`Weights at ${prec.toUpperCase()}: about ${(params * BYTES[prec]).toFixed(0)} GB, so tensor parallel ${tp} on ${gpu} ` +
+    `(${GPU_MEMORY_GB[gpu]} GB each). Estimate: confirm with the engine's profile list before go-live.`);
+  return { tier, engine: source.engine ?? "vllm", gpu_type: gpu, gpu_count: gpus, tensor_parallel: tp, replicas, precision: prec,
+    monthly_cost: cents(cost), currency: price.currency, price_basis: basis, throughput_tokens_per_second: Math.round(perReplica * replicas), notes };
+}
+
+// ------------------------------------------------------------------ nim_catalogue.py (MockNimCatalogue)
+
+// id, publisher, model, task, tag, params (billions, total), active params (MoE) or null, context, licence, description
+type Raw = [string, string, string, string, string, number, number | null, number, string, string];
+const RAW: Raw[] = [
+  ["meta/llama-3.1-8b-instruct", "meta", "llama-3.1-8b-instruct", "chat", "2.0.12", 8, null, 131072,
+    "NVIDIA Open Model Agreement / Llama 3.1 Community License", "Fast general chat and tool calling; the usual first model."],
+  ["meta/llama-3.3-70b-instruct", "meta", "llama-3.3-70b-instruct", "chat", "2.1.6", 70, null, 131072,
+    "NVIDIA Open Model Agreement / Llama 3.3 Community License", "High-quality chat, reasoning and multilingual answers."],
+  ["openai/gpt-oss-120b", "openai", "gpt-oss-120b", "reasoning", "2.1.7", 117, 5.1, 131072, "Apache-2.0",
+    "Open-weight reasoning model (mixture of experts) with adjustable reasoning effort."],
+  ["openai/gpt-oss-20b", "openai", "gpt-oss-20b", "reasoning", "latest", 21, 3.6, 131072, "Apache-2.0",
+    "Smaller open-weight reasoning model; fits one GPU."],
+  ["nvidia/nemotron-3-super-120b-a12b", "nvidia", "nemotron-3-super-120b-a12b", "reasoning", "2.0.9", 120, 12, 262144,
+    "NVIDIA Open Model License", "Hybrid mixture-of-experts reasoning model for agents and RAG."],
+  ["nvidia/nemotron-nano-12b-v2-vl", "nvidia", "nemotron-nano-12b-v2-vl", "vision", "latest", 12, null, 131072,
+    "NVIDIA Open Model License", "Vision-language model: documents, charts, images and video frames."],
+  ["nvidia/llama-nemotron-embed-1b-v2", "nvidia", "llama-nemotron-embed-1b-v2", "embedding", "1.13.0", 1, null, 8192,
+    "NVIDIA Open Model License", "Multilingual text embeddings for retrieval."],
+  ["nvidia/llama-nemotron-embed-vl-1b-v2", "nvidia", "llama-nemotron-embed-vl-1b-v2", "embedding", "1.12.0", 1, null, 8192,
+    "NVIDIA Open Model License", "Embeddings for text and page images (multimodal retrieval)."],
+  ["nvidia/llama-nemotron-rerank-1b-v2", "nvidia", "llama-nemotron-rerank-1b-v2", "reranking", "1.10.0", 1, null, 8192,
+    "NVIDIA Open Model License", "Reranks retrieved passages by relevance to the question."],
+  ["nvidia/nemotron-page-elements-v3", "nvidia", "nemotron-page-elements-v3", "document", "latest", 0.1, null, 0,
+    "NVIDIA Open Model License", "Finds tables, charts and titles on document pages."],
+  ["nvidia/nemotron-table-structure-v1", "nvidia", "nemotron-table-structure-v1", "document", "latest", 0.1, null, 0,
+    "NVIDIA Open Model License", "Reads the rows and columns of tables in documents."],
+  ["nvidia/nemotron-ocr-v1", "nvidia", "nemotron-ocr-v1", "document", "latest", 0.1, null, 0,
+    "NVIDIA Open Model License", "Optical character recognition for scanned pages."],
+  ["nvidia/nemotron-parse", "nvidia", "nemotron-parse", "document", "latest", 1, null, 0,
+    "NVIDIA Open Model License", "Turns PDFs and scans into structured text."],
+  ["nvidia/llama-3.1-nemoguard-8b-content-safety", "nvidia", "llama-3.1-nemoguard-8b-content-safety", "safety", "latest", 8, null, 8192,
+    "NVIDIA Community Models License", "Content-safety classifier for gateway input and output rails."],
+  ["nvidia/llama-3.1-nemotron-safety-guard-8b-v3", "nvidia", "llama-3.1-nemotron-safety-guard-8b-v3", "safety", "1.14.0", 8, null, 8192,
+    "NVIDIA Community Models License", "Multilingual safety classifier with 23 categories."],
+  ["nvidia/llama-3.1-nemoguard-8b-topic-control", "nvidia", "llama-3.1-nemoguard-8b-topic-control", "safety", "1.10.1", 8, null, 8192,
+    "NVIDIA Community Models License", "Keeps conversations on the topics you allow."],
+  ["nvidia/nemoguard-jailbreak-detect", "nvidia", "nemoguard-jailbreak-detect", "safety", "1.10.1", 0.1, null, 0,
+    "NVIDIA Community Models License", "Detects attempts to override a model's instructions."],
+  ["nvidia/gliner-pii", "nvidia", "gliner-pii", "safety", "latest", 0.5, null, 0,
+    "NVIDIA Open Model License", "Finds and masks personal data (names, emails, card numbers) in text."],
+  ["nvidia/parakeet-1-1b-rnnt-multilingual", "nvidia", "parakeet-1-1b-rnnt-multilingual", "speech", "latest", 1.1, null, 0,
+    "NVIDIA AI Enterprise", "Multilingual speech recognition (HTTP 9000, gRPC 50051)."],
+  ["nvidia/magpie-tts-multilingual", "nvidia", "magpie-tts-multilingual", "speech", "latest", 0.4, null, 0,
+    "NVIDIA AI Enterprise", "Multilingual text to speech."],
+];
+const NATIVE_PRECISION: Record<string, string> = { "gpt-oss-120b": "mxfp4", "gpt-oss-20b": "mxfp4" };
+const TASKS = ["chat", "reasoning", "vision", "embedding", "reranking", "document", "safety", "speech"];
+
+function nimItem([nid, pub, model, task, tag, params, active, ctx, lic, desc]: Raw): Row {
+  const native = NATIVE_PRECISION[model] ?? null;
+  return { id: nid, publisher: pub, name: model, task, image: `nvcr.io/nim/${pub}/${model}:${tag}`, tag, params_b: params,
+    active_params_b: active, context_length: ctx || null, licence: lic, description: desc, engine: "nim", profiles_source: "estimated",
+    native_precision: native, gpus: gpuOptions(params, task, native), tiers: tiersFor(model, task) };
+}
+const nimItems = () => RAW.map(nimItem);
+const nimGet = (id: string) => nimItems().find((i) => i.id === id);
+
+// ------------------------------------------------------------------ manifests.py
+
+const slug = (text: string) => text.toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 50) || "model";
+
+function nimObjects(name: string, ns: string, image: string, gpu: string, tp: number, replicas: number, precision: string, pool: string | null): Row[] {
+  const i = image.lastIndexOf(":");
+  const repo = image.slice(0, i), tag = image.slice(i + 1);
+  const cache = `apiVersion: apps.nvidia.com/v1alpha1
+kind: NIMCache
+metadata:
+  name: ${name}-cache
+  namespace: ${ns}
+spec:
+  source:
+    ngc:
+      modelPuller: ${image}
+      pullSecret: ngc-secret
+      authSecret: ngc-api-secret
+      model:
+        engine: vllm
+        precision: ${precision}
+        tensorParallelism: "${tp}"
+        gpus:
+          - product: ${gpu.toLowerCase()}
+  storage:
+    pvc:
+      create: true
+      size: 200Gi
+      volumeAccessMode: ReadWriteOnce
+`;
+  const expose = `  expose:
+    service:
+      type: ClusterIP
+      port: 8000
+`;
+  const labels = pool ? `  labels:
+    llm-d.ai/inference-pool: ${pool}
+` : "";
+  const service = `apiVersion: apps.nvidia.com/v1alpha1
+kind: NIMService
+metadata:
+  name: ${name}
+  namespace: ${ns}
+spec:
+  image:
+    repository: ${repo}
+    tag: "${tag}"
+    pullSecrets:
+      - ngc-secret
+  authSecret: ngc-api-secret
+  storage:
+    nimCache:
+      name: ${name}-cache
+  replicas: ${replicas}
+${labels}  resources:
+    limits:
+      nvidia.com/gpu: ${tp}
+${expose}`;
+  return [{ kind: "NIMCache", name: `${name}-cache`, yaml: cache }, { kind: "NIMService", name, yaml: service }];
+}
+
+function vllmDeployment(name: string, ns: string, modelRef: string, gpu: string, tp: number, replicas: number, lora: boolean, poolLabel: string | null): Row {
+  const labels = `        app: ${name}` + (poolLabel ? `
+        llm-d.ai/inference-pool: ${poolLabel}` : "");
+  const args = [modelRef, "--served-model-name", name, "--tensor-parallel-size", String(tp), "--gpu-memory-utilization", "0.90",
+    "--port", "8000", ...(lora ? ["--enable-lora", "--max-loras", "8", "--max-lora-rank", "64"] : []),
+    ...(poolLabel ? ["--enable-prefix-caching"] : [])];
+  const argLines = args.map((a) => `            - "${a}"`).join("\n");
+  const y = `apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ${name}
+  namespace: ${ns}
+spec:
+  replicas: ${replicas}
+  selector:
+    matchLabels:
+      app: ${name}
+  template:
+    metadata:
+      labels:
+${labels}
+    spec:
+      nodeSelector:
+        nvidia.com/gpu.product: ${gpu}
+      containers:
+        - name: vllm
+          image: vllm/vllm-openai:v0.34.0
+          command: ["vllm", "serve"]
+          args:
+${argLines}
+          ports:
+            - containerPort: 8000
+          readinessProbe:
+            httpGet: {path: /health, port: 8000}
+          resources:
+            limits:
+              nvidia.com/gpu: ${tp}
+          volumeMounts:
+            - {name: shm, mountPath: /dev/shm}
+      volumes:
+        - name: shm
+          emptyDir: {medium: Memory, sizeLimit: 16Gi}
+`;
+  return { kind: "Deployment", name, yaml: y };
+}
+
+const service = (name: string, ns: string): Row => ({ kind: "Service", name, yaml: `apiVersion: v1
+kind: Service
+metadata:
+  name: ${name}
+  namespace: ${ns}
+spec:
+  selector:
+    app: ${name}
+  ports:
+    - port: 8000
+      targetPort: 8000
+` });
+
+function llmdObjects(name: string, ns: string, pool: string, priority: number): Row[] {
+  const poolY = `apiVersion: inference.networking.k8s.io/v1
+kind: InferencePool
+metadata:
+  name: ${pool}
+  namespace: ${ns}
+spec:
+  selector:
+    matchLabels:
+      llm-d.ai/inference-pool: ${pool}
+  targetPorts:
+    - number: 8000
+  endpointPickerRef:
+    name: ${pool}-epp
+    port:
+      number: 9002
+    failureMode: FailOpen
+`;
+  const objective = `apiVersion: llm-d.ai/v1alpha2
+kind: InferenceObjective
+metadata:
+  name: ${name}
+  namespace: ${ns}
+spec:
+  priority: ${priority}
+  poolRef:
+    name: ${pool}
+`;
+  const route = `apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: ${pool}
+  namespace: ${ns}
+spec:
+  parentRefs:
+    - name: inference-gateway
+  rules:
+    - matches:
+        - path: {type: PathPrefix, value: /v1}
+      backendRefs:
+        - group: inference.networking.k8s.io
+          kind: InferencePool
+          name: ${pool}
+`;
+  const helm = `# The llm-d Router (Envoy proxy + endpoint picker) for this pool, in gateway mode.
+# Start from llm-d's "Optimized Baseline" well-lit path (prefix-cache- and load-aware scoring) and point the
+# router at InferencePool ${pool}; the chart's values.yaml lists the keys for your llm-d release.
+helm install ${pool}-router oci://ghcr.io/llm-d/charts/llm-d-router-gateway \\
+  --namespace ${ns} -f router-values.yaml
+`;
+  return [{ kind: "InferencePool", name: pool, yaml: poolY }, { kind: "InferenceObjective", name, yaml: objective },
+    { kind: "HTTPRoute", name: pool, yaml: route }, { kind: "HelmRelease", name: `${pool}-router`, yaml: helm }];
+}
+
+function render(o: { tier: string; name: string; namespace: string; source: Row; plan: Row }): Row[] {
+  const n = slug(o.name), ns = o.namespace, { tier, source, plan: p } = o;
+  if (tier === "serverless")
+    return [{ kind: "GatewayRoute", name: n, yaml: `# Nothing to deploy: the platform's shared pool serves ${source.name}.
+# Call it through the gateway with your API key:
+POST /v1/inference/chat/completions
+{"model": "${source.serverless_name || source.name}", "messages": [...]}
+` }];
+  const gpu = p.gpu_type, tp = p.tensor_parallel, replicas = p.replicas;
+  const nim = source.kind === "nim" && source.image;
+  const pool = ["shared", "bare_metal"].includes(tier) && ["chat", "reasoning", "vision"].includes(source.task) ? `${ns}-pool` : null;
+  let objs: Row[];
+  if (nim) objs = nimObjects(n, ns, source.image, gpu, tp, replicas, p.precision || "fp8", pool);
+  else objs = [vllmDeployment(n, ns, source.model_ref || source.name, gpu, tp, replicas,
+    (source.kind === "model_version" && Boolean(source.lora)) || tier !== "bare_metal", pool), service(n, ns)];
+  if (pool) objs.push(...llmdObjects(n, ns, pool, tier === "shared" ? 10 : 0));
+  return objs;
+}
+
+// ------------------------------------------------------------------ routes.py
+
+const SourceIn = obj({ kind: str({ pattern: "^(nim|model_version|hf)$" }), id: str({ min: 1, max: 200 }) });
+const LoadIn = obj({
+  requests_per_minute: def(int({ ge: 1, le: 1_000_000 }), 60),
+  prompt_tokens: def(int({ ge: 1, le: 1_000_000 }), 500),
+  output_tokens: def(int({ ge: 1, le: 100_000 }), 200),
+});
+const planFields = {
+  project_id: opt(str()),
+  source: SourceIn,
+  tier: str({ pattern: "^(serverless|dedicated|shared|bare_metal)$" }),
+  load: { s: LoadIn, factory: () => ({ requests_per_minute: 60, prompt_tokens: 500, output_tokens: 200 }) },
+  gpu_type: opt(str({ pattern: "^(H100|H200|B200)$" })),
+  precision: opt(str({ pattern: "^(bf16|fp8|nvfp4|mxfp4)$" })),
+};
+const PlanIn = obj(planFields);
+const CreateIn = obj({ ...planFields, name: str({ min: 2, max: 40, pattern: "^[a-z0-9][a-z0-9-]*$" }) });
+
+function paramsFrom(text: string, dflt = 8.0): number {
+  const m = /(\d+(?:\.\d+)?)\s*[bB]\b/.exec(text.replace(/-/g, " ").replace(/_/g, " "));
+  return m ? parseFloat(m[1]) : dflt;
+}
+
+function catalogueVersion(name: string): Row | undefined {
+  const ids = new Set(where("models", (m) => m.source === "catalogue" && m.name === name && m.organisation_id == null).map((m) => m.id));
+  return where("model_versions", (v) => ids.has(v.model_id)).sort((a, b) => b.version - a.version)[0];
+}
+
+function resolveSource(project: Row, s: Row): [Row, Row | undefined] {
+  if (s.kind === "nim") {
+    const item = nimGet(s.id);
+    if (!item) deny("not_found", "NIM not found in the catalogue", 404);
+    const version = catalogueVersion(item.name);
+    return [{ kind: "nim", id: item.id, name: item.name, task: item.task, image: item.image, params_b: item.params_b,
+      active_params_b: item.active_params_b, engine: "nim", native_precision: item.native_precision,
+      serverless_name: item.name in SERVERLESS ? item.name : null, tiers: item.tiers }, version];
+  }
+  if (s.kind === "model_version") {
+    const version = Sv.getVersion(project, s.id);
+    if (!version) deny("not_found", "Model version not found", 404);
+    const model = byId("models", version.model_id)!;
+    const params = paramsFrom(`${model.base_model || ""} ${model.name}`);
+    const serverless = model.source === "catalogue" && model.name in SERVERLESS ? model.name : null;
+    return [{ kind: "model_version", id: version.id, name: `${model.name}-v${version.version}`, task: "chat", model_ref: version.artifact_uri,
+      params_b: params, active_params_b: null, engine: "vllm", lora: version.kind === "lora", base_model: model.base_model,
+      serverless_name: serverless, tiers: tiersFor(serverless || "", "chat") }, version];
+  }
+  if (!/^[\w.-]+\/[\w.-]+$/.test(s.id)) deny("invalid_request", "A Hugging Face source is <organisation>/<repository>", 422);
+  return [{ kind: "hf", id: s.id, name: s.id.split("/")[1].toLowerCase(), task: "chat", model_ref: s.id, params_b: paramsFrom(s.id),
+    active_params_b: null, engine: "vllm", serverless_name: null, tiers: ["dedicated", "shared", "bare_metal"] }, undefined];
+}
+
+const namespaceOf = (project: Row) => find("project_clusters", (pc) => pc.project_id === project.id)?.namespace || slug(project.name);
+
+function projectGpu(project: Row): string | null {
+  for (const pc of where("project_clusters", (x) => x.project_id === project.id)) {
+    const c = byId("clusters", pc.cluster_id);
+    if (c && c.organisation_id === project.organisation_id && c.status === "ready") return c.gpu_type;
+  }
+  return null;
+}
+
+function makePlan(project: Row, body: Row, name: string): [Row, Row, Row | undefined] {
+  const [source, version] = resolveSource(project, body.source);
+  if (!source.tiers.includes(body.tier)) {
+    const why: Row = { serverless: "is not offered on the serverless pool", shared: "is not a chat model, so it does not run on an llm-d pool" };
+    deny("tier_not_available", `${source.name} ${why[body.tier] ?? "cannot run on this tier"}`, 422);
+  }
+  const gpu = body.gpu_type || projectGpu(project);
+  let p: Row;
+  try {
+    p = plan({ source, tier: body.tier, load: body.load, orgId: project.organisation_id, gpuType: gpu, precision: body.precision });
+  } catch (e) {
+    if (e instanceof PlanError) deny("too_large", e.message, 422);
+    throw e;
+  }
+  p.manifests = render({ tier: body.tier, name, namespace: namespaceOf(project), source, plan: p });
+  return [source, p, version];
+}
+
+function projectIdOf(pid: string | null, body: Row): string {
+  const id = pid || body.project_id;
+  if (!id) deny("invalid_request", "project_id is required", 422);
+  return id;
+}
+
+function deploymentOut(d: Row): Row {
+  const endpoint = d.endpoint_id ? byId("endpoints", d.endpoint_id) : undefined;
+  const project = byId("projects", d.project_id)!;
+  const out: Row = { id: d.id, name: d.name, tier: d.tier, status: d.status, source: d.source, plan: d.plan, endpoint_id: d.endpoint_id,
+    allocation_id: d.allocation_id, created_by: d.created_by, created_at: iso(d.created_at) };
+  if (endpoint) {
+    out.status = endpoint.status === "deleted" ? "deleted" : endpoint.status;
+    out.model = endpoint.model_name;
+  } else if (d.tier === "serverless") out.model = d.source.serverless_name ?? null;
+  out.manifests = render({ tier: d.tier, name: d.name, namespace: namespaceOf(project), source: d.source, plan: d.plan });
+  return out;
+}
+
+function load(user: Row, project: Row, id: string): Row {
+  const d = find("deployments", (x) => x.id === id && x.organisation_id === user.organisation_id && x.project_id === project.id && x.status !== "deleted");
+  if (!d) deny("not_found", "Deployment not found", 404);
+  return d;
+}
+
+export function register(R: Router) {
+  R.get("/v1/inference/nim-catalogue", (r) => {
+    P.currentUser(r);
+    const task = r.q("task", str(), null); const q = r.q("q", str({ max: 80 }), null); r.check();
+    let items = nimItems();
+    if (task) items = items.filter((i) => i.task === task);
+    if (q) {
+      const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+      items = items.filter((i) => words.every((w: string) => `${i.id} ${i.description} ${i.task}`.toLowerCase().includes(w)));
+    }
+    const counts: Record<string, number> = Object.fromEntries(TASKS.map((t) => [t, 0]));
+    for (const i of nimItems()) counts[i.task] += 1;
+    return { items, tasks: TASKS.map((t) => ({ key: t, count: counts[t] })) };
+  });
+
+  R.post("/v1/deployments/plan", (r) => {
+    const user = P.currentUser(r); const pid = r.q("project_id", str(), null); const body = r.body(PlanIn); r.check();
+    const [project] = P.requireAny(user, projectIdOf(pid, body), "read", SERVICES);
+    const [source, p] = makePlan(project, body, body.source.id.split("/").pop());
+    return { ...p, source: { kind: source.kind, id: source.id, name: source.name, task: source.task, engine: source.engine } };
+  });
+
+  R.post("/v1/deployments", (r) => {
+    const user = P.currentUser(r); const pid0 = r.q("project_id", str(), null); const body = r.body(CreateIn); r.check();
+    const pid = projectIdOf(pid0, body);
+    const project = P.require(user, pid, "create", body.tier === "serverless" ? "serverless" : "inference");
+    if (where("deployments", (d) => d.organisation_id === project.organisation_id && d.project_id === project.id && d.name === body.name &&
+      d.status !== "deleted").length) deny("already_exists", "A deployment with this name exists in the project", 409);
+    const [source, p, version] = makePlan(project, body, body.name);
+    if (source.kind === "hf" && body.tier !== "bare_metal")
+      deny("register_first", "Register the Hugging Face model in the model registry first (Model registry, Onboarding); " +
+        "then deploy the registered version", 422);
+    const { manifests: _m, ...planOut } = p; void _m;
+    const d: Row = { id: uuid(), organisation_id: project.organisation_id, project_id: project.id, name: body.name, tier: body.tier,
+      source, plan: planOut, endpoint_id: null, allocation_id: null, status: "provisioning", created_by: user.email, created_at: stamp(), deleted_at: null };
+    if (body.tier === "serverless") d.status = "ready";
+    else if (body.tier === "bare_metal") {
+      const alloc = find("bare_metal_allocations", (a) => a.organisation_id === project.organisation_id && a.project_id === project.id &&
+        a.status === "allocated" && a.gpu_type === planOut.gpu_type);
+      if (!alloc) deny("no_bare_metal", `The project has no allocated ${planOut.gpu_type} bare-metal servers. Order them under ` +
+        "Compute, Bare metal, then come back", 409);
+      d.allocation_id = alloc.id; d.status = "manifests_ready";
+    } else {
+      const spec = { name: body.name, type: "dedicated", gpu_type: planOut.gpu_type, gpus_per_replica: planOut.tensor_parallel,
+        min_replicas: body.tier === "dedicated" ? 1 : planOut.replicas, max_replicas: planOut.replicas,
+        engine: source.engine === "nim" ? "nim" : "vllm", routing: body.tier === "shared" ? "llm-d" : null };
+      let endpoint: Row;
+      try {
+        endpoint = Sv.createEndpoint(project, user, spec);
+        if (version) {
+          const model = byId("models", version.model_id)!;
+          checkDeployable(model);
+          Sv.deploy(endpoint, version, model, Sv.settingsFor(project), "replace", null, user.email);
+        }
+      } catch (x) { return Sv.raise(x); }
+      d.endpoint_id = endpoint.id; d.status = endpoint.status;
+    }
+    insert("deployments", d);
+    P.audit(user, "deployment.create", d.id, { after: { name: d.name, tier: d.tier, source: source.id, gpu_type: planOut.gpu_type,
+      gpu_count: planOut.gpu_count } });
+    return deploymentOut(d);
+  }, 201);
+
+  R.get("/v1/deployments", (r) => {
+    const user = P.currentUser(r); const pid = r.q("project_id"); r.check();
+    const [project] = P.requireAny(user, pid, "read", SERVICES);
+    const rows = where("deployments", (d) => d.organisation_id === user.organisation_id && d.project_id === project.id && d.status !== "deleted")
+      .sort((a, b) => b.created_at - a.created_at);
+    return { items: rows.map(deploymentOut) };
+  });
+
+  R.get("/v1/deployments/{deployment_id}", (r) => {
+    const user = P.currentUser(r); const pid = r.q("project_id"); r.check();
+    const [project] = P.requireAny(user, pid, "read", SERVICES);
+    return deploymentOut(load(user, project, r.params.deployment_id));
+  });
+
+  R.del("/v1/deployments/{deployment_id}", (r) => {
+    const user = P.currentUser(r); const pid = r.q("project_id"); r.check();
+    const [project] = P.requireAny(user, pid, "create", SERVICES);
+    const d = load(user, project, r.params.deployment_id);
+    if (d.endpoint_id) {
+      const e = byId("endpoints", d.endpoint_id);
+      if (e && e.status !== "deleted") Sv.deleteEndpoint(e);
+    }
+    d.status = "deleted"; d.deleted_at = stamp();
+    P.audit(user, "deployment.delete", d.id, { before: { tier: d.tier }, after: { status: "deleted" } });
+  }, 204);
+}
+
+export function init() {
+  Sv.RESOURCE_NAMES.push(["deployments", "deployment"]);
+}

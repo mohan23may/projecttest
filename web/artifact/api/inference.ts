@@ -12,6 +12,7 @@ import * as Sv from "./services";
 import { loadEndpoint } from "./routes_core";
 import { byId, find, insert, mclock, remove, where } from "./state";
 import { stamp } from "./time";
+import * as Rails from "./guardrails";
 
 const SERVICES = ["inference", "serverless"];
 const RESERVABLE_SHARE = 0.5;
@@ -173,7 +174,43 @@ function keyInfo(ext: string): Row {
 function inferForKey(key: Row, req: InfReq, serverlessAllowed: boolean): Row {
   if (!key.scopes.includes("inference")) throw new GwErr(403, "scope_not_allowed", "Key does not allow inference");
   if (!TIERS.includes(req.service_tier)) throw new GwErr(400, "invalid_service_tier", `service_tier must be one of ['standard', 'priority', 'background']`);
-  return req.model.startsWith("route/") ? routed(key, req, serverlessAllowed) : serve(key, req, serverlessAllowed);
+  const rails = req.kind === "chat" ? guardrailsFor(key.project_id) : null;
+  if (rails) req = inputRails(rails, req);
+  const out = req.model.startsWith("route/") ? routed(key, req, serverlessAllowed) : serve(key, req, serverlessAllowed);
+  if (rails && out.text) {
+    const res = Rails.checkOutput(rails, out.text);
+    out.text = res.allowed ? res.text : "I can't help with that.";
+    out.guardrails = res.fired;
+  }
+  return out;
+}
+
+// The project's rail switches as pushed by the console (set_guardrails; products/gateway).
+export function guardrailsFor(projectId: string): Row | null {
+  const g = dp();
+  return (g.guardrails ??= {})[projectId] ?? null;
+}
+export function setGuardrails(projectId: string, config: Row | null) {
+  const g = dp();
+  g.guardrails ??= {};
+  if (config === null) delete g.guardrails[projectId]; else g.guardrails[projectId] = config;
+}
+
+// Input rails over the user's messages: a blocked request stops here; PII is masked before the model sees it.
+function inputRails(rails: Row, req: InfReq): InfReq {
+  const msgs: Row[] = [];
+  let fired: Row[] = [];
+  for (let m of req.messages) {
+    if (m.role === "user" && typeof m.content === "string") {
+      const res = Rails.checkInput(rails, m.content);
+      fired = fired.concat(res.fired);
+      if (!res.allowed) throw new GwErr(400, "guardrail_blocked", "The request was blocked by the project's guardrails",
+        { rails: res.fired.filter((f) => f.rail !== "pii_masking").map((f) => f.rail) });
+      m = { ...m, content: res.text };
+    }
+    msgs.push(m);
+  }
+  return { ...req, messages: msgs };
 }
 
 function routed(key: Row, req: InfReq, allowed: boolean): Row {
