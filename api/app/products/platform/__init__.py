@@ -39,11 +39,21 @@ _reconciled_day = None
 
 
 def reconcile(db) -> None:
-    """Once per UTC day, reconcile the previous day: ledger against billing, inventory and invoice (C.6, E8)."""
+    """Each pass: copy every live cluster's state from the ClusterAdapter, so other products (Slurm, jobs) see a
+    cluster become ready without anyone opening the Clusters page (C.2). Once per UTC day, reconcile the previous
+    day: ledger against billing, inventory and invoice (C.6, E8)."""
     global _reconciled_day
     from datetime import datetime, timezone
+    from sqlalchemy import select
+    from ... import models as core
     from ...adapters.metering import get_metering
     from .reconciliation import run_daily
+    from .routes import refresh
+    for d in db.scalars(select(models.PlatformCluster)):
+        c = db.get(core.Cluster, d.cluster_id)
+        if c is not None and c.status != "deleted":
+            refresh(db, c, d)
+    db.commit()
     today = datetime.now(timezone.utc).date()
     if _reconciled_day != today:
         run_daily(db, get_metering(), adapters.get_platform_billing())
