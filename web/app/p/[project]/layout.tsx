@@ -1,59 +1,21 @@
 "use client";
+// The project shell: dark icon sidebar grouped by the customer's lifecycle (lib/nav.ts), a white top bar with the
+// breadcrumb, project switcher, guide toggle and user menu, and the guide panel on the right.
 import Link from "next/link";
 import { useParams, usePathname, useRouter } from "next/navigation";
+import { useEffect, useRef, useState } from "react";
 import { Access, api, Project, signOut } from "@/lib/api";
 import { useUser } from "@/lib/useUser";
 import { ProjectCtx } from "@/lib/project";
 import { useLoad } from "@/lib/useLoad";
-import { ErrorBox } from "@/components/ui";
+import { NAV, locate } from "@/lib/nav";
+import { entryAccess, tabAccess } from "@/lib/access";
+import { JOURNEY_META } from "@/lib/journeys";
+import { EmptyState, ErrorBox, LinkButton, Loading } from "@/components/ui";
+import { Icon, Logo } from "@/components/icons";
+import { GuidePanel } from "@/components/Guide";
 
-// Navigation grouped by the four packages of the service catalogue (SPEC.md 16.2: Infrastructure, AI workloads,
-// Inference, Operate). `services` decides the item's state from /me/access (15.4); `admin` items are for organisation
-// admins only (tenant-level routes the API refuses to anyone else).
-type NavItem = { label: string; href: string; services?: string[]; built?: boolean; admin?: boolean };
-const NAV: { group: string; items: NavItem[] }[] = [
-  { group: "", items: [{ label: "Home", href: "" }] },
-  { group: "Infrastructure", items: [
-    { label: "Bare metal", href: "/bare-metal", services: ["bare_metal"] },
-    { label: "Clusters", href: "/clusters", services: ["k8s", "slurm"] },
-    { label: "GPU instances", href: "/instances", services: ["gpu_instances"] },
-    { label: "Quotas and reservations", href: "/capacity", admin: true },
-    { label: "Regions and sovereignty", href: "/regions" },
-    { label: "Marketplace", href: "/marketplace" },
-    { label: "Confidential AI", href: "/confidential", services: ["confidential_ai"] },
-    { label: "Catalogue and SKUs", href: "/catalogue" },
-  ] },
-  { group: "AI workloads", items: [
-    { label: "Models", href: "/models", services: ["models"] },
-    { label: "Datasets", href: "/datasets", services: ["models"] },
-    { label: "Fine-tuning jobs", href: "/jobs", services: ["models"] },
-    { label: "Evaluations", href: "/evaluations", services: ["models"] },
-    { label: "Fine-tune and promote", href: "/fine-tunes", services: ["models"] },
-    { label: "Experiments", href: "/experiments", services: ["models"] },
-    { label: "Training templates", href: "/training", services: ["jobs"] },
-    { label: "Queues", href: "/queues", services: ["jobs"] },
-    { label: "Slurm", href: "/slurm", services: ["slurm"] },
-    { label: "Workspaces", href: "/workspaces", services: ["workspaces"] },
-    { label: "Retrieval", href: "/retrieval", services: ["retrieval"] },
-  ] },
-  { group: "Inference", items: [
-    { label: "Endpoints", href: "/endpoints", services: ["inference", "serverless"] },
-    { label: "Playground", href: "/playground", services: ["inference", "serverless"] },
-    { label: "Serverless models", href: "/serverless", services: ["inference", "serverless"] },
-    { label: "Model catalogue", href: "/model-catalogue", services: ["inference", "serverless"] },
-    { label: "Batch", href: "/batch", services: ["inference", "serverless"] },
-    { label: "Routing and limits", href: "/routing", services: ["inference", "serverless"] },
-    { label: "LoRA adapters", href: "/adapters", services: ["inference"] },
-    { label: "Model onboarding", href: "/onboarding", services: ["inference"] },
-    { label: "API keys", href: "/keys", services: ["inference", "serverless"] },
-  ] },
-  { group: "Operate", items: [
-    { label: "Usage and billing", href: "/usage" },
-    { label: "Invoices and reconciliation", href: "/billing", admin: true },
-    { label: "Monitoring", href: "/monitoring", services: ["observability"], built: false },
-    { label: "Operator: bare metal", href: "/operator", admin: true },
-  ] },
-];
+const GUIDE_KEY = "console.guide";
 
 export default function ProjectLayout({ children }: { children: React.ReactNode }) {
   const { project: pid } = useParams<{ project: string }>();
@@ -64,78 +26,144 @@ export default function ProjectLayout({ children }: { children: React.ReactNode 
   const access = useLoad(() => api<Access>(`/v1/me/access?project_id=${pid}`), [pid]);
   const project = projects.data?.find((p) => p.id === pid);
   const base = `/p/${pid}`;
+  const rel = path.slice(base.length);
+  const [guide, setGuide] = useState(false);
+  useEffect(() => { setGuide(window.localStorage.getItem(GUIDE_KEY) !== "closed"); }, []);
+  const toggleGuide = (open: boolean) => { setGuide(open); window.localStorage.setItem(GUIDE_KEY, open ? "open" : "closed"); };
 
-  const state = (services?: string[]) => {
-    if (!services || !access.data) return "allowed";
-    const s = access.data.services.filter((x) => services.includes(x.key));
-    if (s.some((x) => x.state === "allowed")) return "allowed";
-    if (s.some((x) => x.state === "not_enabled")) return "not_enabled";
-    if (s.some((x) => x.state === "no_access")) return "no_access";
-    return "not_in_plan";
-  };
   const can = (service: string | string[], action = "read") => {
     const keys = Array.isArray(service) ? service : [service];
     return !!access.data?.services.some((s) => keys.includes(s.key) && s.actions.includes(action));
   };
 
   // The page for the current path, so a URL typed directly gets the same access message as the nav.
-  const current = NAV.flatMap((g) => g.items).find((i) => i.href && path.startsWith(base + i.href));
-  const currentState = current ? state(current.services) : "allowed";
-  const adminOnly = !!current?.admin && !access.data?.is_org_admin;
-  const blocked = current && (currentState !== "allowed" || current.built === false || adminOnly) ? {
-    title: current.label,
-    text: current.built === false ? "This screen comes in a later phase."
-      : adminOnly ? "This screen is for organisation admins."
-      : currentState === "not_enabled" ? "This service is not enabled in this project. A project admin can enable it."
-      : currentState === "no_access" ? "Your role in this project does not include this service. Ask a project admin for access."
-      : "This service is not in your organisation's plan.",
-  } : null;
+  const here = locate(rel);
+  const journeyKey = rel.startsWith("/journey/") ? rel.split("/")[2] : null;
+  const hereAccess = access.data && here ? (here.tab ? tabAccess(access.data, here.tab) : entryAccess(access.data, here.entry)) : null;
+  const blocked = hereAccess && !hereAccess.allowed ? { title: here!.tab?.label ?? here!.entry.label, text: hereAccess.reason } : null;
+  const crumbs = journeyKey ? ["Home", JOURNEY_META[journeyKey]?.title ?? "Journey"]
+    : here ? [here.entry.group || null, here.entry.label, here.tab?.label].filter(Boolean) as string[] : [];
 
   return (
-    <div className="flex min-h-screen">
-      <nav aria-label="Console" className="w-60 shrink-0 bg-ink px-3 py-5 text-sm text-white">
-        <Link href="/projects" className="block px-2 font-[family-name:var(--font-heading)] text-base font-semibold">Sharon AI Cloud</Link>
-        <label className="mt-4 block px-2 text-xs text-white/60" htmlFor="switcher">Project</label>
-        <select id="switcher" value={pid} onChange={(e) => router.push(`/p/${e.target.value}${path.slice(base.length)}`)}
-          className="mx-2 mt-1 w-[calc(100%-1rem)] rounded bg-white/10 px-2 py-1.5 text-white">
-          {(projects.data ?? []).map((p) => <option key={p.id} value={p.id} className="text-ink">{p.name}</option>)}
-        </select>
-        {NAV.map((g) => (
-          <div key={g.group} className="mt-5">
-            {g.group && <p className="px-2 pb-1 text-xs uppercase tracking-wide text-white/50">{g.group}</p>}
-            <ul>
-              {g.items.map((item) => {
-                const st = state(item.services);
-                const href = base + item.href;
-                const active = item.href ? path.startsWith(href) : path === base;
-                if (st === "no_access" || (item.admin && !access.data?.is_org_admin)) return null;
-                if (st !== "allowed" || item.built === false) {
-                  const note = item.built === false ? "Later phase" : st === "not_enabled" ? "Enable in project" : "Request access";
-                  return <li key={item.label} className="flex justify-between px-2 py-1.5 text-white/40"><span>{item.label}</span><span className="text-[11px]">{note}</span></li>;
-                }
-                return <li key={item.label}><Link href={href} aria-current={active ? "page" : undefined}
-                  className={`block rounded px-2 py-1.5 ${active ? "bg-white/15 font-medium" : "hover:bg-white/10"}`}>{item.label}</Link></li>;
-              })}
-            </ul>
-          </div>
-        ))}
-        <div className="mt-8 border-t border-white/15 px-2 pt-4 text-xs text-white/60">
-          <p className="truncate">{user}</p>
-          <button className="mt-1 underline" onClick={() => { signOut(); router.push("/"); }}>Sign out</button>
+    <div className="min-h-screen">
+      <nav aria-label="Console" className="fixed inset-y-0 left-0 z-30 flex w-60 flex-col bg-side text-[13px] text-slate-300">
+        <Link href="/projects" className="flex h-14 items-center gap-2.5 border-b border-white/5 px-5">
+          <Logo size={26} /><span className="text-[15px] font-semibold tracking-tight text-white">AI Cloud</span>
+        </Link>
+        <div className="flex-1 overflow-y-auto px-3 pb-6 pt-3">
+          {NAV.filter((g) => g.entries.some((e) => !entryAccess(access.data, e).hidden)).map((g) => (
+            <div key={g.group || "top"} className={g.group ? "mt-5" : ""}>
+              {g.group && <p className="px-3 pb-1.5 text-[10.5px] font-semibold uppercase tracking-[0.08em] text-slate-500">{g.group}</p>}
+              <ul className="space-y-0.5">
+                {g.entries.map((entry) => {
+                  const st = entryAccess(access.data, entry);
+                  const href = base + entry.href;
+                  const active = entry.href ? here?.entry.href === entry.href : rel === "" || rel.startsWith("/journey");
+                  if (st.hidden) return null;
+                  if (!st.allowed) return (
+                    <li key={entry.label} title={st.reason} className="flex items-center gap-3 rounded-lg px-3 py-2 text-slate-600">
+                      <Icon name={entry.icon} size={17} /><span className="flex-1 truncate">{entry.label}</span>
+                      <span className="rounded bg-white/5 px-1.5 py-0.5 text-[10px] text-slate-500">{st.short}</span>
+                    </li>);
+                  return (
+                    <li key={entry.label}>
+                      <Link href={href} aria-current={active ? "page" : undefined}
+                        className={`relative flex items-center gap-3 rounded-lg px-3 py-2 transition-colors ${active ? "bg-white/10 font-medium text-white" : "hover:bg-white/5 hover:text-white"}`}>
+                        {active && <span aria-hidden className="absolute -left-3 top-1.5 h-[calc(100%-12px)] w-[3px] rounded-r bg-indigo-400" />}
+                        <Icon name={entry.icon} size={17} className={active ? "text-indigo-300" : "text-slate-400"} />
+                        <span className="truncate">{entry.label}</span>
+                      </Link>
+                    </li>);
+                })}
+              </ul>
+            </div>
+          ))}
         </div>
+        <div className="border-t border-white/5 px-5 py-3 text-[11px] text-slate-500">Prototype · mock sign-in</div>
       </nav>
-      <main className="min-w-0 flex-1 px-8 py-8">
-        <ErrorBox error={projects.error || access.error} />
-        {project && access.data ? (
-          blocked ? (
-            <section className="max-w-xl rounded-lg border border-line bg-white p-6">
-              <h1 className="font-[family-name:var(--font-heading)] text-xl font-semibold text-ink">{blocked.title}</h1>
-              <p className="mt-2 text-sm text-body">{blocked.text}</p>
-              <Link className="mt-4 inline-block text-sm text-teal underline" href={base}>Back to project home</Link>
-            </section>
-          ) : <ProjectCtx.Provider value={{ project, access: access.data, can }}>{children}</ProjectCtx.Provider>
-        ) : !(projects.error || access.error) && <p className="text-sm text-muted">Loading…</p>}
-      </main>
+
+      <div className="pl-60">
+        <header className="sticky top-0 z-20 flex h-14 items-center justify-between gap-4 border-b border-line bg-white/95 px-6 backdrop-blur">
+          <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-1.5 text-[13px] text-muted">
+            <Link href="/projects" className="hover:text-ink">Projects</Link>
+            <Icon name="chevronRight" size={14} className="text-slate-300" />
+            <label htmlFor="switcher" className="sr-only">Project</label>
+            <span className="relative inline-flex items-center">
+              <select id="switcher" value={pid} onChange={(e) => router.push(`/p/${e.target.value}${rel}`)}
+                className="h-8 appearance-none rounded-lg border border-line bg-white pl-3 pr-8 text-[13px] font-medium text-ink shadow-sm hover:border-slate-300">
+                {(projects.data ?? []).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+              </select>
+              <Icon name="chevronDown" size={14} className="pointer-events-none absolute right-2.5 text-muted" />
+            </span>
+            {crumbs.map((c, i) => (
+              <span key={i} className="flex min-w-0 items-center gap-1.5">
+                <Icon name="chevronRight" size={14} className="text-slate-300" />
+                {i === 0 && c === "Home" ? <Link href={base} className="hover:text-ink">Home</Link>
+                  : <span className={`truncate ${i === crumbs.length - 1 ? "font-medium text-ink" : ""}`} aria-current={i === crumbs.length - 1 ? "page" : undefined}>{c}</span>}
+              </span>
+            ))}
+          </nav>
+          <div className="flex shrink-0 items-center gap-2">
+            {project && <span className="hidden items-center gap-1.5 rounded-full bg-slate-100 px-2.5 py-1 text-[11px] font-medium text-slate-600 lg:inline-flex">
+              <span className={`h-1.5 w-1.5 rounded-full ${project.environment === "production" ? "bg-ok" : "bg-warn"}`} />{project.environment}</span>}
+            <button type="button" onClick={() => toggleGuide(!guide)} aria-pressed={guide}
+              className={`inline-flex h-8 items-center gap-1.5 rounded-lg border px-3 text-[13px] font-medium transition-colors ${guide ? "border-accent/30 bg-accent-soft text-accent-strong" : "border-line bg-white text-ink hover:bg-slate-50"}`}>
+              <Icon name="guide" size={16} />Guide
+            </button>
+            <UserMenu user={user} onSignOut={() => { signOut(); router.push("/"); }} />
+          </div>
+        </header>
+
+        <div className={`transition-[padding] ${guide && project && access.data ? "xl:pr-[340px]" : ""}`}>
+          <main className="mx-auto max-w-[1240px] px-8 py-8">
+            <ErrorBox error={projects.error || access.error} />
+            {project && access.data ? (
+              <ProjectCtx.Provider value={{ project, access: access.data, can }}>
+                {blocked ? (
+                  <div className="mx-auto max-w-xl pt-8">
+                    <EmptyState icon="lock" title={blocked.title} text={blocked.text}
+                      action={<LinkButton href={base} variant="secondary">Back to project home</LinkButton>}
+                      secondary={access.data.is_org_admin ? <LinkButton href={`${base}/settings`}>Open settings</LinkButton> : undefined} />
+                  </div>
+                ) : children}
+                {guide && <div className="fixed bottom-0 right-0 top-14 z-10 w-[340px] shadow-[var(--shadow-pop)] xl:shadow-none"><GuidePanel onClose={() => toggleGuide(false)} /></div>}
+              </ProjectCtx.Provider>
+            ) : !(projects.error || access.error) && <Loading rows={4} />}
+          </main>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function UserMenu({ user, onSignOut }: { user: string | null; onSignOut: () => void }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const close = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) setOpen(false); };
+    document.addEventListener("mousedown", close);
+    return () => document.removeEventListener("mousedown", close);
+  }, []);
+  const initial = (user ?? "?").slice(0, 1).toUpperCase();
+  return (
+    <div ref={ref} className="relative">
+      <button type="button" onClick={() => setOpen(!open)} aria-haspopup="menu" aria-expanded={open} aria-label="Account"
+        className="grid h-8 w-8 place-items-center rounded-full bg-gradient-to-br from-indigo-500 to-violet-600 text-[13px] font-semibold text-white">
+        {initial}
+      </button>
+      {open && (
+        <div role="menu" className="absolute right-0 mt-2 w-64 rounded-xl border border-line bg-white p-1.5 shadow-[var(--shadow-pop)]">
+          <div className="px-3 py-2">
+            <p className="text-[11px] text-muted">Signed in as</p>
+            <p className="truncate text-[13px] font-medium text-ink">{user}</p>
+          </div>
+          <div className="my-1 border-t border-line" />
+          <Link role="menuitem" href="/projects" className="flex items-center gap-2 rounded-lg px-3 py-2 text-[13px] text-ink hover:bg-slate-50">
+            <Icon name="catalogue" size={15} className="text-muted" />All projects</Link>
+          <button role="menuitem" onClick={onSignOut} className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-[13px] text-ink hover:bg-slate-50">
+            <Icon name="logout" size={15} className="text-muted" />Sign out</button>
+        </div>
+      )}
     </div>
   );
 }

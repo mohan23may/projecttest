@@ -1,20 +1,50 @@
 @import "tailwindcss";
 
-/* Visual tokens from SPEC.md section 9. */
+/* Design tokens (docs/REDESIGN.md section 7): one accent colour, a neutral ground, 8-px spacing grid, 12-px cards.
+   `teal` is kept as an alias of the accent so screens written before the redesign pick up the new colour. */
 @theme {
-  --color-ink: #0b2a3c;
-  --color-teal: #0b5f5b;
-  --color-ground: #f3f6f7;
-  --color-line: #d5dee2;
-  --color-body: #14232b;
-  --color-muted: #44545c;
-  --color-mark: #00897b;      /* chart marks: the brand teal family, validated for chroma and contrast */
-  --color-grid: #e7edef;
-  --font-heading: "Space Grotesk", ui-sans-serif, system-ui, sans-serif;
-  --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
+  --color-accent: #4f46e5;
+  --color-accent-strong: #4338ca;
+  --color-accent-soft: #eef2ff;
+  --color-teal: #4f46e5;
+  --color-ink: #0f172a;
+  --color-side: #0b1220;
+  --color-ground: #f6f7f9;
+  --color-line: #e4e7ec;
+  --color-body: #1e293b;
+  --color-muted: #5b6474;
+  --color-mark: #4f46e5;      /* chart marks: the accent */
+  --color-grid: #eceef2;
+  --color-ok: #059669;
+  --color-warn: #d97706;
+  --color-bad: #dc2626;
+  --color-info: #0284c7;
+  --font-heading: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+  --shadow-card: 0 1px 2px rgb(16 24 40 / 0.04), 0 1px 3px rgb(16 24 40 / 0.06);
+  --shadow-pop: 0 12px 32px -8px rgb(16 24 40 / 0.18), 0 4px 8px -4px rgb(16 24 40 / 0.08);
 }
 
-html, body { background: var(--color-ground); color: var(--color-body); font-family: var(--font-sans); }
-h1, h2, h3 { font-family: var(--font-heading); color: var(--color-ink); }
-:focus-visible { outline: 2px solid var(--color-teal); outline-offset: 2px; }
+html, body { background: var(--color-ground); color: var(--color-body); font-family: var(--font-sans); font-size: 14px; }
+h1, h2, h3 { font-family: var(--font-heading); color: var(--color-ink); letter-spacing: -0.01em; }
+code, pre, kbd { font-family: var(--font-mono); }
+:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; border-radius: 4px; }
 .tabular { font-variant-numeric: tabular-nums; }
+::selection { background: #c7d2fe; }
+
+select:not([multiple]):not(#switcher) {
+  appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%235b6474' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat; background-position: right 10px center; padding-right: 30px; text-overflow: ellipsis;
+}
+
+/* Tables written before the redesign: keep long words from pushing the page wider than the window. */
+td code { display: inline-block; max-width: 16rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
+
+@keyframes sheet-in { from { transform: translateX(24px); opacity: 0; } to { transform: none; opacity: 1; } }
+.animate-sheet { animation: sheet-in 160ms ease-out; }
+@keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
+.animate-fade { animation: fade-in 160ms ease-out; }
+
+td button { text-align: left; }
