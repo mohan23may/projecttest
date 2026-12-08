@@ -1,0 +1,2 @@
+{"prompt": "Summarise the fee policy.", "chosen": "Fees are waived for balances over $5,000.", "rejected": "Fees exist."}
+{"messages": [{"role": "user", "content": "Is overdraft free?"}], "chosen": {"role": "assistant", "content": "No: $15 per overdraft."}, "rejected": {"role": "assistant", "content": "Yes, always."}}

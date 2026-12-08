@@ -20,6 +20,22 @@ class TrainingJobSpec:
     gpu_type: str
     gpu_count: int
     output_uri: str          # where the trainer writes the adapter
+    # Fine-tuning methods (docs/FINE-TUNING.md). Defaults keep the phase 3 LoRA SFT job unchanged.
+    objective: str = "sft"           # sft | dpo | rft | distillation | pretrain | vision_sft
+    dataset_kind: str = "chat"
+    validation_uri: str | None = None
+    validation_split: float = 0.0
+    reward: dict | None = None       # graders; an LLM judge's rubric is a storage URI here, never text
+    teacher_model: str | None = None
+    num_nodes: int = 1
+    resume_from: str | None = None   # checkpoint URI
+    resume_step: int = 0
+    total_steps: int = 0
+    namespace: str = ""
+    queue: str = "default"
+    template: str = "default"
+    run_dir: str = ""                # config, logs, metrics and checkpoints of the run
+    params_b: float = 0.0            # base model size, for checkpoint sizes
 
 
 @dataclass
@@ -38,6 +54,47 @@ class TrainingAdapter(Protocol):
     def status(self, external_id: str) -> JobStatus: ...
     def cancel(self, external_id: str) -> None: ...
     def logs(self, external_id: str) -> Iterator[str]: ...
+    # Monitoring (docs/FINE-TUNING.md): numeric series only, and the checkpoints written so far.
+    def metrics(self, external_id: str) -> list[dict]: ...        # [{step, loss, eval_loss, learning_rate, ...}]
+    def checkpoints(self, external_id: str) -> list[dict]: ...    # [{step, uri, size_bytes, eval_loss}]
+
+
+METRIC_KEYS = ("epoch", "loss", "eval_loss", "learning_rate", "grad_norm", "tokens_per_second", "reward_mean", "reward_std",
+               "reward_margin", "reward_accuracy", "kl")
+
+
+def _noise(job_id: str, step: int, key: str) -> float:
+    import hashlib
+    return (int(hashlib.sha256(f"{job_id}:{step}:{key}".encode()).hexdigest()[:6], 16) / 0xFFFFFF) - 0.5
+
+
+def mock_point(spec: TrainingJobSpec, step: int, total: int, with_eval: bool) -> dict:
+    """One logged step of the mock trainer: curves shaped like real runs of each objective, numbers only."""
+    import math
+    x = step / max(total, 1)
+    hp = spec.hyperparams or {}
+    lr0 = float(hp.get("learning_rate", 2e-4))
+    warm = max(float(hp.get("warmup_ratio", 0.1)), 1e-9)
+    lr = lr0 * (x / warm if x < warm else 0.5 * (1 + math.cos(math.pi * (x - warm) / (1 - warm))))
+    n = lambda k, a: a * _noise(spec.job_id, step, k)
+    p = {"step": step, "epoch": round(x * float(hp.get("epochs", 1)), 3), "learning_rate": float(f"{lr:.4g}"),
+         "grad_norm": round(0.35 + 1.1 * math.exp(-5 * x) + n("g", 0.12), 4),
+         "tokens_per_second": round((2600 if spec.method != "full" else 1500) * max(spec.gpu_count, 1) * (1 + n("t", 0.08)), 1)}
+    if spec.objective == "dpo":
+        p["loss"] = round(0.25 + 0.443 * math.exp(-3.2 * x) + n("l", 0.04), 4)
+        p["reward_margin"] = round(3.1 * (1 - math.exp(-3 * x)) + n("m", 0.25), 4)
+        p["reward_accuracy"] = round(min(1.0, 0.5 + 0.42 * (1 - math.exp(-4 * x)) + n("a", 0.04)), 4)
+    elif spec.objective == "rft":
+        p["loss"] = round(0.002 + n("l", 0.01), 5)
+        p["reward_mean"] = round(0.21 + 0.53 * (1 - math.exp(-2.6 * x)) + n("r", 0.05), 4)
+        p["reward_std"] = round(0.32 - 0.12 * x + n("s", 0.03), 4)
+        p["kl"] = round(0.001 + 0.028 * x + n("k", 0.002), 5)
+    else:
+        start, end = (2.6, 1.55) if spec.objective == "pretrain" else (1.95, 0.52)
+        p["loss"] = round(end + (start - end) * math.exp(-4 * x) + n("l", 0.06), 4)
+    if with_eval and spec.objective != "rft":
+        p["eval_loss"] = round(p["loss"] + 0.05 + 0.12 * x ** 3 + n("e", 0.01), 4)
+    return p
 
 
 class MockTraining:
@@ -52,7 +109,8 @@ class MockTraining:
 
     def submit(self, job):
         external_id = "train-" + uuid.uuid4().hex[:12]
-        self.jobs[external_id] = {"spec": job, "submitted": self.clock(), "cancelled_at": None, "fail": self.fail_next}
+        self.jobs[external_id] = {"spec": job, "submitted": self.clock(), "cancelled_at": None, "fail": self.fail_next,
+                                  "running": self.running}
         self.fail_next = False
         self.calls.append(("submit", job.job_id, job.base_model, job.dataset_uri))
         return external_id
@@ -60,7 +118,7 @@ class MockTraining:
     def _phase(self, j) -> tuple[str, float, float | None, float | None]:
         now = j["cancelled_at"] or self.clock()
         start = j["submitted"] + self.queued
-        end = start + self.running
+        end = start + j.get("running", self.running)
         if now < start:
             return "queued", now, None, None
         if now < end:
@@ -78,12 +136,62 @@ class MockTraining:
         if phase == "queued":
             return JobStatus("queued")
         if phase == "running":
-            return JobStatus("running", int((now - start) * gpus), started_at=start)
-        seconds = int(self.running * gpus)
+            return JobStatus("running", int((now - start) * gpus), started_at=start,
+                             metrics={"step": self._step(j), "total_steps": self._total(j)})
+        seconds = int(j.get("running", self.running) * gpus)
         if j["fail"]:
             return JobStatus("failed", seconds, message="Mock failure: loss diverged", started_at=start, finished_at=end)
+        pts = self.metrics(external_id)
+        final = pts[-1].get("loss") if pts else 0.42
         return JobStatus("succeeded", seconds, artifact_uri=j["spec"].output_uri, started_at=start, finished_at=end,
-                         metrics={"final_loss": 0.42})
+                         metrics={"final_loss": final, "step": self._total(j), "total_steps": self._total(j)})
+
+    @staticmethod
+    def _total(j) -> int:
+        return max(j["spec"].total_steps or 10, j["spec"].resume_step + 1)
+
+    def _step(self, j) -> int:
+        """Steps done so far: from the resume point to the total, in proportion to the time run."""
+        phase, now, start, end = self._phase(j)
+        total, first = self._total(j), j["spec"].resume_step
+        if phase == "queued" or start is None:
+            return first
+        if phase == "done" and not j["cancelled_at"]:
+            return total if not j["fail"] else first + (total - first) * 2 // 3
+        frac = min(1.0, (now - start) / max(j.get("running", self.running), 1e-9))
+        return first + int((total - first) * frac)
+
+    def metrics(self, external_id):
+        j = self.jobs.get(external_id)
+        if j is None:
+            return []
+        spec, total = j["spec"], self._total(j)
+        step, first = self._step(j), spec.resume_step
+        every = max(1, total // 60)
+        with_eval = bool(spec.validation_uri or spec.validation_split)
+        ckpt = int((spec.hyperparams or {}).get("checkpoint_every_steps", 100))
+        steps = [s for s in range(first + 1, step + 1) if s % every == 0 or s % ckpt == 0 or s == total]
+        return [mock_point(spec, s, total, with_eval and (s % ckpt == 0 or s == total)) for s in steps]
+
+    def checkpoints(self, external_id):
+        j = self.jobs.get(external_id)
+        if j is None:
+            return []
+        spec, total = j["spec"], self._total(j)
+        step = self._step(j)
+        every = int((spec.hyperparams or {}).get("checkpoint_every_steps", 100))
+        steps = [s for s in range(every, step + 1, every) if s > spec.resume_step]
+        if step == total and self.status(external_id).state == "succeeded" and total not in steps:
+            steps.append(total)
+        base = spec.run_dir or spec.output_uri.rsplit("/", 1)[0]
+        with_eval = bool(spec.validation_uri or spec.validation_split)
+        rank = int((spec.hyperparams or {}).get("lora_rank", 16))
+        size = rank * 2_621_440 if spec.method == "lora" else int((spec.params_b or 8) * 2e9)
+        out = []
+        for s in steps:
+            p = mock_point(spec, s, total, with_eval)
+            out.append({"step": s, "uri": f"{base}/checkpoints/checkpoint-{s}", "size_bytes": size, "eval_loss": p.get("eval_loss")})
+        return out
 
     def cancel(self, external_id):
         self.calls.append(("cancel", external_id))
@@ -101,10 +209,17 @@ class MockTraining:
         state = self.status(external_id)
         if state.state == "queued":
             return
-        steps = 10
-        done = steps if state.state in ("succeeded", "failed") else max(1, int(steps * (state.gpu_seconds / spec.gpu_count) / max(self.running, 1e-9)))
-        for step in range(1, min(done, steps) + 1):
-            yield f"step {step}/{steps} loss {2.0 - 1.58 * step / steps:.3f}"
+        total = self._total(j)
+        if spec.objective == "distillation":
+            yield f"teacher {spec.teacher_model}: answering the prompts through the AI gateway batch API"
+        if spec.resume_from:
+            yield f"resuming from {spec.resume_from} at step {spec.resume_step}"
+        saved = {c["step"]: c["uri"] for c in self.checkpoints(external_id)}
+        for p in self.metrics(external_id):
+            extra = "".join(f" {k} {p[k]}" for k in ("eval_loss", "reward_mean", "reward_margin") if k in p)
+            yield f"step {p['step']}/{total} loss {p['loss']:.3f} lr {p['learning_rate']:.3g}{extra}"
+            if p["step"] in saved:
+                yield f"checkpoint saved at step {p['step']}: {saved.pop(p['step'])}"
         if state.state != "running":
             yield f"finished: {state.state}" + (f" ({state.message})" if state.message else "")
 
@@ -213,6 +328,21 @@ class LocalTraining:
                 return {"epoch": int(m[1]), "step": int(m[2]), "total_steps": int(m[3]), "loss": float(m[4])}
         return {}
 
+    def metrics(self, external_id):
+        """The trainer's `epoch E step S/T loss L` lines, as numbers."""
+        import re
+        d = self._dir(external_id)
+        lines = (d / "train.log").read_text(errors="replace").splitlines() if (d / "train.log").exists() else []
+        out = []
+        for line in lines:
+            m = re.match(r"epoch (\d+) step (\d+)/(\d+) loss ([\d.]+)", line)
+            if m:
+                out.append({"step": len(out) + 1, "epoch": int(m[1]), "loss": float(m[4])})
+        return out
+
+    def checkpoints(self, external_id):
+        return []                     # the local trainer saves only the final adapter
+
     def cancel(self, external_id):
         d = self._dir(external_id)
         self.calls.append(("cancel", external_id))
@@ -231,8 +361,10 @@ class LocalTraining:
 
 class NotBuiltTraining:
     def __getattr__(self, name):
-        raise NotImplementedError("Kubernetes training adapter is phase 6 (SPEC.md 11)")
+        raise NotImplementedError(f"TRAINING_ADAPTER={config.TRAINING_ADAPTER} is not an adapter (mock | local | k8s)")
 
+
+from .training_k8s import KubeTraining  # noqa: E402  (uses TrainingJobSpec and JobStatus above)
 
 _instance = None
 
@@ -240,5 +372,6 @@ _instance = None
 def get_training() -> TrainingAdapter:
     global _instance
     if _instance is None:
-        _instance = {"mock": MockTraining, "local": LocalTraining}.get(config.TRAINING_ADAPTER, NotBuiltTraining)()
+        _instance = {"mock": MockTraining, "local": LocalTraining,
+                     "k8s": lambda: KubeTraining(config.KUBE_API_URL)}.get(config.TRAINING_ADAPTER, NotBuiltTraining)()
     return _instance

@@ -91,7 +91,9 @@ class ChatIn(BaseModel):
 
 class DatasetIn(BaseModel):
     name: str = Field(min_length=2, max_length=60, pattern="^[a-z0-9][a-z0-9._-]*$")
-    format: str = Field(default="jsonl", pattern="^(jsonl|documents)$")
+    # jsonl: chat SFT data; preference (DPO), prompts (RFT, distillation), text (continued pre-training) and
+    # multimodal (vision-language SFT) are JSON Lines too, validated by app/services/datasets.py.
+    format: str = Field(default="jsonl", pattern="^(jsonl|documents|preference|prompts|text|multimodal)$")
     # For `documents`: the uploaded file's name (.pdf, .docx, .txt, .md, .html, .csv, .json, .jsonl, or .zip of a
     # folder). It is converted to training text when the upload completes.
     filename: str | None = Field(default=None, max_length=255)

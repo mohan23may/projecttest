@@ -163,6 +163,47 @@
         "title": "ChatIn",
         "type": "object"
       },
+      "CheckpointDeployIn": {
+        "properties": {
+          "adapter_name": {
+            "anyOf": [
+              {
+                "maxLength": 40,
+                "minLength": 2,
+                "pattern": "^[a-z0-9][a-z0-9-]*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Adapter Name"
+          },
+          "endpoint_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Endpoint Id"
+          },
+          "new_endpoint": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NewEndpointIn"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "title": "CheckpointDeployIn",
+        "type": "object"
+      },
       "ClockIn": {
         "properties": {
           "offset_seconds": {
@@ -385,7 +426,7 @@
           },
           "format": {
             "default": "jsonl",
-            "pattern": "^(jsonl|documents)$",
+            "pattern": "^(jsonl|documents|preference|prompts|text|multimodal)$",
             "title": "Format",
             "type": "string"
           },
@@ -670,6 +711,162 @@
         "title": "EntitlementsIn",
         "type": "object"
       },
+      "EstimateIn": {
+        "additionalProperties": false,
+        "properties": {
+          "base_model_version_id": {
+            "title": "Base Model Version Id",
+            "type": "string"
+          },
+          "dataset_id": {
+            "title": "Dataset Id",
+            "type": "string"
+          },
+          "eval_suite": {
+            "default": "general",
+            "pattern": "^(general|reasoning|truthfulness)$",
+            "title": "Eval Suite",
+            "type": "string"
+          },
+          "gpu_count": {
+            "anyOf": [
+              {
+                "maximum": 64.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gpu Count"
+          },
+          "gpu_type": {
+            "default": "H200",
+            "pattern": "^(H100|H200|B200)$",
+            "title": "Gpu Type",
+            "type": "string"
+          },
+          "hyperparams": {
+            "additionalProperties": true,
+            "maxProperties": 40,
+            "title": "Hyperparams",
+            "type": "object"
+          },
+          "judge_model": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Judge Model"
+          },
+          "max_regression": {
+            "anyOf": [
+              {
+                "maximum": 0.5,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Regression"
+          },
+          "method": {
+            "default": "lora",
+            "pattern": "^(lora|qlora|full)$",
+            "title": "Method",
+            "type": "string"
+          },
+          "min_win_rate": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min Win Rate"
+          },
+          "objective": {
+            "default": "sft",
+            "pattern": "^(sft|dpo|rft|distillation|pretrain|vision_sft)$",
+            "title": "Objective",
+            "type": "string"
+          },
+          "output_model_name": {
+            "default": "estimate",
+            "maxLength": 64,
+            "minLength": 2,
+            "pattern": "^[a-z0-9][a-z0-9._-]*$",
+            "title": "Output Model Name",
+            "type": "string"
+          },
+          "preset": {
+            "default": "recommended",
+            "pattern": "^(recommended|quick)$",
+            "title": "Preset",
+            "type": "string"
+          },
+          "reward": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reward"
+          },
+          "teacher_model": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Teacher Model"
+          },
+          "validation_dataset_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Validation Dataset Id"
+          },
+          "validation_split": {
+            "default": 0.0,
+            "maximum": 0.3,
+            "minimum": 0.0,
+            "title": "Validation Split",
+            "type": "number"
+          }
+        },
+        "required": [
+          "base_model_version_id",
+          "dataset_id"
+        ],
+        "title": "EstimateIn",
+        "type": "object"
+      },
       "EvaluationIn": {
         "properties": {
           "baseline_version_id": {
@@ -743,6 +940,8 @@
         "type": "object"
       },
       "FineTuneIn": {
+        "additionalProperties": false,
+        "description": "A fine-tune (docs/FINE-TUNING.md). `hyperparams` override the preset's values and are checked against the\nranges of app/finetuning/hyperparams.py; `gpu_count` defaults to the sizing's minimum.",
         "properties": {
           "base_model_version_id": {
             "title": "Base Model Version Id",
@@ -759,27 +958,41 @@
             "type": "string"
           },
           "gpu_count": {
-            "default": 1,
-            "maximum": 64.0,
-            "minimum": 1.0,
-            "title": "Gpu Count",
-            "type": "integer"
+            "anyOf": [
+              {
+                "maximum": 64.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gpu Count"
           },
           "gpu_type": {
+            "default": "H200",
+            "pattern": "^(H100|H200|B200)$",
             "title": "Gpu Type",
             "type": "string"
           },
           "hyperparams": {
-            "$ref": "#/components/schemas/Hyperparams",
-            "default": {
-              "batch_size": 8,
-              "epochs": 3,
-              "learning_rate": 0.0002,
-              "lora_alpha": 32,
-              "lora_rank": 16,
-              "max_seq_length": 2048,
-              "max_steps": 0
-            }
+            "additionalProperties": true,
+            "maxProperties": 40,
+            "title": "Hyperparams",
+            "type": "object"
+          },
+          "judge_model": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Judge Model"
           },
           "max_regression": {
             "anyOf": [
@@ -796,8 +1009,27 @@
           },
           "method": {
             "default": "lora",
-            "pattern": "^(lora|full)$",
+            "pattern": "^(lora|qlora|full)$",
             "title": "Method",
+            "type": "string"
+          },
+          "min_win_rate": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min Win Rate"
+          },
+          "objective": {
+            "default": "sft",
+            "pattern": "^(sft|dpo|rft|distillation|pretrain|vision_sft)$",
+            "title": "Objective",
             "type": "string"
           },
           "output_model_name": {
@@ -806,13 +1038,60 @@
             "pattern": "^[a-z0-9][a-z0-9._-]*$",
             "title": "Output Model Name",
             "type": "string"
+          },
+          "preset": {
+            "default": "recommended",
+            "pattern": "^(recommended|quick)$",
+            "title": "Preset",
+            "type": "string"
+          },
+          "reward": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reward"
+          },
+          "teacher_model": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Teacher Model"
+          },
+          "validation_dataset_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Validation Dataset Id"
+          },
+          "validation_split": {
+            "default": 0.0,
+            "maximum": 0.3,
+            "minimum": 0.0,
+            "title": "Validation Split",
+            "type": "number"
           }
         },
         "required": [
           "base_model_version_id",
           "dataset_id",
-          "output_model_name",
-          "gpu_type"
+          "output_model_name"
         ],
         "title": "FineTuneIn",
         "type": "object"
@@ -1226,6 +1505,21 @@
           "organisation_ids"
         ],
         "title": "IsolationIn",
+        "type": "object"
+      },
+      "JudgeIn": {
+        "properties": {
+          "judge_model": {
+            "maxLength": 100,
+            "minLength": 2,
+            "title": "Judge Model",
+            "type": "string"
+          }
+        },
+        "required": [
+          "judge_model"
+        ],
+        "title": "JudgeIn",
         "type": "object"
       },
       "LegacyIn": {
@@ -2286,6 +2580,32 @@
         "title": "RenderIn",
         "type": "object"
       },
+      "ResumeIn": {
+        "properties": {
+          "checkpoint_id": {
+            "title": "Checkpoint Id",
+            "type": "string"
+          },
+          "gpu_count": {
+            "anyOf": [
+              {
+                "maximum": 64.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gpu Count"
+          }
+        },
+        "required": [
+          "checkpoint_id"
+        ],
+        "title": "ResumeIn",
+        "type": "object"
+      },
       "RouteIn": {
         "additionalProperties": false,
         "properties": {
@@ -2871,6 +3191,135 @@
           "type"
         ],
         "title": "ValidationError",
+        "type": "object"
+      },
+      "WeightsFileIn": {
+        "properties": {
+          "path": {
+            "maxLength": 300,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._/-]*$",
+            "title": "Path",
+            "type": "string"
+          },
+          "sha256": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9a-f]{64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sha256"
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "title": "WeightsFileIn",
+        "type": "object"
+      },
+      "WeightsImportIn": {
+        "additionalProperties": false,
+        "properties": {
+          "description": {
+            "anyOf": [
+              {
+                "maxLength": 300,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/WeightsFileIn"
+            },
+            "maxItems": 200,
+            "title": "Files",
+            "type": "array"
+          },
+          "kind": {
+            "default": "full",
+            "pattern": "^(full|lora)$",
+            "title": "Kind",
+            "type": "string"
+          },
+          "licence_id": {
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Licence Id",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 64,
+            "minLength": 2,
+            "pattern": "^[a-z0-9][a-z0-9._-]*$",
+            "title": "Name",
+            "type": "string"
+          },
+          "revision": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9a-f]{40}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revision"
+          },
+          "source": {
+            "pattern": "^(s3|hf)$",
+            "title": "Source",
+            "type": "string"
+          },
+          "uri": {
+            "maxLength": 500,
+            "minLength": 6,
+            "title": "Uri",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "source",
+          "uri",
+          "licence_id"
+        ],
+        "title": "WeightsImportIn",
+        "type": "object"
+      },
+      "WeightsUploadIn": {
+        "properties": {
+          "files": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 200,
+            "minItems": 1,
+            "title": "Files",
+            "type": "array"
+          },
+          "name": {
+            "maxLength": 64,
+            "minLength": 2,
+            "pattern": "^[a-z0-9][a-z0-9._-]*$",
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "files"
+        ],
+        "title": "WeightsUploadIn",
         "type": "object"
       },
       "WorkloadJobIn": {
@@ -15629,6 +16078,7 @@
         ]
       },
       "post": {
+        "description": "Launches a fine-tune with any supported objective and method (docs/FINE-TUNING.md). The request is checked\nagainst the method x model support, the dataset's kind, the hyperparameter ranges, the reward spec and the\nsizing; the estimate priced by the billing rate card is kept with it.",
         "operationId": "create_fine_tune_v1_workloads_fine_tunes_post",
         "parameters": [
           {
@@ -15682,6 +16132,67 @@
           }
         },
         "summary": "Create Fine Tune",
+        "tags": [
+          "workloads"
+        ]
+      }
+    },
+    "/v1/workloads/fine-tunes/estimate": {
+      "post": {
+        "description": "Sizing (GPUs, nodes, memory), steps, training tokens and the cost before launch, priced by the billing rate card.",
+        "operationId": "estimate_v1_workloads_fine_tunes_estimate_post",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Authorization",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EstimateIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Estimate",
         "tags": [
           "workloads"
         ]
@@ -15741,6 +16252,534 @@
           }
         },
         "summary": "Get Fine Tune",
+        "tags": [
+          "workloads"
+        ]
+      }
+    },
+    "/v1/workloads/fine-tunes/{fine_tune_id}/cancel": {
+      "post": {
+        "operationId": "cancel_v1_workloads_fine_tunes__fine_tune_id__cancel_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "fine_tune_id",
+            "required": true,
+            "schema": {
+              "title": "Fine Tune Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Authorization",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Cancel",
+        "tags": [
+          "workloads"
+        ]
+      }
+    },
+    "/v1/workloads/fine-tunes/{fine_tune_id}/checkpoints": {
+      "get": {
+        "operationId": "list_checkpoints_v1_workloads_fine_tunes__fine_tune_id__checkpoints_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "fine_tune_id",
+            "required": true,
+            "schema": {
+              "title": "Fine Tune Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Authorization",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Checkpoints",
+        "tags": [
+          "workloads"
+        ]
+      }
+    },
+    "/v1/workloads/fine-tunes/{fine_tune_id}/checkpoints/{checkpoint_id}/deploy": {
+      "post": {
+        "description": "A LoRA checkpoint is hot-loaded onto a running deployment of its base (vLLM runtime LoRA, at most\nVLLM_MAX_LORAS per deployment); full and merged-QLoRA weights deploy to a dedicated deployment of their own. The\ncheckpoint's version must have passed its evaluation gate (or the project must not require the gate).",
+        "operationId": "deploy_checkpoint_v1_workloads_fine_tunes__fine_tune_id__checkpoints__checkpoint_id__deploy_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "fine_tune_id",
+            "required": true,
+            "schema": {
+              "title": "Fine Tune Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "checkpoint_id",
+            "required": true,
+            "schema": {
+              "title": "Checkpoint Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Authorization",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CheckpointDeployIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Deploy Checkpoint",
+        "tags": [
+          "workloads"
+        ]
+      }
+    },
+    "/v1/workloads/fine-tunes/{fine_tune_id}/checkpoints/{checkpoint_id}/register": {
+      "post": {
+        "description": "Registers a checkpoint as a candidate version of the fine-tune's model and starts its evaluation.",
+        "operationId": "register_checkpoint_v1_workloads_fine_tunes__fine_tune_id__checkpoints__checkpoint_id__register_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "fine_tune_id",
+            "required": true,
+            "schema": {
+              "title": "Fine Tune Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "checkpoint_id",
+            "required": true,
+            "schema": {
+              "title": "Checkpoint Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Authorization",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Register Checkpoint",
+        "tags": [
+          "workloads"
+        ]
+      }
+    },
+    "/v1/workloads/fine-tunes/{fine_tune_id}/judge": {
+      "post": {
+        "description": "Runs the LLM-as-judge comparison again, for example with another judge model. Scores only are kept.",
+        "operationId": "judge_v1_workloads_fine_tunes__fine_tune_id__judge_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "fine_tune_id",
+            "required": true,
+            "schema": {
+              "title": "Fine Tune Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Authorization",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/JudgeIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Judge",
+        "tags": [
+          "workloads"
+        ]
+      }
+    },
+    "/v1/workloads/fine-tunes/{fine_tune_id}/logs": {
+      "get": {
+        "description": "The trainer's log, read through the training adapter when asked; not stored.",
+        "operationId": "logs_v1_workloads_fine_tunes__fine_tune_id__logs_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "fine_tune_id",
+            "required": true,
+            "schema": {
+              "title": "Fine Tune Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "tail",
+            "required": false,
+            "schema": {
+              "default": 500,
+              "maximum": 5000,
+              "minimum": 1,
+              "title": "Tail",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Authorization",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Logs",
+        "tags": [
+          "workloads"
+        ]
+      }
+    },
+    "/v1/workloads/fine-tunes/{fine_tune_id}/manifest": {
+      "get": {
+        "description": "The trainer configuration and the Kubernetes manifests TRAINING_ADAPTER=k8s applies for this job.",
+        "operationId": "manifest_v1_workloads_fine_tunes__fine_tune_id__manifest_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "fine_tune_id",
+            "required": true,
+            "schema": {
+              "title": "Fine Tune Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Authorization",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Manifest",
+        "tags": [
+          "workloads"
+        ]
+      }
+    },
+    "/v1/workloads/fine-tunes/{fine_tune_id}/metrics": {
+      "get": {
+        "description": "Training metrics per logged step as numeric series: {key: [[step, value], ...]}.",
+        "operationId": "metrics_v1_workloads_fine_tunes__fine_tune_id__metrics_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "fine_tune_id",
+            "required": true,
+            "schema": {
+              "title": "Fine Tune Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Authorization",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Metrics",
         "tags": [
           "workloads"
         ]
@@ -15811,6 +16850,207 @@
           }
         },
         "summary": "Promote",
+        "tags": [
+          "workloads"
+        ]
+      }
+    },
+    "/v1/workloads/fine-tunes/{fine_tune_id}/resume": {
+      "post": {
+        "description": "A new fine-tune that continues from a checkpoint of a failed or cancelled one, with the same settings\n(optimizer state included), into a new version of the same model.",
+        "operationId": "resume_v1_workloads_fine_tunes__fine_tune_id__resume_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "fine_tune_id",
+            "required": true,
+            "schema": {
+              "title": "Fine Tune Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Authorization",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResumeIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Resume",
+        "tags": [
+          "workloads"
+        ]
+      }
+    },
+    "/v1/workloads/fine-tuning/hyperparameters": {
+      "get": {
+        "description": "The fields this objective and method use, their ranges, and each preset's values for this base model.",
+        "operationId": "hyperparameters_v1_workloads_fine_tuning_hyperparameters_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "base_model_version_id",
+            "required": true,
+            "schema": {
+              "title": "Base Model Version Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "objective",
+            "required": true,
+            "schema": {
+              "pattern": "^(sft|dpo|rft|distillation|pretrain|vision_sft)$",
+              "title": "Objective",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "method",
+            "required": true,
+            "schema": {
+              "pattern": "^(lora|qlora|full)$",
+              "title": "Method",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Authorization",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Hyperparameters",
+        "tags": [
+          "workloads"
+        ]
+      }
+    },
+    "/v1/workloads/fine-tuning/methods": {
+      "get": {
+        "description": "Objectives and methods, what each is for, which base models support each combination, the dataset kinds, and\nthe serverless models that can be a teacher or a judge.",
+        "operationId": "list_methods_v1_workloads_fine_tuning_methods_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Authorization",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Methods",
         "tags": [
           "workloads"
         ]
@@ -17124,6 +18364,263 @@
           }
         },
         "summary": "Render Template",
+        "tags": [
+          "workloads"
+        ]
+      }
+    },
+    "/v1/workloads/weights-imports": {
+      "get": {
+        "operationId": "list_imports_v1_workloads_weights_imports_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Authorization",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Imports",
+        "tags": [
+          "workloads"
+        ]
+      },
+      "post": {
+        "description": "Checks a model or LoRA adapter (safetensors only, SHA-256 pins, header, architecture, licence) and, when every\ncheck passes, registers it as a candidate version with its licence recorded. A refused import is kept with the\nchecks that failed so the console can show why.",
+        "operationId": "import_weights_v1_workloads_weights_imports_post",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Authorization",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WeightsImportIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Import Weights",
+        "tags": [
+          "workloads"
+        ]
+      }
+    },
+    "/v1/workloads/weights-imports/uploads": {
+      "post": {
+        "description": "Pre-signed upload URLs for the files of a model or adapter, under the project's own prefix.",
+        "operationId": "weights_uploads_v1_workloads_weights_imports_uploads_post",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Authorization",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WeightsUploadIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Weights Uploads",
+        "tags": [
+          "workloads"
+        ]
+      }
+    },
+    "/v1/workloads/weights-imports/{import_id}": {
+      "get": {
+        "operationId": "get_import_v1_workloads_weights_imports__import_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "import_id",
+            "required": true,
+            "schema": {
+              "title": "Import Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Authorization",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Import",
         "tags": [
           "workloads"
         ]

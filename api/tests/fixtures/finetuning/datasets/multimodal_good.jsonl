@@ -1,0 +1,2 @@
+{"messages": [{"role": "user", "content": [{"type": "image", "image": "s3://console-datasets/ORG/PROJ/images/cheque-1.png"}, {"type": "text", "text": "Read the amount."}]}, {"role": "assistant", "content": "$1,250.00"}]}
+{"messages": [{"role": "user", "content": [{"type": "text", "text": "What form is this?"}, {"type": "image", "image": "s3://console-datasets/ORG/PROJ/images/form.jpg"}]}, {"role": "assistant", "content": "A change-of-address form."}]}

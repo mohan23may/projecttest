@@ -1,0 +1,4 @@
+{"messages": [{"role": "user", "content": "q"}, {"role": "assistant", "content": "already answered"}]}
+{"prompt": "", "reference": 1}
+{"prompt": "x", "reference": {"nested": true}}
+{"reference": 3}

@@ -1,0 +1,4 @@
+{"messages": [{"role": "user", "content": "Hi"}]}
+{not json
+{"messages": [{"role": "robot", "content": "x"}, {"role": "assistant", "content": "y"}]}
+{"foo": 1}

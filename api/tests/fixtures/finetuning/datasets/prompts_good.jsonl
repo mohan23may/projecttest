@@ -1,0 +1,3 @@
+{"prompt": "What is 17 * 3?", "reference": 51}
+{"messages": [{"role": "system", "content": "Answer with JSON."}, {"role": "user", "content": "Give the account type."}], "reference": "savings"}
+{"prompt": "Write a haiku about rates."}

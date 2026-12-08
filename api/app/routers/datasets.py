@@ -7,7 +7,7 @@ from .. import config, models, permissions as perm, schemas
 from ..adapters.storage import StorageAdapter, get_storage
 from ..auth import current_user
 from ..db import get_db
-from ..services.datasets import validate_jsonl
+from ..services.datasets import FORMAT_KIND, validate_jsonl
 from .common import MAX_LIMIT, audit, page
 
 router = APIRouter(prefix="/v1")
@@ -15,7 +15,8 @@ SERVICE = "models"
 
 
 def dataset_out(d: models.Dataset) -> dict:
-    return {"id": d.id, "project_id": d.project_id, "name": d.name, "uri": d.uri, "format": d.format, "rows": d.rows,
+    return {"id": d.id, "project_id": d.project_id, "name": d.name, "uri": d.uri, "format": d.format,
+            "kind": FORMAT_KIND.get(d.format, "chat"), "rows": d.rows,
             "size_bytes": d.size_bytes, "status": d.status, "validation": d.validation,
             "created_at": d.created_at.isoformat(), "created_by": d.created_by}
 
@@ -57,7 +58,10 @@ def _validate(db: Session, storage: StorageAdapter, d: models.Dataset) -> None:
     size = storage.size(d.uri)
     if size is None:
         perm.deny("upload_missing", "Nothing has been uploaded to the dataset's location yet", 409)
-    result = validate_jsonl(storage.read_lines(d.uri))
+    kind = FORMAT_KIND.get(d.format, "chat")
+    project = db.get(models.Project, d.project_id)
+    result = validate_jsonl(storage.read_lines(d.uri), kind, project_prefix(project),
+                            (lambda uri: storage.size(uri) is not None) if kind == "multimodal" else None)
     if source is not None:
         result["documents"] = source
     d.size_bytes, d.rows, d.validation = size, result["valid_rows"], result

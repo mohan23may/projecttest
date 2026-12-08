@@ -18,6 +18,7 @@ CATALOGUE = [
     ("qwen2.5-7b-instruct", "Qwen/Qwen2.5-7B-Instruct", "Apache-2.0", "General chat and code, 7B parameters"),
     ("mistral-7b-instruct-v0.3", "mistralai/Mistral-7B-Instruct-v0.3", "Apache-2.0", "General chat, 7B parameters"),
     ("gpt-oss-20b", "openai/gpt-oss-20b", "Apache-2.0", "Reasoning, 21B parameters (mixture of experts)"),
+    ("qwen2.5-vl-7b-instruct", "Qwen/Qwen2.5-VL-7B-Instruct", "Apache-2.0", "Image and text chat, 8B parameters: the base for vision-language fine-tuning"),
 ]
 
 

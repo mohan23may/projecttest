@@ -1,0 +1,4 @@
+{"prompt": "Same?", "chosen": "a", "rejected": "a"}
+{"prompt": "Missing rejected", "chosen": "a"}
+{"chosen": "a", "rejected": "b"}
+{"prompt": "x", "chosen": {"role": "user", "content": "wrong role"}, "rejected": "b"}

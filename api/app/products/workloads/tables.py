@@ -186,3 +186,101 @@ class Chunk(Base):
     ordinal: Mapped[int] = mapped_column(Integer)
     text: Mapped[str] = mapped_column(Text)
     vector: Mapped[list | None] = mapped_column(JSON, nullable=True)
+
+
+# Fine-tuning methods, monitoring, judge evaluations and weights import (docs/FINE-TUNING.md). Numbers, URIs and
+# hashes only: no dataset rows, prompts, completions or rubric text.
+
+class FineTuneSpec(Base):
+    """The method and settings of one fine-tune (one row per wl_fine_tunes row)."""
+    __tablename__ = "wl_fine_tune_specs"
+    fine_tune_id: Mapped[str] = mapped_column(ForeignKey("wl_fine_tunes.id"), primary_key=True)
+    organisation_id: Mapped[str] = mapped_column(ForeignKey("organisations.id"), index=True)
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id"), index=True)
+    objective: Mapped[str] = mapped_column(String)               # sft | dpo | rft | distillation | pretrain | vision_sft
+    method: Mapped[str] = mapped_column(String)                  # lora | qlora | full
+    preset: Mapped[str] = mapped_column(String)
+    hyperparams: Mapped[dict] = mapped_column(JSON)
+    validation_dataset_id: Mapped[str | None] = mapped_column(ForeignKey("datasets.id"), nullable=True)
+    validation_split: Mapped[float] = mapped_column(default=0.0)
+    reward: Mapped[dict | None] = mapped_column(JSON, nullable=True)        # graders; rubric as storage URI and SHA-256
+    teacher_model: Mapped[str | None] = mapped_column(String, nullable=True)
+    judge_model: Mapped[str | None] = mapped_column(String, nullable=True)
+    min_win_rate: Mapped[float | None] = mapped_column(nullable=True)
+    sizing: Mapped[dict] = mapped_column(JSON)
+    estimate: Mapped[dict] = mapped_column(JSON)
+    total_steps: Mapped[int] = mapped_column(Integer, default=0)
+    run_dir: Mapped[str] = mapped_column(String)
+    resumed_from_checkpoint_id: Mapped[str | None] = mapped_column(String, nullable=True)
+    metrics_synced: Mapped[bool] = mapped_column(default=False)   # the finished job's last metrics have been copied
+
+
+class TrainingMetric(Base):
+    """One logged training step: numeric values only (loss, eval_loss, learning_rate, grad_norm, ...)."""
+    __tablename__ = "wl_training_metrics"
+    __table_args__ = (UniqueConstraint("fine_tune_id", "step"),)
+    id: Mapped[str] = mapped_column(String, primary_key=True, default=_id)
+    organisation_id: Mapped[str] = mapped_column(ForeignKey("organisations.id"), index=True)
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id"), index=True)
+    fine_tune_id: Mapped[str] = mapped_column(ForeignKey("wl_fine_tunes.id"), index=True)
+    step: Mapped[int] = mapped_column(Integer)
+    values: Mapped[dict] = mapped_column(JSON)
+
+
+class TrainingCheckpoint(Base):
+    """A checkpoint the trainer saved: its step, held-out loss, location and size."""
+    __tablename__ = "wl_checkpoints"
+    __table_args__ = (UniqueConstraint("fine_tune_id", "step"),)
+    id: Mapped[str] = mapped_column(String, primary_key=True, default=_id)
+    organisation_id: Mapped[str] = mapped_column(ForeignKey("organisations.id"), index=True)
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id"), index=True)
+    fine_tune_id: Mapped[str] = mapped_column(ForeignKey("wl_fine_tunes.id"), index=True)
+    step: Mapped[int] = mapped_column(Integer)
+    eval_loss: Mapped[float | None] = mapped_column(nullable=True)
+    uri: Mapped[str] = mapped_column(String)
+    size_bytes: Mapped[int] = mapped_column(Integer, default=0)
+    model_version_id: Mapped[str | None] = mapped_column(ForeignKey("model_versions.id"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class JudgeRun(Base):
+    """LLM-as-judge comparison of a fine-tune with its base on the validation prompts: counts and the win rate."""
+    __tablename__ = "wl_judge_runs"
+    id: Mapped[str] = mapped_column(String, primary_key=True, default=_id)
+    organisation_id: Mapped[str] = mapped_column(ForeignKey("organisations.id"), index=True)
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id"), index=True)
+    fine_tune_id: Mapped[str] = mapped_column(ForeignKey("wl_fine_tunes.id"), index=True)
+    model_version_id: Mapped[str] = mapped_column(ForeignKey("model_versions.id"))
+    judge_model: Mapped[str] = mapped_column(String)
+    status: Mapped[str] = mapped_column(String, default="queued")     # queued | running | succeeded | failed
+    external_id: Mapped[str | None] = mapped_column(String, nullable=True)
+    results: Mapped[dict | None] = mapped_column(JSON, nullable=True)  # {n, wins, losses, ties, win_rate, ...}
+    message: Mapped[str | None] = mapped_column(String, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_by: Mapped[str] = mapped_column(String)
+
+
+class WeightsImport(Base):
+    """A bring-your-own model or adapter: where it came from, the checks it passed or failed, and what it became."""
+    __tablename__ = "wl_weights_imports"
+    id: Mapped[str] = mapped_column(String, primary_key=True, default=_id)
+    organisation_id: Mapped[str] = mapped_column(ForeignKey("organisations.id"), index=True)
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id"), index=True)
+    name: Mapped[str] = mapped_column(String)
+    source: Mapped[str] = mapped_column(String)               # s3 | hf
+    uri: Mapped[str] = mapped_column(String)
+    revision: Mapped[str | None] = mapped_column(String, nullable=True)
+    kind: Mapped[str] = mapped_column(String)                 # full | lora
+    licence_id: Mapped[str] = mapped_column(String)
+    status: Mapped[str] = mapped_column(String)               # imported | refused
+    checks: Mapped[list] = mapped_column(JSON)
+    files: Mapped[list] = mapped_column(JSON)                 # [{path, size, sha256, pinned}]
+    architecture: Mapped[str | None] = mapped_column(String, nullable=True)
+    params_b: Mapped[float | None] = mapped_column(nullable=True)
+    base_model: Mapped[str | None] = mapped_column(String, nullable=True)
+    spec: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    model_id: Mapped[str | None] = mapped_column(ForeignKey("models.id"), nullable=True)
+    model_version_id: Mapped[str | None] = mapped_column(ForeignKey("model_versions.id"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    created_by: Mapped[str] = mapped_column(String)

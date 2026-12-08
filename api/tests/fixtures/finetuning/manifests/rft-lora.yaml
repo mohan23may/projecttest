@@ -1,0 +1,223 @@
+# config.json
+{
+  "base_model": "Qwen/Qwen2.5-7B-Instruct",
+  "dataset": {
+    "kind": "prompts",
+    "train_uri": "s3://console-datasets/org-1/proj-1/datasets/d1.jsonl",
+    "validation_split": 0.0,
+    "validation_uri": null
+  },
+  "framework": "trl-grpo",
+  "job_id": "00000000-0000-4000-8000-0000000000ab",
+  "merge_adapter": false,
+  "method": "lora",
+  "objective": "rft",
+  "output_uri": "s3://console-artifacts/org-1/proj-1/jobs/j1/adapter",
+  "resume_from": null,
+  "reward": {
+    "aggregate": "weighted_mean",
+    "graders": [
+      {
+        "name": "numeric",
+        "relative": false,
+        "tolerance": 0.01,
+        "type": "numeric",
+        "weight": 1.0
+      },
+      {
+        "model": "llama-3.3-70b-instruct",
+        "name": "llm_judge",
+        "rubric_sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "rubric_uri": "s3://console-artifacts/org-1/proj-1/jobs/j1/reward/rubric-1.txt",
+        "type": "llm_judge",
+        "weight": 1.0
+      },
+      {
+        "image": "registry.example/acme/grader@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "name": "container",
+        "timeout_seconds": 20,
+        "type": "container",
+        "weight": 1.0
+      }
+    ]
+  },
+  "reward_service": "http://ft-0000000000004000-grader.p-proj1.svc:8080/grade",
+  "run_dir": "s3://console-artifacts/org-1/proj-1/jobs/j1",
+  "trainer": {
+    "beta": 0.04,
+    "bf16": true,
+    "dataset_name": "/workspace/data/train.jsonl",
+    "deepspeed": "/opt/trl/deepspeed/zero3.json",
+    "gradient_accumulation_steps": 1,
+    "gradient_checkpointing": true,
+    "learning_rate": 0.0001,
+    "logging_steps": 1,
+    "lora_alpha": 32,
+    "lora_dropout": 0.05,
+    "lora_r": 16,
+    "lora_target_modules": "all-linear",
+    "lr_scheduler_type": "cosine",
+    "max_completion_length": 1024,
+    "model_name_or_path": "Qwen/Qwen2.5-7B-Instruct",
+    "num_generations": 8,
+    "num_train_epochs": 1,
+    "output_dir": "/workspace/output",
+    "per_device_train_batch_size": 8,
+    "report_to": "none",
+    "resume_from_checkpoint": null,
+    "reward_weights": [
+      1.0,
+      1.0,
+      1.0
+    ],
+    "save_only_model": false,
+    "save_steps": 100,
+    "temperature": 1.0,
+    "torch_dtype": "bfloat16",
+    "trust_remote_code": false,
+    "use_peft": true,
+    "use_vllm": true,
+    "vllm_mode": "colocate",
+    "warmup_ratio": 0.03
+  }
+}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ft-0000000000004000-grader
+  namespace: p-proj1
+  labels: &id001
+    app.kubernetes.io/managed-by: console
+    console/job-id: 00000000-0000-4000-8000-0000000000ab
+    console/role: grader
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      console/job-id: 00000000-0000-4000-8000-0000000000ab
+      console/role: grader
+  template:
+    metadata:
+      labels: *id001
+    spec:
+      automountServiceAccountToken: false
+      containers:
+      - name: grader
+        image: registry.example/acme/grader@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+        ports:
+        - containerPort: 8080
+        env:
+        - name: GRADER_TIMEOUT_SECONDS
+          value: '20'
+        resources:
+          limits:
+            cpu: '2'
+            memory: 4Gi
+        securityContext:
+          runAsNonRoot: true
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: ft-0000000000004000-grader
+  namespace: p-proj1
+  labels:
+    app.kubernetes.io/managed-by: console
+    console/job-id: 00000000-0000-4000-8000-0000000000ab
+    console/role: grader
+spec:
+  selector:
+    console/job-id: 00000000-0000-4000-8000-0000000000ab
+    console/role: grader
+  ports:
+  - port: 8080
+    targetPort: 8080
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: ft-0000000000004000-grader
+  namespace: p-proj1
+  labels:
+    app.kubernetes.io/managed-by: console
+    console/job-id: 00000000-0000-4000-8000-0000000000ab
+    console/role: grader
+spec:
+  podSelector:
+    matchLabels:
+      console/job-id: 00000000-0000-4000-8000-0000000000ab
+      console/role: grader
+  policyTypes:
+  - Ingress
+  - Egress
+  egress: []
+  ingress:
+  - from:
+    - podSelector:
+        matchLabels:
+          console/job-id: 00000000-0000-4000-8000-0000000000ab
+---
+apiVersion: trainer.kubeflow.org/v1alpha1
+kind: TrainJob
+metadata:
+  name: ft-0000000000004000
+  namespace: p-proj1
+  labels:
+    app.kubernetes.io/managed-by: console
+    console/job-id: 00000000-0000-4000-8000-0000000000ab
+    kueue.x-k8s.io/queue-name: default
+    kueue.x-k8s.io/priority-class: normal
+spec:
+  suspend: true
+  runtimeRef:
+    apiGroup: trainer.kubeflow.org
+    kind: ClusterTrainingRuntime
+    name: torch-distributed
+  trainer:
+    image: registry.aicloud.example/trainers/trl-grpo:0.24
+    command:
+    - aicloud-train
+    args:
+    - --config-uri
+    - s3://console-artifacts/org-1/proj-1/jobs/j1/config.json
+    numNodes: 1
+    resourcesPerNode:
+      limits:
+        nvidia.com/gpu: 2
+        cpu: 24
+        memory: 240Gi
+      requests:
+        nvidia.com/gpu: 2
+        cpu: 24
+        memory: 240Gi
+    env:
+    - name: FORCE_TORCHRUN
+      value: '1'
+    - name: NCCL_DEBUG
+      value: WARN
+    - name: S3_ENDPOINT_URL
+      value: ''
+    - name: AWS_ACCESS_KEY_ID
+      valueFrom:
+        secretKeyRef:
+          name: training-s3
+          key: AWS_ACCESS_KEY_ID
+    - name: AWS_SECRET_ACCESS_KEY
+      valueFrom:
+        secretKeyRef:
+          name: training-s3
+          key: AWS_SECRET_ACCESS_KEY
+    - name: HF_TOKEN
+      valueFrom:
+        secretKeyRef:
+          name: hf-token
+          key: HF_TOKEN
+          optional: true
+    - name: AICLOUD_API_KEY
+      valueFrom:
+        secretKeyRef:
+          name: aicloud-gateway-key
+          key: API_KEY

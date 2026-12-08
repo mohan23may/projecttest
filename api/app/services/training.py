@@ -32,7 +32,9 @@ def base_of(model: models.Model, version: models.ModelVersion) -> str:
 
 
 def submit(db: Session, training: TrainingAdapter, registry: RegistryAdapter, project: models.Project, user: models.User,
-           body) -> models.TrainingJob:
+           body, hyperparams: dict | None = None, prepare=None) -> models.TrainingJob:
+    """`hyperparams` replaces body.hyperparams (already validated by app/finetuning/hyperparams.py); `prepare(job)`
+    returns extra TrainingJobSpec fields (objective, reward, ...) once the job has its id."""
     if not lifecycle.has_cluster(db, project):
         raise LifecycleError(409, "no_cluster", "Fine-tuning needs a cluster attached to the project (SPEC.md 15.2)")
     dataset = db.scalar(select(models.Dataset).where(models.Dataset.id == body.dataset_id,
@@ -62,13 +64,15 @@ def submit(db: Session, training: TrainingAdapter, registry: RegistryAdapter, pr
 
     job = models.TrainingJob(organisation_id=project.organisation_id, project_id=project.id, model_id=output.id,
                              dataset_id=dataset.id, base_model=base, base_model_version_id=base_version.id, method=body.method,
-                             hyperparams=body.hyperparams.model_dump(), gpu_type=body.gpu_type, gpu_count=body.gpu_count,
+                             hyperparams=hyperparams if hyperparams is not None else body.hyperparams.model_dump(),
+                             gpu_type=body.gpu_type, gpu_count=body.gpu_count,
                              output_uri="", created_by=user.email)
     db.add(job)
     db.flush()
     job.output_uri = f"s3://{config.ARTIFACT_BUCKET}/{project.organisation_id}/{project.id}/jobs/{job.id}/adapter"
+    extra = prepare(job) if prepare else {}
     spec = TrainingJobSpec(project.organisation_id, project.id, job.id, base, dataset.uri, job.method, job.hyperparams,
-                           job.gpu_type, job.gpu_count, job.output_uri)
+                           job.gpu_type, job.gpu_count, job.output_uri, **extra)
     job.external_id = training.submit(spec)
     return job
 
@@ -101,7 +105,8 @@ def _register(db: Session, registry: RegistryAdapter, job: models.TrainingJob, a
     model = db.get(models.Model, job.model_id)
     try:
         with db.begin_nested():
-            version = reg.register_version(db, registry, model, "reconciler", artifact_uri=artifact_uri, kind="lora",
+            kind = "lora" if job.method == "lora" else "full"     # QLoRA results are merged into the base for serving
+            version = reg.register_version(db, registry, model, "reconciler", artifact_uri=artifact_uri, kind=kind,
                                            dataset_id=job.dataset_id, job_id=job.id)
     except RegistryError as e:
         job.message = f"Training succeeded; registering the version failed and will be retried: {e}"

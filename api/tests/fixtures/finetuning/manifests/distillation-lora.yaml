@@ -1,0 +1,136 @@
+# config.json
+{
+  "base_model": "Qwen/Qwen2.5-1.5B-Instruct",
+  "dataset": {
+    "kind": "prompts",
+    "train_uri": "s3://console-datasets/org-1/proj-1/datasets/d1.jsonl",
+    "validation_split": 0.0,
+    "validation_uri": null
+  },
+  "dataset_info": {
+    "train": {
+      "columns": {
+        "messages": "messages"
+      },
+      "file_name": "train.jsonl",
+      "formatting": "sharegpt",
+      "tags": {
+        "assistant_tag": "assistant",
+        "content_tag": "content",
+        "role_tag": "role",
+        "system_tag": "system",
+        "user_tag": "user"
+      }
+    }
+  },
+  "framework": "llamafactory",
+  "job_id": "00000000-0000-4000-8000-0000000000ab",
+  "merge_adapter": false,
+  "method": "lora",
+  "objective": "distillation",
+  "output_uri": "s3://console-artifacts/org-1/proj-1/jobs/j1/adapter",
+  "resume_from": null,
+  "run_dir": "s3://console-artifacts/org-1/proj-1/jobs/j1",
+  "teacher": {
+    "api": "/v1/batches",
+    "gateway_url": "http://localhost:4000/v1",
+    "max_tokens": 1024,
+    "model": "llama-3.3-70b-instruct",
+    "temperature": 0.6
+  },
+  "trainer": {
+    "bf16": true,
+    "cutoff_len": 2048,
+    "dataloader_num_workers": 4,
+    "dataset": "train",
+    "dataset_dir": "/workspace/data",
+    "ddp_timeout": 180000000,
+    "do_train": true,
+    "finetuning_type": "lora",
+    "gradient_accumulation_steps": 16,
+    "learning_rate": 0.0002,
+    "logging_steps": 10,
+    "lora_alpha": 32,
+    "lora_dropout": 0.05,
+    "lora_rank": 16,
+    "lora_target": "all",
+    "lr_scheduler_type": "cosine",
+    "model_name_or_path": "Qwen/Qwen2.5-1.5B-Instruct",
+    "num_train_epochs": 3.0,
+    "output_dir": "/workspace/output",
+    "overwrite_output_dir": true,
+    "per_device_train_batch_size": 2,
+    "plot_loss": false,
+    "preprocessing_num_workers": 16,
+    "report_to": "none",
+    "resume_from_checkpoint": null,
+    "save_only_model": false,
+    "save_steps": 100,
+    "stage": "sft",
+    "template": "qwen",
+    "trust_remote_code": false,
+    "warmup_ratio": 0.1
+  }
+}
+---
+apiVersion: trainer.kubeflow.org/v1alpha1
+kind: TrainJob
+metadata:
+  name: ft-0000000000004000
+  namespace: p-proj1
+  labels:
+    app.kubernetes.io/managed-by: console
+    console/job-id: 00000000-0000-4000-8000-0000000000ab
+    kueue.x-k8s.io/queue-name: default
+    kueue.x-k8s.io/priority-class: normal
+spec:
+  suspend: true
+  runtimeRef:
+    apiGroup: trainer.kubeflow.org
+    kind: ClusterTrainingRuntime
+    name: torch-distributed
+  trainer:
+    image: registry.aicloud.example/trainers/llamafactory:0.9.3
+    command:
+    - aicloud-train
+    args:
+    - --config-uri
+    - s3://console-artifacts/org-1/proj-1/jobs/j1/config.json
+    numNodes: 1
+    resourcesPerNode:
+      limits:
+        nvidia.com/gpu: 1
+        cpu: 12
+        memory: 120Gi
+      requests:
+        nvidia.com/gpu: 1
+        cpu: 12
+        memory: 120Gi
+    env:
+    - name: FORCE_TORCHRUN
+      value: '1'
+    - name: NCCL_DEBUG
+      value: WARN
+    - name: S3_ENDPOINT_URL
+      value: ''
+    - name: AWS_ACCESS_KEY_ID
+      valueFrom:
+        secretKeyRef:
+          name: training-s3
+          key: AWS_ACCESS_KEY_ID
+    - name: AWS_SECRET_ACCESS_KEY
+      valueFrom:
+        secretKeyRef:
+          name: training-s3
+          key: AWS_SECRET_ACCESS_KEY
+    - name: HF_TOKEN
+      valueFrom:
+        secretKeyRef:
+          name: hf-token
+          key: HF_TOKEN
+          optional: true
+    - name: AICLOUD_API_KEY
+      valueFrom:
+        secretKeyRef:
+          name: aicloud-gateway-key
+          key: API_KEY

@@ -22,7 +22,7 @@ from sqlalchemy.orm import Session
 from ... import models, permissions as perm
 from ...adapters.gateway import GatewayAdapter, get_gateway
 from ...adapters.orchestration import OrchestrationAdapter, get_orchestration
-from ...adapters.serving import ServingAdapter, get_serving
+from ...adapters.serving import LoraLimitError, ServingAdapter, get_serving
 from ...auth import current_user, operator
 from ...db import get_db
 from ...routers.common import MAX_LIMIT, audit, page
@@ -462,7 +462,10 @@ def load_adapter(project_id: str, body: AdapterIn, user=Depends(current_user), d
                     created_by=user.email)
     db.add(a)
     db.flush()
-    serving.load_adapter(endpoint.external_id, body.name, version.artifact_uri)
+    try:
+        serving.load_adapter(endpoint.external_id, body.name, version.artifact_uri)
+    except LoraLimitError as e:
+        perm.deny("max_loras_reached", str(e), 409)
     gw().publish_adapter(a.model_name, a.id, endpoint.id, project.organisation_id, project.id)
     if auto:
         audit(db, user, "model_version.stage", version.id, {"before": "candidate", "after": "approved",

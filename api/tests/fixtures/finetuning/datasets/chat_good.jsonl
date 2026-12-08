@@ -1,0 +1,3 @@
+{"messages": [{"role": "system", "content": "You are a bank helper."}, {"role": "user", "content": "How do I reset my PIN?"}, {"role": "assistant", "content": "Open the app, choose Cards, then Reset PIN."}]}
+{"prompt": "Opening hours?", "completion": "9 to 5 on weekdays."}
+{"text": "Branches open at nine."}

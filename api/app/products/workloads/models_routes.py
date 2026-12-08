@@ -12,17 +12,19 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ... import models, permissions as perm
+from ...adapters.billing import BillingAdapter, get_billing
 from ...adapters.evaluation import EvalAdapter, get_eval
 from ...adapters.gateway import GatewayAdapter, get_gateway
 from ...adapters.registry import RegistryAdapter, get_registry
 from ...adapters.serving import ServingAdapter, get_serving
+from ...adapters.storage import StorageAdapter, get_storage
 from ...adapters.training import TrainingAdapter, get_training
 from ...auth import current_user
 from ...db import get_db
 from ...routers.common import MAX_LIMIT, audit, page
 from ...services import evaluation as eval_svc, lifecycle, training as train_svc
 from ...services.lifecycle import LifecycleError
-from . import schemas
+from . import finetuning as fts, schemas
 from .adapters.tracking import TrackingAdapter, TrackingError, get_tracking
 from .common import iso, load
 from .tables import Experiment, FineTune
@@ -153,14 +155,19 @@ def registry_versions(project_id: str, limit: int = Query(default=50, ge=1, le=M
 def advance(db: Session, ft: FineTune, training: TrainingAdapter, registry: RegistryAdapter, evals: EvalAdapter) -> None:
     """Brings a fine-tune forward: training status, version registration, then its evaluation."""
     job = db.get(models.TrainingJob, ft.training_job_id)
+    was_active = job.status in train_svc.ACTIVE
     train_svc.reconcile(db, training, registry, job, evals)
+    spec = fts.spec_row(db, ft)
+    if spec is not None and (was_active or job.status in train_svc.ACTIVE or not spec.metrics_synced):
+        fts.sync(db, training, ft, job)                   # numeric metrics and checkpoints (docs/FINE-TUNING.md)
+        if job.status not in train_svc.ACTIVE:
+            spec.metrics_synced = True
+        db.commit()
     if job.model_version_id is None:
         return
     version = db.get(models.ModelVersion, job.model_version_id)
-    if ft.method == "full" and version.kind != "full":
-        # services.training registers every version as a LoRA adapter (phase 3 only offered LoRA). A full fine-tune
-        # produces whole weights, so the version is corrected before it is evaluated or served.
-        version.kind = "full"
+    if ft.method in ("full", "qlora") and version.kind != "full":
+        version.kind = "full"                             # full and merged QLoRA weights are served on their own
     if ft.evaluation_id is None:
         existing = _latest_eval(db, version)       # the project's default evaluation may have started already
         if existing is not None:
@@ -173,9 +180,15 @@ def advance(db: Session, ft: FineTune, training: TrainingAdapter, registry: Regi
             except LifecycleError as e:
                 db.add(models.AuditLog(organisation_id=ft.organisation_id, actor="fine-tune", action="evaluation.not_started",
                                        target=version.id, detail={"reason": e.code}))
+    if spec is not None and spec.judge_model and fts.latest_judge(db, ft) is None:
+        fts.start_judge(db, evals, ft, version, spec.judge_model, "fine-tune")      # LLM-as-judge against the base
     db.commit()
     if ft.evaluation_id:
         eval_svc.reconcile(db, evals, db.get(models.Evaluation, ft.evaluation_id))
+    run = fts.latest_judge(db, ft)
+    if run is not None and run.status in ("queued", "running"):
+        fts.reconcile_judge(db, evals, run)
+        db.commit()
 
 
 def status_of(db: Session, ft: FineTune) -> str:
@@ -195,33 +208,58 @@ def status_of(db: Session, ft: FineTune) -> str:
         return "evaluating"
     if ev.status == "failed":
         return "evaluation_failed"
-    return "ready_to_promote" if ev.gate_passed else "rejected"
+    if not ev.gate_passed:
+        return "rejected"
+    spec = fts.spec_row(db, ft)
+    if spec is not None and spec.min_win_rate is not None:     # the judge is part of the gate when a minimum is set
+        run = fts.latest_judge(db, ft)
+        if run is None or run.status in ("queued", "running"):
+            return "evaluating"
+        if run.status == "failed":
+            return "evaluation_failed"
+        if (run.results or {}).get("win_rate", 0) < spec.min_win_rate:
+            return "rejected"
+    return "ready_to_promote"
 
 
 def ft_out(db: Session, ft: FineTune) -> dict:
     job = db.get(models.TrainingJob, ft.training_job_id)
     version = db.get(models.ModelVersion, job.model_version_id) if job.model_version_id else None
-    return {"id": ft.id, "project_id": ft.project_id, "method": ft.method, "status": status_of(db, ft),
+    spec = fts.spec_row(db, ft)
+    point = fts.latest(db, ft)
+    total = spec.total_steps if spec else 0
+    step = point["step"] if point else 0
+    model = db.get(models.Model, job.model_id)
+    return {"id": ft.id, "project_id": ft.project_id, "objective": spec.objective if spec else "sft", "method": ft.method,
+            "status": status_of(db, ft), "output_model_name": model.name if model else None, "base_model": job.base_model,
+            "dataset_id": job.dataset_id,
             "training_job": {"id": job.id, "status": job.status, "gpu_type": job.gpu_type, "gpu_count": job.gpu_count,
-                             "gpu_seconds": job.gpu_seconds, "message": job.message},
+                             "gpu_seconds": job.gpu_seconds, "message": job.message,
+                             "started_at": iso(job.started_at), "finished_at": iso(job.finished_at)},
+            "progress": {"step": step, "total_steps": total, "percent": round(100 * step / total, 1) if total else None,
+                         "latest": point},
+            "spec": fts.spec_out(spec),
+            "cost": fts.cost.actual(get_billing(), ft.organisation_id, job.gpu_type, job.gpu_seconds),
             "model_version": version_out(db, version) if version else None, "eval_suite": ft.eval_suite,
+            "evaluation": {"held_out_loss": fts.held_out_loss(db, ft), "judge": fts.judge_out(fts.latest_judge(db, ft)),
+                           "min_win_rate": spec.min_win_rate if spec else None},
+            "checkpoints": len(fts.checkpoints(db, ft)),
             "endpoint_id": ft.endpoint_id, "created_at": iso(ft.created_at), "created_by": ft.created_by}
 
 
 @router.post("/fine-tunes", status_code=201)
 def create_fine_tune(project_id: str, body: schemas.FineTuneIn, user=Depends(current_user), db: Session = Depends(get_db),
-                     training: TrainingAdapter = Depends(get_training), registry: RegistryAdapter = Depends(get_registry)):
+                     training: TrainingAdapter = Depends(get_training), registry: RegistryAdapter = Depends(get_registry),
+                     storage: StorageAdapter = Depends(get_storage), billing: BillingAdapter = Depends(get_billing)):
+    """Launches a fine-tune with any supported objective and method (docs/FINE-TUNING.md). The request is checked
+    against the method x model support, the dataset's kind, the hyperparameter ranges, the reward spec and the
+    sizing; the estimate priced by the billing rate card is kept with it."""
     project = perm.require(db, user, project_id, "create", SERVICE)
-    try:
-        job = train_svc.submit(db, training, registry, project, user, body)   # body carries method lora or full
-    except LifecycleError as e:
-        _raise(e)
-    ft = FineTune(organisation_id=project.organisation_id, project_id=project.id, training_job_id=job.id, method=body.method,
-                  eval_suite=body.eval_suite, max_regression=body.max_regression, created_by=user.email)
-    db.add(ft)
-    db.flush()
-    audit(db, user, "fine_tune.create", ft.id, {"after": {"training_job_id": job.id, "method": body.method,
-                                                          "gpu_count": body.gpu_count, "eval_suite": body.eval_suite}})
+    ft = fts.launch(db, training, registry, storage, billing, project, user, body)
+    job = db.get(models.TrainingJob, ft.training_job_id)
+    audit(db, user, "fine_tune.create", ft.id, {"after": {"training_job_id": job.id, "objective": body.objective,
+                                                          "method": body.method, "gpu_count": job.gpu_count,
+                                                          "eval_suite": body.eval_suite}})
     db.commit()
     return ft_out(db, ft)
 

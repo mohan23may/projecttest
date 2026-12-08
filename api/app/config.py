@@ -120,3 +120,19 @@ FLEET_TARGET_ALLOCATION_PCT = float(os.getenv("FLEET_TARGET_ALLOCATION_PCT", "85
 FLEET_TARGET_UTILISATION_PCT = float(os.getenv("FLEET_TARGET_UTILISATION_PCT", "70"))
 # What one GPU-hour costs the platform (P2 input; placeholders until finance supplies real figures), as type=price pairs.
 FLEET_GPU_COST_PER_HOUR = os.getenv("FLEET_GPU_COST_PER_HOUR", "H100=2.10,H200=2.60,B200=3.90,L40S=0.90")
+# Fine-tuning (docs/FINE-TUNING.md). TRAINING_ADAPTER=k8s submits Kubeflow Trainer v2 TrainJobs through KUBE_API_URL.
+TRAINING_NAMESPACE = os.getenv("TRAINING_NAMESPACE", "")             # empty: the project's namespace on its cluster
+TRAINING_RUNTIME = os.getenv("TRAINING_RUNTIME", "torch-distributed")   # ClusterTrainingRuntime the TrainJobs use
+TRAINING_IMAGE_LLAMAFACTORY = os.getenv("TRAINING_IMAGE_LLAMAFACTORY", "registry.aicloud.example/trainers/llamafactory:0.9.3")
+TRAINING_IMAGE_TRL = os.getenv("TRAINING_IMAGE_TRL", "registry.aicloud.example/trainers/trl-grpo:0.24")
+# NAMES of Kubernetes Secrets in the training namespace; their values never pass through the console.
+TRAINING_S3_SECRET = os.getenv("TRAINING_S3_SECRET", "training-s3")           # keys AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY
+TRAINING_HF_SECRET = os.getenv("TRAINING_HF_SECRET", "hf-token")              # key HF_TOKEN (optional)
+TRAINING_GATEWAY_SECRET = os.getenv("TRAINING_GATEWAY_SECRET", "aicloud-gateway-key")   # key API_KEY: judges and teachers
+S3_ENDPOINT_URL = os.getenv("S3_ENDPOINT_URL", "")
+# vLLM runtime LoRA: adapters loaded at once on one base deployment (--max-loras) and the largest rank (--max-lora-rank).
+VLLM_MAX_LORAS = int(os.getenv("VLLM_MAX_LORAS", "8"))
+VLLM_MAX_LORA_RANK = int(os.getenv("VLLM_MAX_LORA_RANK", "64"))
+WEIGHTS_SOURCE_ADAPTER = os.getenv("WEIGHTS_SOURCE_ADAPTER", "mock")     # mock | hf (Hugging Face Hub HTTP API)
+HF_API_URL = os.getenv("HF_API_URL", "https://huggingface.co")
+HF_TOKEN_ENV = os.getenv("HF_TOKEN_ENV", "HF_TOKEN")                     # NAME of the variable holding a Hub token

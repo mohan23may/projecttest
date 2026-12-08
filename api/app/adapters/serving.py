@@ -46,6 +46,39 @@ class ServingAdapter(Protocol):
     def delete(self, external_id: str) -> None: ...
 
 
+class LoraLimitError(ValueError):
+    """The deployment already holds `max_loras` adapters (vLLM --max-loras); unload one first."""
+
+
+class VllmLoraAdmin:
+    """Runtime LoRA updating on a vLLM deployment (served with VLLM_ALLOW_RUNTIME_LORA_UPDATING=True and --enable-lora):
+    `POST /v1/load_lora_adapter {"lora_name", "lora_path"}` and `POST /v1/unload_lora_adapter {"lora_name"}`; loaded
+    adapters are listed by `GET /v1/models` as models whose `parent` is the base. The console keeps at most
+    `max_loras` adapters per deployment so none is evicted from the GPU batch."""
+
+    def __init__(self, client, max_loras: int | None = None) -> None:
+        self.client = client          # httpx.Client with base_url at the deployment's OpenAI-compatible server
+        self.max_loras = config.VLLM_MAX_LORAS if max_loras is None else max_loras
+
+    def loaded(self) -> list[str]:
+        r = self.client.get("/v1/models")
+        r.raise_for_status()
+        return [m["id"] for m in r.json().get("data", []) if m.get("parent")]
+
+    def load(self, name: str, path: str) -> None:
+        names = self.loaded()
+        if name not in names and len(names) >= self.max_loras:
+            raise LoraLimitError(f"{len(names)} adapters are loaded; the deployment holds at most {self.max_loras}")
+        r = self.client.post("/v1/load_lora_adapter", json={"lora_name": name, "lora_path": path})
+        if r.status_code != 200:
+            raise ValueError(f"vLLM refused to load {name}: {r.status_code} {r.text[:200]}")
+
+    def unload(self, name: str) -> None:
+        r = self.client.post("/v1/unload_lora_adapter", json={"lora_name": name})
+        if r.status_code not in (200, 404):
+            raise ValueError(f"vLLM refused to unload {name}: {r.status_code} {r.text[:200]}")
+
+
 PREFIX_BLOCK = 4          # tokens per prefix-cache block in the mock engine (vLLM uses 16)
 DAY = 86400
 
@@ -66,6 +99,7 @@ class MockServing:
         self.prefix_cache: dict[str, set[str]] = {}            # deployment -> hashes of cached prefix blocks
         self.counters: dict[tuple, dict[str, int]] = {}         # (org, project, resource, day) -> meter -> tokens
         self.adapters: dict[str, dict[str, str]] = {}           # external id -> adapter name -> artifact uri (A1.21)
+        self.max_loras = config.VLLM_MAX_LORAS                  # vLLM --max-loras
 
     # ---- engine (data plane) ----
 
@@ -110,6 +144,9 @@ class MockServing:
         """Loads a LoRA adapter onto a running deployment (vLLM `/v1/load_lora_adapter`)."""
         if external_id not in self.endpoints or self.endpoints[external_id]["deleted"]:
             raise ValueError("deployment not found")
+        held = self.adapters.get(external_id, {})
+        if name not in held and len(held) >= self.max_loras:
+            raise LoraLimitError(f"{len(held)} adapters are loaded; the deployment holds at most {self.max_loras}")
         self.calls.append(("load_adapter", external_id, name, artifact_uri))
         self.adapters.setdefault(external_id, {})[name] = artifact_uri
 

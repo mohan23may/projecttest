@@ -1,0 +1,5 @@
+{"messages": [{"role": "user", "content": "no image"}, {"role": "assistant", "content": "ok"}]}
+{"messages": [{"role": "user", "content": [{"type": "image", "image": "s3://someone-else/x.png"}]}, {"role": "assistant", "content": "ok"}]}
+{"messages": [{"role": "user", "content": [{"type": "image", "image": "s3://console-datasets/ORG/PROJ/images/doc.pdf"}]}, {"role": "assistant", "content": "ok"}]}
+{"messages": [{"role": "user", "content": [{"type": "image", "image": "s3://console-datasets/ORG/PROJ/images/missing.png"}]}, {"role": "assistant", "content": "ok"}]}
+{"messages": [{"role": "user", "content": [{"type": "image", "image": "s3://console-datasets/ORG/PROJ/images/cheque-1.png"}]}]}

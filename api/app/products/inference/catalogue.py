@@ -37,6 +37,8 @@ CATALOGUE_PROVENANCE = {
                                  "card": {"parameters": "7B", "task": "chat"}},
     "gpt-oss-20b": {"licence_id": "Apache-2.0", "source_repo": "openai/gpt-oss-20b",
                     "card": {"parameters": "21B (mixture of experts)", "task": "chat"}},
+    "qwen2.5-vl-7b-instruct": {"licence_id": "Apache-2.0", "source_repo": "Qwen/Qwen2.5-VL-7B-Instruct",
+                               "card": {"parameters": "8B", "task": "chat", "modalities": ["text", "image"]}},
     "bge-m3": {"licence_id": "MIT", "source_repo": "BAAI/bge-m3", "card": {"parameters": "568M", "task": "embedding"}},
     "bge-reranker-v2-m3": {"licence_id": "Apache-2.0", "source_repo": "BAAI/bge-reranker-v2-m3",
                            "card": {"parameters": "568M", "task": "rerank"}},
