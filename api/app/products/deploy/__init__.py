@@ -8,9 +8,9 @@
 | `GET /v1/deployments`, `GET/DELETE /v1/deployments/{id}` | list, read, remove |
 """
 from . import nim_catalogue, tables  # noqa: F401
-from .routes import catalogue_router, router
+from .routes import catalogue_router, router as deployments_router
 
-routers = [catalogue_router, router]
+routers = [catalogue_router, deployments_router]
 RESOURCE_NAMES = [(tables.Deployment, "deployment")]
 
 
