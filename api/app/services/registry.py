@@ -52,7 +52,7 @@ def create_model(db: Session, registry: RegistryAdapter, project: models.Project
     return model
 
 
-def register_version(db: Session, registry: RegistryAdapter, model: models.Model, user: models.User, *,
+def register_version(db: Session, registry: RegistryAdapter, model: models.Model, actor: str, *,
                      artifact_uri: str, kind: str, dataset_id: str | None = None, job_id: str | None = None) -> models.ModelVersion:
     """Registers a new `candidate` version. Phase 3 calls this when a training job succeeds (SPEC.md section 8, event 1)."""
     tags = {"source": model.source, "kind": kind, "project_id": model.project_id or ""}
@@ -65,7 +65,7 @@ def register_version(db: Session, registry: RegistryAdapter, model: models.Model
     highest = db.scalar(select(func.max(models.ModelVersion.version)).where(models.ModelVersion.model_id == model.id)) or 0
     version = models.ModelVersion(organisation_id=model.organisation_id, project_id=model.project_id, model_id=model.id,
                                   version=highest + 1, registry_version=number, artifact_uri=artifact_uri, kind=kind, stage="candidate",
-                                  dataset_id=dataset_id, job_id=job_id, created_by=user.email)
+                                  dataset_id=dataset_id, job_id=job_id, created_by=actor)
     db.add(version)
     db.flush()
     return version

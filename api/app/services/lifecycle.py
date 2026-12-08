@@ -25,18 +25,25 @@ def choose_routing(max_replicas: int, requested: str | None) -> str:
 
 
 def gpus_in_use(db: Session, project: models.Project) -> int:
-    q = select(func.coalesce(func.sum(models.Endpoint.max_replicas * models.Endpoint.gpus_per_replica), 0)).where(
+    """GPUs held by the project's dedicated and batch endpoints and its queued or running training jobs."""
+    endpoints = select(func.coalesce(func.sum(models.Endpoint.max_replicas * models.Endpoint.gpus_per_replica), 0)).where(
         models.Endpoint.organisation_id == project.organisation_id, models.Endpoint.project_id == project.id,
         models.Endpoint.type != "serverless", models.Endpoint.status != "deleted")
-    return db.scalar(q)
+    jobs = select(func.coalesce(func.sum(models.TrainingJob.gpu_count), 0)).where(
+        models.TrainingJob.organisation_id == project.organisation_id, models.TrainingJob.project_id == project.id,
+        models.TrainingJob.status.in_(("queued", "running")))
+    return db.scalar(endpoints) + db.scalar(jobs)
+
+
+def has_cluster(db: Session, project: models.Project) -> bool:
+    return bool(db.scalar(select(func.count()).select_from(models.ProjectCluster).where(models.ProjectCluster.project_id == project.id)))
 
 
 def create_endpoint(db: Session, serving: ServingAdapter, project: models.Project, user: models.User, body) -> models.Endpoint:
     if body.min_replicas > body.max_replicas:
         raise LifecycleError(422, "invalid_request", "min_replicas is more than max_replicas")
     if body.type != "serverless":
-        attached = db.scalar(select(func.count()).select_from(models.ProjectCluster).where(models.ProjectCluster.project_id == project.id))
-        if not attached:
+        if not has_cluster(db, project):
             raise LifecycleError(409, "no_cluster", "Dedicated and batch endpoints need a cluster attached to the project (SPEC.md 15.2)")
         if not body.gpu_type:
             raise LifecycleError(422, "invalid_request", "gpu_type is required for dedicated and batch endpoints")

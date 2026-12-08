@@ -158,7 +158,7 @@ class ModelVersion(Base):
     kind: Mapped[str] = mapped_column(String, default="full")  # full | lora
     stage: Mapped[str] = mapped_column(String, default="candidate")  # candidate | approved | canary | live | archived | rejected
     dataset_id: Mapped[str | None] = mapped_column(String, nullable=True)  # lineage, set from phase 3
-    job_id: Mapped[str | None] = mapped_column(String, nullable=True)      # lineage, set from phase 3
+    job_id: Mapped[str | None] = mapped_column(String, nullable=True, unique=True)  # lineage; one version per job
     eval_id: Mapped[str | None] = mapped_column(String, nullable=True)     # lineage, set from phase 4
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
     created_by: Mapped[str] = mapped_column(String)
@@ -212,3 +212,47 @@ class ApiKey(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
     created_by: Mapped[str] = mapped_column(String)
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+# Phase 3: datasets and fine-tuning (SPEC.md sections 5 and 8).
+
+class Dataset(Base):
+    __tablename__ = "datasets"
+    __table_args__ = (UniqueConstraint("organisation_id", "project_id", "name"),)
+    id: Mapped[str] = mapped_column(String, primary_key=True, default=_id)
+    organisation_id: Mapped[str] = mapped_column(ForeignKey("organisations.id"), index=True)
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id"), index=True)
+    name: Mapped[str] = mapped_column(String)
+    uri: Mapped[str] = mapped_column(String)
+    format: Mapped[str] = mapped_column(String, default="jsonl")
+    rows: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    size_bytes: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    status: Mapped[str] = mapped_column(String, default="awaiting_upload")  # awaiting_upload | ready | invalid
+    validation: Mapped[dict | None] = mapped_column(JSON, nullable=True)     # counts and line numbers only, never content
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    created_by: Mapped[str] = mapped_column(String)
+
+
+class TrainingJob(Base):
+    __tablename__ = "training_jobs"
+    id: Mapped[str] = mapped_column(String, primary_key=True, default=_id)
+    organisation_id: Mapped[str] = mapped_column(ForeignKey("organisations.id"), index=True)
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id"), index=True)
+    model_id: Mapped[str] = mapped_column(ForeignKey("models.id"), index=True)          # the fine-tuned model it adds a version to
+    dataset_id: Mapped[str] = mapped_column(ForeignKey("datasets.id"), index=True)
+    base_model: Mapped[str] = mapped_column(String)
+    base_model_version_id: Mapped[str] = mapped_column(ForeignKey("model_versions.id"))
+    method: Mapped[str] = mapped_column(String, default="lora")
+    hyperparams: Mapped[dict] = mapped_column(JSON)
+    gpu_type: Mapped[str] = mapped_column(String)
+    gpu_count: Mapped[int] = mapped_column(Integer)
+    status: Mapped[str] = mapped_column(String, default="queued")  # queued | running | succeeded | failed | cancelled
+    message: Mapped[str | None] = mapped_column(String, nullable=True)
+    external_id: Mapped[str | None] = mapped_column(String, nullable=True)
+    output_uri: Mapped[str] = mapped_column(String)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    gpu_seconds: Mapped[int] = mapped_column(Integer, default=0)
+    model_version_id: Mapped[str | None] = mapped_column(ForeignKey("model_versions.id"), nullable=True, unique=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    created_by: Mapped[str] = mapped_column(String)

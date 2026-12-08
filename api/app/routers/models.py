@@ -85,7 +85,7 @@ def register_version(model_id: str, project_id: str, body: schemas.ModelVersionI
     if model.source != "uploaded":
         perm.deny("invalid_request", f"Versions of a {model.source} model cannot be uploaded", 409)
     try:
-        version = reg.register_version(db, registry, model, user, artifact_uri=body.artifact_uri, kind=body.kind)
+        version = reg.register_version(db, registry, model, user.email, artifact_uri=body.artifact_uri, kind=body.kind)
     except RegistryError as e:
         perm.deny("registry_unavailable", str(e), 502)
     _audit(db, user, "model_version.register", version.id, {"model_id": model.id, "version": version.version, "stage": "candidate"})

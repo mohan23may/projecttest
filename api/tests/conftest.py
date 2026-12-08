@@ -3,11 +3,12 @@ import tempfile
 
 os.environ["DATABASE_URL"] = "sqlite:///" + os.path.join(tempfile.mkdtemp(), "test.db")
 os.environ["AUTH_MODE"] = "mock"
+os.environ["RECONCILE_INTERVAL"] = "0"   # tests drive the reconciler themselves
 
 import pytest
 from fastapi.testclient import TestClient
 
-from app.adapters import gateway, orchestration, registry, serving
+from app.adapters import gateway, orchestration, registry, serving, storage, training
 from app.db import Base, engine
 from app.main import app
 
@@ -19,6 +20,8 @@ def client():
     registry._instance = None
     serving._instance = None
     gateway._instance = None
+    storage._instance = None
+    training._instance = None
     with TestClient(app) as c:
         yield c
 

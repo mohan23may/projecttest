@@ -86,3 +86,31 @@ class ChatIn(BaseModel):
     messages: list[dict] = Field(min_length=1, max_length=50)
     max_tokens: int = Field(default=256, ge=1, le=4096)
     temperature: float = Field(default=0.7, ge=0, le=2)
+
+
+class DatasetIn(BaseModel):
+    name: str = Field(min_length=2, max_length=60, pattern="^[a-z0-9][a-z0-9._-]*$")
+    format: str = Field(default="jsonl", pattern="^jsonl$")
+    # Leave out to get a pre-signed upload URL. To point to data already uploaded, give a URI under the project's own
+    # prefix in the dataset bucket; other locations are refused so one tenant cannot read another's files.
+    uri: str | None = Field(default=None, max_length=500)
+
+
+class Hyperparams(BaseModel):
+    model_config = {"extra": "forbid"}
+    epochs: int = Field(default=3, ge=1, le=20)
+    learning_rate: float = Field(default=2e-4, gt=0, le=1e-2)
+    batch_size: int = Field(default=8, ge=1, le=256)
+    lora_rank: int = Field(default=16, ge=1, le=256)
+    lora_alpha: int = Field(default=32, ge=1, le=512)
+    max_seq_length: int = Field(default=2048, ge=128, le=32768)
+
+
+class TrainingJobIn(BaseModel):
+    base_model_version_id: str
+    dataset_id: str
+    output_model_name: str = Field(min_length=2, max_length=64, pattern="^[a-z0-9][a-z0-9._-]*$")
+    method: str = Field(default="lora", pattern="^lora$")
+    hyperparams: Hyperparams = Hyperparams()
+    gpu_type: str
+    gpu_count: int = Field(default=1, ge=1, le=64)
