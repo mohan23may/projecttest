@@ -1,0 +1,11 @@
+# Development runs one replica of each controller.
+admissionController:
+  replicas: 1
+  podDisruptionBudget:
+    enabled: false
+backgroundController:
+  replicas: 1
+cleanupController:
+  replicas: 1
+reportsController:
+  replicas: 1

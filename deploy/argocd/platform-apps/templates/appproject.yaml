@@ -1,0 +1,29 @@
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: platform-{{ .Values.environment }}
+  namespace: {{ .Values.argocdNamespace }}
+  # Keep the project while Applications still reference it.
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  description: Platform components for the {{ .Values.environment }} environment (C.1 blueprint)
+  sourceRepos:
+    - {{ .Values.repoURL }}
+    {{- $repos := dict }}
+    {{- range $name := .Values.enabled }}
+    {{- $c := index $.Values.components $name }}
+    {{- if $c.chart }}{{ $_ := set $repos $c.chart.repoURL true }}{{ end }}
+    {{- end }}
+    {{- range $repo, $_ := $repos }}
+    - {{ $repo }}
+    {{- end }}
+  destinations:
+    # Components only reach clusters registered for this environment; the ApplicationSet picks them by label.
+    - server: "*"
+      namespace: "*"
+  clusterResourceWhitelist:
+    - group: "*"
+      kind: "*"
+  orphanedResources:
+    warn: true

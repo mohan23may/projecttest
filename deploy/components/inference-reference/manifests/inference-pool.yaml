@@ -1,0 +1,158 @@
+# A1.10 / A1.15 portability reference (staging): the Gateway API Inference Extension InferencePool over the vLLM
+# replicas of `inference-reference-pool` (deploy/charts/vllm-endpoint, values/reference-pool-llama-3.1-8b-h100.yaml),
+# scheduled by the llm-d inference scheduler acting as the endpoint picker (EPP). The gateway asks the EPP which
+# replica should take each request; the EPP scores replicas on prefix-cache affinity, KV-cache use and queue depth.
+apiVersion: inference.networking.k8s.io/v1
+kind: InferencePool
+metadata:
+  name: reference-llama-8b
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: vllm
+      app.kubernetes.io/instance: inference-reference-pool
+  targetPorts:
+    - number: 8000
+  endpointPickerRef:
+    name: reference-llama-8b-epp
+    port:
+      number: 9002
+    failureMode: FailClose
+---
+# Priority for the A1.17 tiers: requests for this objective are shed after lower-priority ones under overload.
+apiVersion: inference.networking.x-k8s.io/v1alpha2
+kind: InferenceObjective
+metadata:
+  name: reference-llama-8b-standard
+spec:
+  priority: 0
+  poolRef:
+    name: reference-llama-8b
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: reference-llama-8b-epp
+data:
+  # Endpoint picker plugins: prefix-cache affinity first, then KV-cache headroom and queue depth.
+  epp-config.yaml: |
+    apiVersion: inference.networking.x-k8s.io/v1alpha1
+    kind: EndpointPickerConfig
+    plugins:
+      - type: single-profile-handler
+      - type: prefix-cache-scorer
+        parameters:
+          hashBlockSize: 64
+          maxPrefixBlocksToMatch: 256
+          lruCapacityPerServer: 31250
+      - type: kv-cache-utilization-scorer
+      - type: queue-scorer
+      - type: max-score-picker
+    schedulingProfiles:
+      - name: default
+        plugins:
+          - pluginRef: prefix-cache-scorer
+            weight: 3
+          - pluginRef: kv-cache-utilization-scorer
+            weight: 2
+          - pluginRef: queue-scorer
+            weight: 2
+          - pluginRef: max-score-picker
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: reference-llama-8b-epp
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: reference-llama-8b-epp
+rules:
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [get, list, watch]
+  - apiGroups: [inference.networking.k8s.io]
+    resources: [inferencepools]
+    verbs: [get, list, watch]
+  - apiGroups: [inference.networking.x-k8s.io]
+    resources: [inferenceobjectives]
+    verbs: [get, list, watch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: reference-llama-8b-epp
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: reference-llama-8b-epp
+subjects:
+  - kind: ServiceAccount
+    name: reference-llama-8b-epp
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: reference-llama-8b-epp
+  labels:
+    app: reference-llama-8b-epp
+    platform.example/tenant: platform
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: reference-llama-8b-epp
+  template:
+    metadata:
+      labels:
+        app: reference-llama-8b-epp
+        platform.example/tenant: platform
+    spec:
+      serviceAccountName: reference-llama-8b-epp
+      containers:
+        - name: epp
+          image: harbor.platform.example/ghcr/llm-d/llm-d-inference-scheduler:v0.3.0
+          args:
+            - --pool-name=reference-llama-8b
+            - --pool-namespace=$(POD_NAMESPACE)
+            - --pool-group=inference.networking.k8s.io
+            - --grpc-port=9002
+            - --grpc-health-port=9003
+            - --metrics-port=9090
+            - --config-file=/config/epp-config.yaml
+          env:
+            - name: POD_NAMESPACE
+              valueFrom: {fieldRef: {fieldPath: metadata.namespace}}
+          ports:
+            - {name: grpc, containerPort: 9002}
+            - {name: grpc-health, containerPort: 9003}
+            - {name: metrics, containerPort: 9090}
+          readinessProbe:
+            grpc: {port: 9003, service: inference-extension}
+            periodSeconds: 2
+          livenessProbe:
+            grpc: {port: 9003, service: inference-extension}
+            periodSeconds: 10
+          resources:
+            limits: {memory: 2Gi}
+            requests: {cpu: "1", memory: 1Gi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: config, mountPath: /config, readOnly: true}
+      volumes:
+        - name: config
+          configMap: {name: reference-llama-8b-epp}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: reference-llama-8b-epp
+spec:
+  selector:
+    app: reference-llama-8b-epp
+  ports:
+    - {name: grpc, port: 9002, targetPort: grpc, appProtocol: http2}
+    - {name: metrics, port: 9090, targetPort: metrics}

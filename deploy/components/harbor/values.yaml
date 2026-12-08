@@ -1,0 +1,43 @@
+# Harbor (F.2, section 3.3): private registry for platform images and model artefacts, with proxy-cache projects
+# that mirror upstream registries (projects and replication are managed by OpenTofu in infra/modules/harbor).
+# Every password and key comes from secrets synced by External Secrets; none is in Git.
+expose:
+  type: clusterIP
+  tls:
+    enabled: false        # TLS ends at the Envoy Gateway (platform-config HTTPRoute)
+externalURL: https://harbor.platform.example
+existingSecretAdminPassword: harbor-admin
+existingSecretAdminPasswordKey: HARBOR_ADMIN_PASSWORD
+existingSecretSecretKey: harbor-secret-key
+persistence:
+  enabled: true
+  imageChartStorage:
+    type: s3
+    s3:
+      region: us-east-1
+      bucket: platform-harbor
+      regionendpoint: https://s3.storage.platform.example
+      existingSecret: harbor-s3
+database:
+  type: external
+  external:
+    host: harbor-db-rw.harbor.svc
+    port: "5432"
+    username: harbor
+    coreDatabase: registry
+    existingSecret: harbor-db
+    sslmode: require
+metrics:
+  enabled: true
+  serviceMonitor:
+    enabled: true
+    additionalLabels:
+      release: kube-prometheus-stack
+trivy:
+  enabled: true
+core:
+  replicas: 2
+registry:
+  replicas: 2
+portal:
+  replicas: 2

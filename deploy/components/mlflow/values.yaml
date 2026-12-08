@@ -1,0 +1,30 @@
+# MLflow (section 3.7): experiment tracking and the model registry behind the console's REGISTRY_ADAPTER=mlflow.
+# Artefacts go to the S3 endpoint of the storage platform; credentials come from secrets synced by External Secrets.
+replicaCount: 2
+backendStore:
+  databaseMigration: true
+  databaseConnectionCheck: true
+  postgres:
+    enabled: true
+    host: mlflow-db-rw.mlflow.svc
+    port: 5432
+    database: mlflow
+  existingDatabaseSecret:
+    name: mlflow-db
+    usernameKey: username
+    passwordKey: password
+artifactRoot:
+  proxiedArtifactStorage: true
+  s3:
+    enabled: true
+    bucket: platform-mlflow
+extraSecretNamesForEnvFrom: [mlflow-s3]
+extraEnvVars:
+  MLFLOW_S3_ENDPOINT_URL: https://s3.storage.platform.example
+resources:
+  limits: {memory: 2Gi}
+  requests: {cpu: 250m, memory: 512Mi}
+serviceMonitor:
+  enabled: true
+  labels:
+    release: kube-prometheus-stack

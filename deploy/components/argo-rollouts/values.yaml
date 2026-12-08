@@ -1,0 +1,22 @@
+# Argo Rollouts (A1.22): canary release of a new model version on a vLLM endpoint, with an analysis step that
+# reads time to first token and error rate from Prometheus before each traffic step. Traffic is split through the
+# Gateway API plugin on the endpoint's HTTPRoute.
+installCRDs: true
+keepCRDs: true
+controller:
+  replicas: 2
+  metrics:
+    enabled: true
+    serviceMonitor:
+      enabled: true
+      additionalLabels:
+        release: kube-prometheus-stack
+  resources:
+    limits: {memory: 1Gi}
+    requests: {cpu: 100m, memory: 256Mi}
+  trafficRouterPlugins:
+    - name: argoproj-labs/gatewayAPI
+      # Plugin binary mirrored into the platform's artefact store (Harbor does not serve plain files).
+      location: https://artefacts.platform.example/rollouts-plugin-trafficrouter-gatewayapi/v0.6.1/gatewayapi-plugin-linux-amd64
+dashboard:
+  enabled: false

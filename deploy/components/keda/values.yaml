@@ -1,0 +1,28 @@
+# KEDA (A1.2, A1.16): scales vLLM endpoints on queue depth and time to first token read from Prometheus, including
+# scale to zero for endpoints that allow it. The ScaledObjects come from deploy/charts/vllm-endpoint.
+operator:
+  replicaCount: 2
+metricsServer:
+  replicaCount: 2
+webhooks:
+  replicaCount: 2
+prometheus:
+  metricServer:
+    enabled: true
+    serviceMonitor:
+      enabled: true
+      additionalLabels:
+        release: kube-prometheus-stack
+  operator:
+    enabled: true
+    serviceMonitor:
+      enabled: true
+      additionalLabels:
+        release: kube-prometheus-stack
+resources:
+  operator:
+    limits: {memory: 1Gi}
+    requests: {cpu: 100m, memory: 256Mi}
+  metricServer:
+    limits: {memory: 1Gi}
+    requests: {cpu: 100m, memory: 256Mi}

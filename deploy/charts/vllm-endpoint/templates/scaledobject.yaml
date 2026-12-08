@@ -1,0 +1,64 @@
+{{- if .Values.autoscaling.enabled }}
+{{- $a := .Values.autoscaling }}
+{{- $sel := printf "namespace=%q,model_name=%q" .Release.Namespace (include "vllm.servedName" .) }}
+# A1.2 / A1.16: scale on vLLM queue depth and p95 time to first token read from Prometheus. With scaleToZero the
+# endpoint idles at zero replicas and wakes on gateway traffic; P6 (perf/k6/p6-step-load-cold-start.js) measures the
+# cold start and scale-out time.
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: {{ include "vllm.fullname" . }}
+  labels:
+    {{- include "vllm.labels" . | nindent 4 }}
+spec:
+  scaleTargetRef:
+    {{- include "vllm.scaleTarget" . | nindent 4 }}
+  minReplicaCount: {{ if $a.scaleToZero }}0{{ else }}{{ $a.minReplicas }}{{ end }}
+  maxReplicaCount: {{ $a.maxReplicas }}
+  pollingInterval: {{ $a.pollingInterval }}
+  cooldownPeriod: {{ $a.cooldownPeriod }}
+  advanced:
+    horizontalPodAutoscalerConfig:
+      behavior:
+        # GPU replicas are expensive to start: scale up quickly, scale down slowly.
+        scaleUp:
+          stabilizationWindowSeconds: 0
+          policies:
+            - {type: Pods, value: 2, periodSeconds: 60}
+        scaleDown:
+          stabilizationWindowSeconds: 600
+          policies:
+            - {type: Pods, value: 1, periodSeconds: 300}
+  triggers:
+    - type: prometheus
+      name: waiting-requests
+      metricType: AverageValue
+      metadata:
+        serverAddress: {{ $a.prometheusAddress }}
+        query: sum(vllm:num_requests_waiting{ {{- $sel -}} }) or vector(0)
+        threshold: {{ $a.waitingRequestsPerReplica | quote }}
+        activationThreshold: "0"
+    - type: prometheus
+      name: ttft-p95
+      metricType: Value
+      metadata:
+        serverAddress: {{ $a.prometheusAddress }}
+        query: histogram_quantile(0.95, sum by (le) (rate(vllm:time_to_first_token_seconds_bucket{ {{- $sel -}} }[2m]))) or vector(0)
+        threshold: {{ $a.ttftP95Seconds | quote }}
+        activationThreshold: {{ $a.ttftP95Seconds | quote }}
+    {{- if $a.scaleToZero }}
+    # Wakes the endpoint from zero: requests reaching the gateway for this route while no replica is ready
+    # (vLLM exports nothing at zero replicas, so the gateway is the only signal).
+    - type: prometheus
+      name: gateway-requests
+      metricType: AverageValue
+      metadata:
+        serverAddress: {{ $a.prometheusAddress }}
+        query: >-
+          sum(rate(envoy_cluster_upstream_rq_total{envoy_cluster_name=~"httproute/{{ .Release.Namespace }}/{{ include "vllm.fullname" . }}/.*"}[2m]))
+          + sum(rate(envoy_cluster_upstream_cx_none_healthy{envoy_cluster_name=~"httproute/{{ .Release.Namespace }}/{{ include "vllm.fullname" . }}/.*"}[2m]))
+          or vector(0)
+        threshold: "5"
+        activationThreshold: "0"
+    {{- end }}
+{{- end }}

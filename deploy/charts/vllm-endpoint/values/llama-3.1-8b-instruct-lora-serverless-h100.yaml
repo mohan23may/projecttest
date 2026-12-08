@@ -1,0 +1,27 @@
+# A1.16 / A1.21 template: a shared serverless base model with many tenant LoRA adapters, idle at zero replicas.
+# Adapters are loaded at run time by the platform (/v1/load_lora_adapter) and metered per adapter.
+model:
+  servedName: llama-3.1-8b-instruct
+  uri: s3://models/meta-llama/Llama-3.1-8B-Instruct
+gpu:
+  product: NVIDIA-H100-80GB-HBM3
+  count: 1
+engine:
+  maxModelLen: 16384
+  kvCacheDtype: fp8
+lora:
+  enabled: true
+  maxLoras: 8
+  maxLoraRank: 64
+  maxCpuLoras: 64
+  runtimeUpdates: true
+  adapters:
+    - name: example-support-adapter
+      uri: s3://adapters/example/support-adapter
+streamer:
+  enabled: true
+  concurrency: 32
+autoscaling:
+  scaleToZero: true
+  maxReplicas: 8
+  cooldownPeriod: 900

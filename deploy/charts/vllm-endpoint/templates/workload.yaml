@@ -1,0 +1,118 @@
+{{- if and .Values.multiNode.enabled .Values.rollout.enabled }}
+{{- fail "rollout.enabled works with single-node endpoints only; multi-node endpoints use LeaderWorkerSet rolling updates" }}
+{{- end }}
+{{- if not .Values.multiNode.enabled }}
+{{- if .Values.rollout.enabled }}
+# A1.22: a new model version (model.uri or image change) is released as a canary through the HTTPRoute.
+apiVersion: argoproj.io/v1alpha1
+kind: Rollout
+{{- else }}
+apiVersion: apps/v1
+kind: Deployment
+{{- end }}
+metadata:
+  name: {{ include "vllm.fullname" . }}
+  labels:
+    {{- include "vllm.labels" . | nindent 4 }}
+spec:
+  {{- if not .Values.autoscaling.enabled }}
+  replicas: {{ .Values.replicas }}
+  {{- end }}
+  revisionHistoryLimit: 5
+  selector:
+    matchLabels:
+      {{- include "vllm.selectorLabels" . | nindent 6 }}
+  {{- if .Values.rollout.enabled }}
+  strategy:
+    canary:
+      stableService: {{ include "vllm.fullname" . }}-stable
+      canaryService: {{ include "vllm.fullname" . }}-canary
+      trafficRouting:
+        plugins:
+          argoproj-labs/gatewayAPI:
+            httpRoute: {{ include "vllm.fullname" . }}
+            namespace: {{ .Release.Namespace }}
+      steps:
+        {{- toYaml .Values.rollout.steps | nindent 8 }}
+  {{- else }}
+  # One new GPU replica at a time; never drop below the current capacity during an upgrade.
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  {{- end }}
+  template:
+    {{- include "vllm.podTemplate" . | nindent 4 }}
+{{- else }}
+# Multi-node replica group (A1.2): the leader runs the API server and the Ray head; workers join the Ray cluster.
+apiVersion: leaderworkerset.x-k8s.io/v1
+kind: LeaderWorkerSet
+metadata:
+  name: {{ include "vllm.fullname" . }}
+  labels:
+    {{- include "vllm.labels" . | nindent 4 }}
+spec:
+  {{- if not .Values.autoscaling.enabled }}
+  replicas: {{ .Values.replicas }}
+  {{- end }}
+  startupPolicy: LeaderCreated
+  rolloutStrategy:
+    type: RollingUpdate
+    rollingUpdateConfiguration:
+      maxUnavailable: 0
+      maxSurge: 1
+  leaderWorkerTemplate:
+    size: {{ .Values.multiNode.size }}
+    restartPolicy: RecreateGroupOnPodRestart
+    leaderTemplate:
+      metadata:
+        labels:
+          {{- include "vllm.labels" . | nindent 10 }}
+          role: leader
+      spec:
+        {{- include "vllm.scheduling" . | nindent 8 }}
+        containers:
+          - name: vllm-leader
+            image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+            imagePullPolicy: {{ .Values.image.pullPolicy }}
+            command: [sh, -c]
+            args:
+              - >-
+                bash /vllm-workspace/examples/online_serving/multi-node-serving.sh leader
+                --ray_cluster_size=$(LWS_GROUP_SIZE) &&
+                exec vllm serve "$@"
+              - vllm
+              {{- include "vllm.args" . | nindent 14 }}
+            env:
+              {{- include "vllm.env" . | nindent 14 }}
+            {{- include "vllm.envFrom" . | nindent 12 }}
+            ports:
+              - {name: http, containerPort: {{ .Values.engine.port }}}
+            {{- include "vllm.probes" . | nindent 12 }}
+            {{- include "vllm.resources" . | nindent 12 }}
+            {{- include "vllm.securityContext" . | nindent 12 }}
+            {{- include "vllm.volumeMounts" . | nindent 12 }}
+        {{- include "vllm.volumes" . | nindent 8 }}
+    workerTemplate:
+      metadata:
+        labels:
+          {{- include "vllm.labels" . | nindent 10 }}
+          role: worker
+      spec:
+        {{- include "vllm.scheduling" . | nindent 8 }}
+        containers:
+          - name: vllm-worker
+            image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+            imagePullPolicy: {{ .Values.image.pullPolicy }}
+            command: [sh, -c]
+            args:
+              - bash /vllm-workspace/examples/online_serving/multi-node-serving.sh worker --ray_address=$(LWS_LEADER_ADDRESS)
+            env:
+              {{- include "vllm.env" . | nindent 14 }}
+            {{- include "vllm.envFrom" . | nindent 12 }}
+            {{- include "vllm.resources" . | nindent 12 }}
+            {{- include "vllm.securityContext" . | nindent 12 }}
+            {{- include "vllm.volumeMounts" . | nindent 12 }}
+        {{- include "vllm.volumes" . | nindent 8 }}
+{{- end }}

@@ -1,0 +1,25 @@
+# A1.2 template: Llama 3.1 70B Instruct, BF16 weights, tensor parallel over 4 H100 80GB in one node.
+model:
+  servedName: llama-3.1-70b-instruct
+  uri: s3://models/meta-llama/Llama-3.1-70B-Instruct
+gpu:
+  product: NVIDIA-H100-80GB-HBM3
+  count: 4
+resources:
+  limits: {memory: 320Gi}
+  requests: {cpu: "32", memory: 256Gi}
+shmSize: 64Gi
+engine:
+  tensorParallelSize: 4
+  maxModelLen: 32768
+  gpuMemoryUtilization: 0.92
+  maxNumSeqs: 256
+  kvCacheDtype: fp8
+streamer:
+  enabled: true
+  concurrency: 32
+autoscaling:
+  minReplicas: 1
+  maxReplicas: 4
+  waitingRequestsPerReplica: 16
+  ttftP95Seconds: 2.0

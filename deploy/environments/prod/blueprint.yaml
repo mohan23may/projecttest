@@ -1,0 +1,35 @@
+# Production (section 11.1): customer services. Changes only through the pipeline: this file is read at the `prod`
+# tag, Applications are not synced automatically, and the deploy workflow syncs them after the release gate.
+# Same components as staging minus the test-only ones (A1.10 reference, Chaos Mesh).
+environment: prod
+revision: prod
+clusterSelector:
+  platform.example/environment: prod
+syncPolicy: {automated: false, prune: false, selfHeal: false}
+enabled:
+  - cilium
+  - gpu-operator
+  - network-operator
+  - dcgm-exporter
+  - node-problem-detector
+  - kyverno
+  - kyverno-policies
+  - cert-manager
+  - external-secrets
+  - platform-config
+  - kube-prometheus-stack
+  - loki
+  - opentelemetry-collector
+  - platform-dashboards
+  - envoy-gateway
+  - harbor
+  - keycloak
+  - kueue
+  - slurm-operator
+  - jupyterhub
+  - mlflow
+  - keda
+  - lws
+  - argo-rollouts
+  - kserve-crd
+  - kserve

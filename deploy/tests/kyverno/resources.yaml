@@ -1,0 +1,124 @@
+# Test resources for the F.7 admission policies (run: kyverno test deploy/tests/kyverno).
+apiVersion: v1
+kind: Pod
+metadata:
+  name: good-pod
+  namespace: tenant-a
+  labels: {platform.example/tenant: org-a}
+spec:
+  containers:
+    - name: vllm
+      image: harbor.platform.example/inference/vllm-openai:v0.9.2
+      resources:
+        limits: {memory: 64Gi, nvidia.com/gpu: "1"}
+        requests: {cpu: "8", memory: 64Gi}
+      securityContext: {allowPrivilegeEscalation: false}
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: no-limits
+  namespace: tenant-a
+  labels: {platform.example/tenant: org-a}
+spec:
+  containers:
+    - name: app
+      image: harbor.platform.example/tenant-a/app:1.0.0
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: privileged-tenant
+  namespace: tenant-a
+  labels: {platform.example/tenant: org-a}
+spec:
+  containers:
+    - name: app
+      image: harbor.platform.example/tenant-a/app:1.0.0
+      resources:
+        limits: {memory: 1Gi}
+        requests: {cpu: 100m, memory: 1Gi}
+      securityContext: {privileged: true}
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: privileged-driver
+  namespace: gpu-operator
+spec:
+  containers:
+    - name: driver
+      image: nvcr.io/nvidia/driver:570.124.06-ubuntu22.04
+      securityContext: {privileged: true}
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: dockerhub-image
+  namespace: tenant-a
+  labels: {platform.example/tenant: org-a}
+spec:
+  containers:
+    - name: app
+      image: docker.io/library/nginx:1.27.5
+      resources:
+        limits: {memory: 1Gi}
+        requests: {cpu: 100m, memory: 1Gi}
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: no-tenant-label
+  namespace: tenant-a
+spec:
+  containers:
+    - name: app
+      image: harbor.platform.example/tenant-a/app:1.0.0
+      resources:
+        limits: {memory: 1Gi}
+        requests: {cpu: 100m, memory: 1Gi}
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: latest-tag
+  namespace: tenant-a
+  labels: {platform.example/tenant: org-a}
+spec:
+  containers:
+    - name: app
+      image: harbor.platform.example/tenant-a/app:latest
+      resources:
+        limits: {memory: 1Gi}
+        requests: {cpu: 100m, memory: 1Gi}
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: untagged
+  namespace: tenant-a
+  labels: {platform.example/tenant: org-a}
+spec:
+  containers:
+    - name: app
+      image: harbor.platform.example:443/tenant-a/app
+      resources:
+        limits: {memory: 1Gi}
+        requests: {cpu: 100m, memory: 1Gi}
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: tenant-a
+  labels: {platform.example/tenant: org-a}
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: tenant-unlabelled
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: monitoring
+  labels: {platform.example/system: "true"}

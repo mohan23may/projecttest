@@ -1,0 +1,24 @@
+# Kyverno (F.7): admission policy. Three admission replicas so a node loss does not stop admission; the policies
+# themselves are the kyverno-policies component.
+admissionController:
+  replicas: 3
+  podDisruptionBudget:
+    enabled: true
+    minAvailable: 1
+  serviceMonitor:
+    enabled: true
+    additionalLabels:
+      release: kube-prometheus-stack
+backgroundController:
+  replicas: 2
+  serviceMonitor:
+    enabled: true
+cleanupController:
+  replicas: 2
+reportsController:
+  replicas: 2
+config:
+  # Kyverno never blocks the namespaces that run the cluster itself.
+  resourceFiltersExcludeNamespaces: [kube-system, kyverno]
+grafana:
+  enabled: true

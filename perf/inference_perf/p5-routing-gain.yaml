@@ -1,0 +1,37 @@
+# P5 (A1.15): cache-aware routing (llm-d endpoint picker behind the InferencePool) against round-robin on agent-like
+# traffic: many requests sharing a long system prompt per group. Run the same file twice, once with BASE_URL at the
+# InferencePool route (https-inference listener) and once at the round-robin HTTPRoute, both fronting the same
+# reference replicas (deploy/components/inference-reference). The improvement is TTFT and throughput per stage.
+#   ROUTE=pool BASE_URL=... perf/inference_perf/run.sh p5 ; ROUTE=round-robin BASE_URL=... perf/inference_perf/run.sh p5
+load:
+  type: constant
+  stages:
+    - {rate: 5, duration: 180}
+    - {rate: 15, duration: 180}
+    - {rate: 30, duration: 180}
+api:
+  type: chat
+  streaming: true
+server:
+  type: vllm
+  model_name: ${MODEL}
+  base_url: ${BASE_URL}
+  ignore_eos: true
+tokenizer:
+  pretrained_model_name_or_path: ${TOKENIZER}
+data:
+  type: shared_prefix
+  shared_prefix:
+    num_groups: 64
+    num_prompts_per_group: 32
+    system_prompt_len: 2048
+    question_len: 128
+    output_len: 128
+metrics:
+  type: prometheus
+  prometheus:
+    url: ${PROMETHEUS_URL}
+    scrape_interval: 15
+report:
+  request_lifecycle: {summary: true, per_stage: true, per_request: false}
+  prometheus: {summary: true, per_stage: true}

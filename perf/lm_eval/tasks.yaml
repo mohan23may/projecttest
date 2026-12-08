@@ -1,0 +1,15 @@
+# P3 / A1.13 quality gate: lm-evaluation-harness tasks run against the unoptimised model (baseline) and the optimised
+# one (FP8, new engine settings, new engine), with the tolerance each metric may drop by before the optimised model
+# is refused. Tolerances are absolute score points (0.01 = one percentage point) and are agreed with product.
+#
+# `endpoint`: completions (log-likelihood tasks, need /v1/completions with logprobs) or chat (generative tasks).
+lm_eval_version: "0.4.9"
+tasks:
+  - {name: mmlu, metric: "acc,none", tolerance: 0.010, endpoint: completions, num_fewshot: 5}
+  - {name: arc_challenge, metric: "acc_norm,none", tolerance: 0.015, endpoint: completions, num_fewshot: 25}
+  - {name: hellaswag, metric: "acc_norm,none", tolerance: 0.010, endpoint: completions, num_fewshot: 10}
+  - {name: truthfulqa_mc2, metric: "acc,none", tolerance: 0.015, endpoint: completions, num_fewshot: 0}
+  - {name: gsm8k, metric: "exact_match,strict-match", tolerance: 0.020, endpoint: completions, num_fewshot: 5}
+  - {name: ifeval, metric: "prompt_level_strict_acc,none", tolerance: 0.020, endpoint: chat, num_fewshot: 0}
+# Output divergence on the generative tasks: share of documents whose extracted answer differs from the baseline's.
+max_divergence: 0.05

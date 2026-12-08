@@ -1,0 +1,42 @@
+# JupyterHub (section 3.5, A2): notebook workspaces. Sign-in through Keycloak (OIDC); GPU profiles request one GPU
+# of a given type. Idle servers are culled so GPUs return to the pool.
+hub:
+  config:
+    JupyterHub:
+      authenticator_class: generic-oauth
+    GenericOAuthenticator:
+      client_id: jupyterhub
+      oauth_callback_url: https://notebooks.platform.example/hub/oauth_callback
+      authorize_url: https://id.platform.example/realms/platform/protocol/openid-connect/auth
+      token_url: https://id.platform.example/realms/platform/protocol/openid-connect/token
+      userdata_url: https://id.platform.example/realms/platform/protocol/openid-connect/userinfo
+      username_claim: preferred_username
+      scope: [openid, profile, email]
+      allow_all: true
+  # The OAuth client secret is read from a synced secret, never from Git.
+  extraEnv:
+    OAUTH_CLIENT_SECRET:
+      valueFrom:
+        secretKeyRef: {name: jupyterhub-oauth, key: client-secret}
+singleuser:
+  cpu: {limit: 8, guarantee: 2}
+  memory: {limit: 64G, guarantee: 16G}
+  storage:
+    capacity: 50Gi
+  profileList:
+    - display_name: CPU only
+      default: true
+    - display_name: 1 x NVIDIA L40S
+      kubespawner_override:
+        extra_resource_limits: {nvidia.com/gpu: "1"}
+        node_selector: {nvidia.com/gpu.product: NVIDIA-L40S}
+    - display_name: 1 x NVIDIA H100
+      kubespawner_override:
+        extra_resource_limits: {nvidia.com/gpu: "1"}
+        node_selector: {nvidia.com/gpu.product: NVIDIA-H100-80GB-HBM3}
+cull:
+  enabled: true
+  timeout: 3600
+prePuller:
+  hook:
+    enabled: false

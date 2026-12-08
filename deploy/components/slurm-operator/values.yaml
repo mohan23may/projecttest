@@ -1,0 +1,15 @@
+# Slinky slurm-operator (section 3.5, A2): runs Slurm clusters on Kubernetes on the shared GPU node pool. Each
+# tenant's Slurm cluster is a `slurm` chart release created by the workloads product, not by this component.
+operator:
+  replicas: 1
+  resources:
+    limits: {memory: 512Mi}
+    requests: {cpu: 100m, memory: 128Mi}
+webhook:
+  enabled: true
+  replicas: 2
+  resources:
+    limits: {memory: 256Mi}
+    requests: {cpu: 50m, memory: 64Mi}
+certManager:
+  enabled: true

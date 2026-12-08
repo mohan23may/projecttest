@@ -1,0 +1,138 @@
+# Defaults for one environment. deploy/environments/<env>/blueprint.yaml overrides `environment`, `revision`,
+# `syncPolicy` and `enabled` (the C.1 blueprint: which components a cluster of this environment gets).
+
+# The Git repository Argo CD reads values, policies and dashboards from. Replace with the real remote.
+repoURL: https://git.platform.example/platform/console.git
+# Git revision every source of this environment follows. dev and staging follow `main`; prod follows the `prod`
+# tag, which only the deploy workflow moves (section 11.2 step 7), so a prod rollback is a tag move.
+revision: main
+environment: dev
+argocdNamespace: argocd
+
+# Clusters registered in Argo CD with this label receive the environment's components.
+clusterSelector:
+  platform.example/environment: dev
+
+syncPolicy:
+  automated: true      # prod sets false: production changes only through the pipeline (11.1)
+  prune: true
+  selfHeal: true
+
+# Component names from `components` below that this environment installs.
+enabled: []
+
+# Component catalogue. Every Helm chart is pinned to an exact version (section 3.10, version pinning); upgrades are a
+# reviewed change to this file that passes staging first. Each component's shared values live in
+# deploy/components/<name>/values.yaml and per-environment overrides in deploy/environments/<env>/values/<name>.yaml
+# (missing files are ignored). `path` components are plain manifests or a chart from this repository.
+components:
+  # --- C.1 cluster blueprint: GPU, network, policy -------------------------------------------------------------
+  cilium:
+    namespace: kube-system
+    chart: {repoURL: https://helm.cilium.io, name: cilium, version: 1.17.4}
+  gpu-operator:
+    namespace: gpu-operator
+    chart: {repoURL: https://helm.ngc.nvidia.com/nvidia, name: gpu-operator, version: v25.3.0}
+  network-operator:
+    namespace: nvidia-network-operator
+    chart: {repoURL: https://helm.ngc.nvidia.com/nvidia, name: network-operator, version: 25.4.0}
+  dcgm-exporter:
+    namespace: gpu-operator
+    chart: {repoURL: https://nvidia.github.io/dcgm-exporter/helm-charts, name: dcgm-exporter, version: 4.1.3}
+  node-problem-detector:
+    namespace: kube-system
+    chart: {repoURL: https://charts.deliveryhero.io, name: node-problem-detector, version: 2.4.2}
+  kyverno:
+    namespace: kyverno
+    chart: {repoURL: https://kyverno.github.io/kyverno, name: kyverno, version: 3.4.1}
+  kyverno-policies:
+    namespace: kyverno
+    path: deploy/components/kyverno-policies/manifests
+  cert-manager:
+    namespace: cert-manager
+    chart: {repoURL: https://charts.jetstack.io, name: cert-manager, version: v1.17.2}
+  external-secrets:
+    namespace: external-secrets
+    chart: {repoURL: https://charts.external-secrets.io, name: external-secrets, version: 0.17.0}
+  platform-config:
+    namespace: platform-system
+    path: deploy/components/platform-config/manifests
+
+  # --- F.6 observability -------------------------------------------------------------------------------------
+  kube-prometheus-stack:
+    namespace: monitoring
+    chart: {repoURL: https://prometheus-community.github.io/helm-charts, name: kube-prometheus-stack, version: 72.6.2}
+  loki:
+    namespace: monitoring
+    chart: {repoURL: https://grafana.github.io/helm-charts, name: loki, version: 6.30.1}
+  opentelemetry-collector:
+    namespace: monitoring
+    chart: {repoURL: https://open-telemetry.github.io/opentelemetry-helm-charts, name: opentelemetry-collector, version: 0.125.0}
+  platform-dashboards:
+    namespace: monitoring
+    path: deploy/components/platform-dashboards/manifests
+
+  # --- Platform services ---------------------------------------------------------------------------------------
+  envoy-gateway:
+    namespace: envoy-gateway-system
+    # OCI chart: Argo CD needs a repository secret for docker.io with enableOCI: "true".
+    chart: {repoURL: docker.io/envoyproxy, name: gateway-helm, version: v1.6.0}
+  harbor:
+    namespace: harbor
+    chart: {repoURL: https://helm.goharbor.io, name: harbor, version: 1.17.1}
+  keycloak:
+    namespace: keycloak
+    chart: {repoURL: https://codecentric.github.io/helm-charts, name: keycloakx, version: 7.0.1}
+
+  # --- AI workload orchestration (section 3.5) -----------------------------------------------------------------
+  kueue:
+    namespace: kueue-system
+    chart: {repoURL: registry.k8s.io/kueue/charts, name: kueue, version: 0.12.2}
+  slurm-operator:
+    namespace: slinky
+    chart: {repoURL: ghcr.io/slinkyproject/charts, name: slurm-operator, version: 0.3.0}
+  jupyterhub:
+    namespace: jupyterhub
+    chart: {repoURL: https://hub.jupyter.org/helm-chart/, name: jupyterhub, version: 4.2.0}
+  mlflow:
+    namespace: mlflow
+    chart: {repoURL: https://community-charts.github.io/helm-charts, name: mlflow, version: 1.3.0}
+
+  # --- Inference (section 3.6, A1.1, A1.2, A1.10, A1.16, A1.22) ----------------------------------------------
+  keda:
+    namespace: keda
+    chart: {repoURL: https://kedacore.github.io/charts, name: keda, version: 2.17.1}
+  lws:
+    namespace: lws-system
+    chart: {repoURL: registry.k8s.io/lws/charts, name: lws, version: 0.6.2}
+  argo-rollouts:
+    namespace: argo-rollouts
+    chart: {repoURL: https://argoproj.github.io/argo-helm, name: argo-rollouts, version: 2.39.6}
+  kserve-crd:
+    namespace: kserve
+    chart: {repoURL: ghcr.io/kserve/charts, name: kserve-crd, version: v0.15.2}
+  kserve:
+    namespace: kserve
+    chart: {repoURL: ghcr.io/kserve/charts, name: kserve, version: v0.15.2}
+  # Envoy AI Gateway: the Gateway API Inference Extension integration for Envoy Gateway (InferencePool backends)
+  # and the open-source fallback for the token gateway policy layer (A1.3, section 3.6).
+  ai-gateway-crds:
+    namespace: envoy-ai-gateway-system
+    chart: {repoURL: docker.io/envoyproxy, name: ai-gateway-crds-helm, version: v0.4.0}
+  ai-gateway:
+    namespace: envoy-ai-gateway-system
+    chart: {repoURL: docker.io/envoyproxy, name: ai-gateway-helm, version: v0.4.0}
+  # A1.10 portability reference: vLLM pool behind the Gateway API Inference Extension with the llm-d scheduler,
+  # plus the same model as a KServe InferenceService. Staging only.
+  inference-reference:
+    namespace: inference-reference
+    path: deploy/components/inference-reference/manifests
+  inference-reference-pool:
+    namespace: inference-reference
+    path: deploy/charts/vllm-endpoint
+    valueFiles: [values/reference-pool-llama-3.1-8b-h100.yaml]
+
+  # --- Test tooling (P11), staging only --------------------------------------------------------------------------
+  chaos-mesh:
+    namespace: chaos-mesh
+    chart: {repoURL: https://charts.chaos-mesh.org, name: chaos-mesh, version: 2.7.2}

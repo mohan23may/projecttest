@@ -1,0 +1,46 @@
+{{- if .Values.gateway.enabled }}
+# OpenAI-compatible API on the platform gateway. In production the gateway policy layer (Token Router, A1.3) sits in
+# front and checks API keys, budgets and approved models; this route is what it forwards to.
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: {{ include "vllm.fullname" . }}
+  labels:
+    {{- include "vllm.labels" . | nindent 4 }}
+spec:
+  parentRefs:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: {{ .Values.gateway.parentRef.name }}
+      namespace: {{ .Values.gateway.parentRef.namespace }}
+      {{- with .Values.gateway.parentRef.sectionName }}
+      sectionName: {{ . }}
+      {{- end }}
+  hostnames:
+    - {{ include "vllm.hostname" . | quote }}
+  rules:
+    - matches:
+        - path: {type: PathPrefix, value: /v1}
+      timeouts:
+        request: {{ .Values.gateway.requestTimeout }}
+      backendRefs:
+      {{- if eq .Values.gateway.backend "inferencePool" }}
+        # A1.10 / A1.15: the llm-d endpoint picker chooses the replica with the best prefix-cache and queue score.
+        - group: inference.networking.k8s.io
+          kind: InferencePool
+          name: {{ required "gateway.inferencePoolName is required for backend inferencePool" .Values.gateway.inferencePoolName }}
+      {{- else if .Values.rollout.enabled }}
+        # Argo Rollouts moves the weights between these two during a canary.
+        - name: {{ include "vllm.fullname" . }}-stable
+          port: 80
+          weight: 100
+        - name: {{ include "vllm.fullname" . }}-canary
+          port: 80
+          weight: 0
+      {{- else if eq .Values.gateway.backend "service" }}
+        - name: {{ include "vllm.fullname" . }}
+          port: 80
+      {{- else }}
+      {{- fail "gateway.backend must be service or inferencePool" }}
+      {{- end }}
+{{- end }}

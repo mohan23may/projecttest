@@ -1,0 +1,54 @@
+# Baselines for the A1.10 / P5 comparison, on the same vLLM replicas as the InferencePool route:
+#  - reference-roundrobin.inference.platform.example: plain Service, round-robin (what P5 measures the gain against);
+#  - reference-kserve.inference.platform.example: the same model as a KServe InferenceService (the exit path).
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: reference-roundrobin
+spec:
+  parentRefs:
+    - {group: gateway.networking.k8s.io, kind: Gateway, name: platform-gateway, namespace: platform-system, sectionName: https-inference}
+  hostnames: [reference-roundrobin.inference.platform.example]
+  rules:
+    - matches:
+        - path: {type: PathPrefix, value: /v1}
+      timeouts:
+        request: 600s
+      backendRefs:
+        - name: inference-reference-pool
+          port: 80
+---
+apiVersion: serving.kserve.io/v1beta1
+kind: InferenceService
+metadata:
+  name: reference-llama-8b
+  labels:
+    platform.example/tenant: platform
+  annotations:
+    serving.kserve.io/deploymentMode: RawDeployment
+    serving.kserve.io/autoscalerClass: none
+spec:
+  predictor:
+    minReplicas: 1
+    maxReplicas: 1
+    labels:
+      platform.example/tenant: platform
+    nodeSelector:
+      nvidia.com/gpu.product: NVIDIA-H100-80GB-HBM3
+    tolerations:
+      - {key: nvidia.com/gpu, operator: Exists, effect: NoSchedule}
+    model:
+      modelFormat:
+        name: huggingface
+      # The KServe Hugging Face runtime runs vLLM underneath; same weights, same engine settings.
+      runtime: kserve-huggingfaceserver
+      storageUri: s3://models/meta-llama/Llama-3.1-8B-Instruct
+      args:
+        - --model_name=llama-3.1-8b-instruct
+        - --max-model-len=32768
+        - --kv-cache-dtype=fp8
+        - --enable-prefix-caching
+        - --disable-log-requests
+      resources:
+        limits: {cpu: "8", memory: 64Gi, nvidia.com/gpu: "1"}
+        requests: {cpu: "8", memory: 48Gi, nvidia.com/gpu: "1"}

@@ -1,0 +1,24 @@
+# A1.2 template: Llama 3.1 8B Instruct on one H200 141GB: the larger memory holds more KV cache, so more
+# concurrent sequences and the full 128k context.
+model:
+  servedName: llama-3.1-8b-instruct
+  uri: s3://models/meta-llama/Llama-3.1-8B-Instruct
+gpu:
+  product: NVIDIA-H200
+  count: 1
+resources:
+  limits: {memory: 96Gi}
+  requests: {cpu: "12", memory: 64Gi}
+engine:
+  tensorParallelSize: 1
+  maxModelLen: 131072
+  gpuMemoryUtilization: 0.92
+  maxNumSeqs: 512
+  kvCacheDtype: fp8
+streamer:
+  enabled: true
+autoscaling:
+  minReplicas: 1
+  maxReplicas: 8
+  waitingRequestsPerReplica: 32
+  ttftP95Seconds: 1.0

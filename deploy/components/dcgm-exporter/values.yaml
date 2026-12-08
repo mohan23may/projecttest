@@ -1,0 +1,20 @@
+# DCGM exporter (F.6, A1.24): GPU telemetry per GPU, labelled with the pod and namespace using the GPU (kubelet
+# pod-resources), which is how the per-tenant dashboard attributes GPU use to a tenant.
+arguments: ["-f", "/etc/dcgm-exporter/dcp-metrics-included.csv"]
+# Runs only on GPU nodes (label set by GPU feature discovery).
+nodeSelector:
+  nvidia.com/gpu.present: "true"
+tolerations:
+  - key: nvidia.com/gpu
+    operator: Exists
+    effect: NoSchedule
+resources:
+  limits: {memory: 512Mi}
+  requests: {cpu: 100m, memory: 128Mi}
+serviceMonitor:
+  enabled: true
+  interval: 15s
+  # Keep the workload's own `namespace` and `pod` labels instead of renaming them to exported_*.
+  honorLabels: true
+  additionalLabels:
+    release: kube-prometheus-stack

@@ -1,0 +1,33 @@
+# Cilium (C.1, section 3.2): CNI and network policy inside tenant clusters. Tenant namespaces get a default-deny
+# policy from platform-config; Hubble gives flow visibility for the isolation tests (E3, P12).
+kubeProxyReplacement: true
+routingMode: tunnel
+tunnelProtocol: vxlan
+policyEnforcementMode: default
+ipam:
+  mode: cluster-pool
+bandwidthManager:
+  enabled: true
+prometheus:
+  enabled: true
+  serviceMonitor:
+    enabled: true
+    labels:
+      release: kube-prometheus-stack
+operator:
+  replicas: 2
+  prometheus:
+    enabled: true
+    serviceMonitor:
+      enabled: true
+hubble:
+  enabled: true
+  relay:
+    enabled: true
+  metrics:
+    enabled: [dns, drop, tcp, flow, policy]
+    serviceMonitor:
+      enabled: true
+encryption:
+  enabled: true
+  type: wireguard

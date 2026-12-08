@@ -1,0 +1,44 @@
+# Loki (F.6): platform and audit logs. Object storage is the S3 endpoint of the storage platform (VAST S3 in
+# staging and production); bucket credentials come from the `loki-s3` secret synced by External Secrets.
+# No prompts or model outputs are logged (CLAUDE.md rule 7): vLLM runs with request logging disabled.
+deploymentMode: SimpleScalable
+loki:
+  auth_enabled: false
+  schemaConfig:
+    configs:
+      - from: "2026-01-01"
+        store: tsdb
+        object_store: s3
+        schema: v13
+        index:
+          prefix: loki_index_
+          period: 24h
+  storage:
+    type: s3
+    bucketNames:
+      chunks: platform-loki-chunks
+      ruler: platform-loki-ruler
+      admin: platform-loki-admin
+    s3:
+      endpoint: s3.storage.platform.example
+      s3ForcePathStyle: true
+  limits_config:
+    retention_period: 744h
+write:
+  replicas: 3
+  extraEnvFrom:
+    - secretRef: {name: loki-s3}
+read:
+  replicas: 2
+  extraEnvFrom:
+    - secretRef: {name: loki-s3}
+backend:
+  replicas: 2
+  extraEnvFrom:
+    - secretRef: {name: loki-s3}
+minio:
+  enabled: false
+lokiCanary:
+  enabled: false
+test:
+  enabled: false

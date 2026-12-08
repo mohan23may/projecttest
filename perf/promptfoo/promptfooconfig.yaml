@@ -1,0 +1,95 @@
+# P9 (A1.19): API conformance per model. Checks that an endpoint answers as the OpenAI client libraries expect: plain
+# chat, structured output that validates against a JSON schema, and correct tool calls. Prompts are fixed synthetic
+# test inputs in this file; promptfoo's results stay in the CI job (no sharing, no telemetry) and are not kept.
+#
+#   BASE_URL=https://<endpoint>/v1 MODEL=llama-3.1-8b-instruct OPENAI_API_KEY=<endpoint key> \
+#     PROMPTFOO_DISABLE_TELEMETRY=1 PROMPTFOO_DISABLE_SHARING=1 npx promptfoo@0.127.0 eval -c perf/promptfoo/promptfooconfig.yaml --no-cache
+# The Anthropic Messages API (Anthropic client library compatibility) is the same suite with providers from
+# promptfooconfig.anthropic.yaml: add `-c perf/promptfoo/promptfooconfig.anthropic.yaml` (ANTHROPIC_BASE_URL).
+description: P9 API conformance
+prompts:
+  - id: chat
+    raw: '[{"role": "system", "content": "{{system}}"}, {"role": "user", "content": "{{question}}"}]'
+providers:
+  - id: openai:chat:{{ env.MODEL }}
+    label: openai-chat
+    config:
+      apiBaseUrl: '{{ env.BASE_URL }}'
+      temperature: 0
+      max_tokens: 256
+defaultTest:
+  vars:
+    system: You are a test assistant. Answer briefly.
+  assert:
+    - type: latency
+      threshold: 30000
+tests:
+  - description: plain chat returns text
+    vars:
+      question: Reply with the single word READY.
+    assert:
+      - type: icontains
+        value: ready
+  - description: structured output validates against the JSON schema
+    vars:
+      question: 'Give the order id A-17 with quantity 3 and status shipped.'
+    provider:
+      id: openai:chat:{{ env.MODEL }}
+      config:
+        apiBaseUrl: '{{ env.BASE_URL }}'
+        temperature: 0
+        max_tokens: 256
+        response_format:
+          type: json_schema
+          json_schema:
+            name: order
+            strict: true
+            schema:
+              type: object
+              additionalProperties: false
+              required: [order_id, quantity, status]
+              properties:
+                order_id: {type: string}
+                quantity: {type: integer}
+                status: {type: string, enum: [pending, shipped, delivered]}
+    assert:
+      - type: is-json
+        value:
+          type: object
+          required: [order_id, quantity, status]
+          properties:
+            order_id: {type: string}
+            quantity: {type: integer}
+            status: {type: string, enum: [pending, shipped, delivered]}
+  - description: tool call is well formed and names the declared function
+    vars:
+      question: What is the weather in Sydney? Use the tool.
+    provider:
+      id: openai:chat:{{ env.MODEL }}
+      config:
+        apiBaseUrl: '{{ env.BASE_URL }}'
+        temperature: 0
+        max_tokens: 256
+        tool_choice: required
+        tools:
+          - type: function
+            function:
+              name: get_weather
+              description: Current weather for a city
+              parameters:
+                type: object
+                required: [city]
+                properties:
+                  city: {type: string}
+    assert:
+      # The test overrides the provider, so is-valid-openai-tools-call (which reads the default provider's tools)
+      # does not apply; this checks the same thing: a function call to the declared tool with arguments that parse
+      # and match its parameter schema.
+      - type: javascript
+        value: |
+          if (!Array.isArray(output) || output.length === 0) return false;
+          return output.every(c => {
+            if (c.type !== 'function' || !c.function || c.function.name !== 'get_weather') return false;
+            try { const a = JSON.parse(c.function.arguments); return typeof a.city === 'string' && a.city.length > 0; }
+            catch (e) { return false; }
+          });

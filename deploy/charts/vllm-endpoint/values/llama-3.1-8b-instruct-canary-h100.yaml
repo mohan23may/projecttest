@@ -1,0 +1,18 @@
+# A1.22 template: the H100 Llama 3.1 8B endpoint released through an Argo Rollouts canary. Changing model.uri (a new
+# model version) starts a canary at 10% of traffic, gated by the ttft-and-errors analysis.
+model:
+  servedName: llama-3.1-8b-instruct
+  uri: s3://models/meta-llama/Llama-3.1-8B-Instruct
+gpu:
+  product: NVIDIA-H100-80GB-HBM3
+  count: 1
+engine:
+  maxModelLen: 32768
+  kvCacheDtype: fp8
+streamer:
+  enabled: true
+rollout:
+  enabled: true
+autoscaling:
+  minReplicas: 2
+  maxReplicas: 8

@@ -1,0 +1,12 @@
+# Namespace labels the CLI uses for the policies' namespaceSelector exclusions.
+apiVersion: cli.kyverno.io/v1alpha1
+kind: Values
+metadata:
+  name: values
+namespaceSelector:
+  - name: tenant-a
+    labels:
+      platform.example/tenant: org-a
+  - name: gpu-operator
+    labels:
+      platform.example/system: "true"

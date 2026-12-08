@@ -1,0 +1,22 @@
+# P9 (A1.19): the Anthropic Messages API leg of the conformance suite, for endpoints that also serve
+# /v1/messages. Only the plain chat case applies here; run alongside promptfooconfig.yaml.
+#   ANTHROPIC_BASE_URL=https://<endpoint> ANTHROPIC_API_KEY=<endpoint key> MODEL=... \
+#     npx promptfoo@0.127.0 eval -c perf/promptfoo/promptfooconfig.anthropic.yaml --no-cache
+description: P9 API conformance (Anthropic Messages API)
+prompts:
+  - id: chat
+    raw: '[{"role": "user", "content": "{{question}}"}]'
+providers:
+  - id: anthropic:messages:{{ env.MODEL }}
+    label: anthropic-messages
+    config:
+      apiBaseUrl: '{{ env.ANTHROPIC_BASE_URL }}'
+      temperature: 0
+      max_tokens: 64
+tests:
+  - description: plain message returns text
+    vars:
+      question: Reply with the single word READY.
+    assert:
+      - type: icontains
+        value: ready
