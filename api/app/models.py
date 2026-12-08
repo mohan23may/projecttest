@@ -162,3 +162,53 @@ class ModelVersion(Base):
     eval_id: Mapped[str | None] = mapped_column(String, nullable=True)     # lineage, set from phase 4
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
     created_by: Mapped[str] = mapped_column(String)
+
+
+# Phase 2: endpoints, routes and API keys (SPEC.md sections 5, 8, 16.3 and 17.2).
+
+class Endpoint(Base):
+    __tablename__ = "endpoints"
+    id: Mapped[str] = mapped_column(String, primary_key=True, default=_id)
+    organisation_id: Mapped[str] = mapped_column(ForeignKey("organisations.id"), index=True)
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id"), index=True)
+    name: Mapped[str] = mapped_column(String)                # unique among the project's endpoints that are not deleted
+    type: Mapped[str] = mapped_column(String)                # serverless | dedicated | batch
+    gpu_type: Mapped[str | None] = mapped_column(String, nullable=True)
+    gpus_per_replica: Mapped[int] = mapped_column(Integer, default=1)
+    min_replicas: Mapped[int] = mapped_column(Integer, default=1)
+    max_replicas: Mapped[int] = mapped_column(Integer, default=1)
+    engine: Mapped[str] = mapped_column(String, default="vllm")      # vllm | nim
+    routing: Mapped[str] = mapped_column(String, default="direct")   # direct | dynamo
+    status: Mapped[str] = mapped_column(String, default="provisioning")  # provisioning | ready | failed | deleted
+    url: Mapped[str | None] = mapped_column(String, nullable=True)
+    model_name: Mapped[str] = mapped_column(String)          # the `model` customers send to the gateway
+    external_id: Mapped[str | None] = mapped_column(String, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    created_by: Mapped[str] = mapped_column(String)
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class EndpointRoute(Base):
+    __tablename__ = "endpoint_routes"
+    __table_args__ = (UniqueConstraint("endpoint_id", "model_version_id"),)
+    id: Mapped[str] = mapped_column(String, primary_key=True, default=_id)
+    organisation_id: Mapped[str] = mapped_column(ForeignKey("organisations.id"), index=True)
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id"), index=True)
+    endpoint_id: Mapped[str] = mapped_column(ForeignKey("endpoints.id"), index=True)
+    model_version_id: Mapped[str] = mapped_column(ForeignKey("model_versions.id"), index=True)
+    traffic_percent: Mapped[int] = mapped_column(Integer)
+
+
+class ApiKey(Base):
+    """No secret and no hash: the gateway holds the key (SPEC.md 17.2)."""
+    __tablename__ = "api_keys"
+    id: Mapped[str] = mapped_column(String, primary_key=True, default=_id)
+    organisation_id: Mapped[str] = mapped_column(ForeignKey("organisations.id"), index=True)
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id"), index=True)
+    name: Mapped[str] = mapped_column(String)
+    last_four: Mapped[str] = mapped_column(String)
+    scopes: Mapped[list] = mapped_column(JSON)
+    external_id: Mapped[str] = mapped_column(String)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    created_by: Mapped[str] = mapped_column(String)
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

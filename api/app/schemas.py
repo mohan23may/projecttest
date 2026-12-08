@@ -56,3 +56,33 @@ class ModelIn(BaseModel):
 class ModelVersionIn(BaseModel):
     artifact_uri: str = Field(min_length=3, max_length=500, pattern="^(s3://|hf://|mlflow-artifacts:/|runs:/|models:/)")
     kind: str = Field(default="full", pattern="^(full|lora)$")
+
+
+class EndpointIn(BaseModel):
+    name: str = Field(min_length=2, max_length=40, pattern="^[a-z0-9][a-z0-9-]*$")
+    type: str = Field(default="dedicated", pattern="^(serverless|dedicated|batch)$")
+    gpu_type: str | None = None
+    gpus_per_replica: int = Field(default=1, ge=1, le=16)
+    min_replicas: int = Field(default=1, ge=0, le=64)
+    max_replicas: int = Field(default=1, ge=1, le=64)
+    engine: str = Field(default="vllm", pattern="^(vllm|nim)$")
+    routing: str | None = Field(default=None, pattern="^(direct|dynamo)$")  # chosen automatically when left out
+
+
+class DeployIn(BaseModel):
+    model_version_id: str
+    # `canary` with promote and rollback arrives in phase 4 (SPEC.md 11).
+    strategy: str = Field(default="replace", pattern="^replace$")
+    traffic_percent: int = Field(default=100, ge=100, le=100)
+
+
+class ApiKeyIn(BaseModel):
+    name: str = Field(min_length=1, max_length=60)
+    scopes: list[str] = Field(default=["inference"])
+
+
+class ChatIn(BaseModel):
+    endpoint_id: str
+    messages: list[dict] = Field(min_length=1, max_length=50)
+    max_tokens: int = Field(default=256, ge=1, le=4096)
+    temperature: float = Field(default=0.7, ge=0, le=2)

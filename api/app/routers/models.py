@@ -12,10 +12,10 @@ from ..adapters.registry import RegistryAdapter, RegistryError, get_registry
 from ..auth import current_user
 from ..db import get_db
 from ..services import registry as reg
+from .common import MAX_LIMIT, audit as _audit, page as _page
 
 router = APIRouter(prefix="/v1")
 SERVICE = "models"
-MAX_LIMIT = 100
 
 
 def _model_out(db: Session, m: models.Model) -> dict:
@@ -28,23 +28,6 @@ def _model_out(db: Session, m: models.Model) -> dict:
 def _version_out(v: models.ModelVersion) -> dict:
     return {"id": v.id, "model_id": v.model_id, "version": v.version, "registry_version": v.registry_version, "artifact_uri": v.artifact_uri, "kind": v.kind,
             "stage": v.stage, "created_at": v.created_at.isoformat(), "created_by": v.created_by}
-
-
-def _page(db: Session, query, limit: int, cursor: str | None, render) -> dict:
-    """Offset cursor. The cursor is opaque to clients so it can become a keyset cursor later without an API change."""
-    try:
-        offset = int(cursor) if cursor else 0
-    except ValueError:
-        perm.deny("invalid_request", "Bad cursor", 422)
-    if offset < 0:
-        perm.deny("invalid_request", "Bad cursor", 422)
-    rows = list(db.scalars(query.offset(offset).limit(limit + 1)))
-    more = len(rows) > limit
-    return {"items": [render(r) for r in rows[:limit]], "next_cursor": str(offset + limit) if more else None}
-
-
-def _audit(db, user, action, target, detail=None):
-    db.add(models.AuditLog(organisation_id=user.organisation_id, actor=user.email, action=action, target=target, detail=detail))
 
 
 def _model_or_404(db: Session, project: models.Project, model_id: str) -> models.Model:
@@ -112,12 +95,18 @@ def register_version(model_id: str, project_id: str, body: schemas.ModelVersionI
 
 @router.get("/model-versions/{version_id}")
 def get_version(version_id: str, project_id: str, user=Depends(current_user), db: Session = Depends(get_db)):
-    """A version with its lineage. Dataset, job, evaluation and endpoints are filled in by phases 2 to 4."""
+    """A version with its lineage. Endpoints are this project's only; dataset, job and evaluation are filled in by phases 3 and 4."""
     project = perm.require(db, user, project_id, "read", SERVICE)
     version = reg.get_version(db, project, version_id)
     if version is None:
         perm.deny("not_found", "Model version not found", 404)
     model = db.get(models.Model, version.model_id)
+    serving = db.execute(select(models.Endpoint.id, models.Endpoint.name, models.EndpointRoute.traffic_percent)
+                         .join(models.EndpointRoute, models.EndpointRoute.endpoint_id == models.Endpoint.id)
+                         .where(models.EndpointRoute.model_version_id == version.id,
+                                models.EndpointRoute.organisation_id == project.organisation_id,
+                                models.EndpointRoute.project_id == project.id)).all()
     return {**_version_out(version), "model": {"id": model.id, "name": model.name, "source": model.source},
             "lineage": {"base_model": model.base_model, "dataset_id": version.dataset_id, "job_id": version.job_id,
-                        "evaluation_id": version.eval_id, "endpoints": []}}
+                        "evaluation_id": version.eval_id,
+                        "endpoints": [{"id": e.id, "name": e.name, "traffic_percent": e.traffic_percent} for e in serving]}}

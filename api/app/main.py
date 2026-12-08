@@ -6,7 +6,7 @@ from fastapi.responses import JSONResponse
 from . import catalogue, config, seed
 from .adapters.registry import get_registry
 from .db import Base, SessionLocal, engine
-from .routers import internal, models, projects
+from .routers import api_keys, endpoints, internal, models, playground, projects
 
 
 @asynccontextmanager
@@ -24,6 +24,9 @@ app = FastAPI(title="Sharon AI Cloud console API (prototype)", version="0.1.0", 
 app.include_router(projects.router)
 app.include_router(internal.router)
 app.include_router(models.router)
+app.include_router(endpoints.router)
+app.include_router(api_keys.router)
+app.include_router(playground.router)
 
 
 @app.exception_handler(HTTPException)

@@ -2,14 +2,18 @@
 
 Independent prototype built from `SPEC.md`. Not a Sharon AI product.
 
-## What is here (phases 0, 0a, 0b and 1 of the spec)
+## What is here (phases 0, 0a, 0b, 1 and 2 of the spec)
 
 - `api/`: FastAPI service with organisations, entitlements, projects, clusters, groups, role bindings and `GET /v1/me/access`.
 - A mock orchestration adapter standing in for Rafay.
 - Phase 1: models and model versions (`/v1/models`, `/v1/models/{id}/versions`, `/v1/model-versions/{id}`), a registry
   adapter (`REGISTRY_ADAPTER=mock` by default, or `mlflow` with `MLFLOW_TRACKING_URI`) and a seeded catalogue of open
   models that every project with the `models` service sees. Model routes take `?project_id=`.
-- Tests for tenant isolation, entitlement checks, quota, roles and the model registry.
+- Phase 2: endpoints (`/v1/endpoints`, deploy, delete), API keys (`/v1/api-keys`) and the playground
+  (`POST /v1/playground/chat`), with mock serving and gateway adapters (`SERVING_ADAPTER`, `GATEWAY_ADAPTER`; the
+  Rafay, KServe and LiteLLM choices are stubs for now). The gateway holds API keys: the console keeps only the name and
+  last four characters. Deploy uses the `replace` strategy; canary, promote and rollback come in phase 4.
+- Tests for tenant isolation, entitlement checks, quota, roles, the model registry, endpoints, keys and the playground.
 - `web/`: empty; the Next.js console is the next phase.
 
 ## Run the tests (no Docker needed)

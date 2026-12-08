@@ -7,7 +7,7 @@ os.environ["AUTH_MODE"] = "mock"
 import pytest
 from fastapi.testclient import TestClient
 
-from app.adapters import orchestration, registry
+from app.adapters import gateway, orchestration, registry, serving
 from app.db import Base, engine
 from app.main import app
 
@@ -17,6 +17,8 @@ def client():
     Base.metadata.drop_all(engine)
     orchestration._instance = None
     registry._instance = None
+    serving._instance = None
+    gateway._instance = None
     with TestClient(app) as c:
         yield c
 

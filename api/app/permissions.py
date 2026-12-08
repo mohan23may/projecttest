@@ -72,3 +72,28 @@ def require(db: Session, user: models.User, project_id: str, action: str, servic
 def require_org_admin(user: models.User) -> None:
     if not user.is_org_admin:
         deny("role_not_allowed", "Organisation admin required")
+
+
+def can(db: Session, user: models.User, project: models.Project, action: str, service_key: str) -> bool:
+    """The same checks as `require`, for a project already loaded, without raising."""
+    if project.organisation_id != user.organisation_id:
+        return False
+    if service_key not in entitled_keys(db, user.organisation_id) or service_key not in project_service_keys(db, project.id):
+        return False
+    return action in allowed_actions(db, user, project, service_key)
+
+
+ENDPOINT_SERVICE = {"serverless": "serverless", "dedicated": "inference", "batch": "inference"}
+
+
+def require_any(db: Session, user: models.User, project_id: str, action: str, service_keys: list[str]) -> tuple[models.Project, list[str]]:
+    """Passes if the action is allowed on at least one of the services. Returns the project and the services that allow it.
+    When none does, raises the error the first service would give."""
+    project = get_project(db, user, project_id)
+    allowed = [k for k in service_keys if can(db, user, project, action, k)]
+    if not allowed:
+        require(db, user, project_id, action, service_keys[0])
+        for key in service_keys[1:]:
+            require(db, user, project_id, action, key)
+        deny("role_not_allowed", f"Your role does not allow '{action}'")
+    return project, allowed

@@ -13,6 +13,8 @@ services:
       AUTH_MODE: mock
       ORCHESTRATION_ADAPTER: mock
       REGISTRY_ADAPTER: mock
+      SERVING_ADAPTER: mock
+      GATEWAY_ADAPTER: mock
       OPERATOR_KEY: dev-operator-key
     depends_on: [db]
     ports: ["8000:8000"]
