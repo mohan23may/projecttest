@@ -1,0 +1,9 @@
+{
+  "count": 2,
+  "next": null,
+  "previous": null,
+  "results": [
+    {"id": 7, "url": "http://netbox.test/api/dcim/racks/7/", "display": "R07", "name": "R07", "site": {"id": 1, "name": "SYD1", "slug": "syd1"}, "status": {"value": "active", "label": "Active"}, "u_height": 48},
+    {"id": 8, "url": "http://netbox.test/api/dcim/racks/8/", "display": "R08", "name": "R08", "site": {"id": 1, "name": "SYD1", "slug": "syd1"}, "status": {"value": "active", "label": "Active"}, "u_height": 48}
+  ]
+}

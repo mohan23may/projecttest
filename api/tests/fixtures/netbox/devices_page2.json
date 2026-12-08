@@ -1,0 +1,28 @@
+{
+  "count": 3,
+  "next": null,
+  "previous": "http://netbox.test/api/dcim/devices/?limit=2&role=gpu-server",
+  "results": [
+    {
+      "id": 103,
+      "url": "http://netbox.test/api/dcim/devices/103/",
+      "display": "syd1-b200-01",
+      "name": "syd1-b200-01",
+      "device_type": {"id": 5, "display": "HGX-B200-8GPU", "manufacturer": {"id": 2, "name": "Example Systems", "slug": "example-systems"}, "model": "HGX-B200-8GPU", "slug": "hgx-b200-8gpu"},
+      "role": {"id": 3, "name": "GPU server", "slug": "gpu-server"},
+      "tenant": null,
+      "serial": "NB-B200-0001",
+      "asset_tag": null,
+      "site": {"id": 1, "name": "SYD1", "slug": "syd1"},
+      "location": null,
+      "rack": {"id": 8, "name": "R08", "display": "R08"},
+      "position": 2.0,
+      "status": {"value": "active", "label": "Active"},
+      "primary_ip4": null,
+      "oob_ip": null,
+      "custom_fields": {"gpu_count": 8, "bmc_address": "10.30.0.21", "lifecycle_state": null},
+      "created": "2026-11-02T01:00:00Z",
+      "last_updated": "2026-11-20T01:00:00Z"
+    }
+  ]
+}

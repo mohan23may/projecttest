@@ -40,3 +40,22 @@ LOCAL_TRAINER = os.getenv("LOCAL_TRAINER", "")             # path to train_lora.
 LOCAL_TRAIN_PYTHON = os.getenv("LOCAL_TRAIN_PYTHON", "")   # Python with torch, transformers, peft; empty: this one
 LOCAL_DEVICE = os.getenv("LOCAL_DEVICE", "auto")           # auto | cuda | mps | cpu
 MAX_UPLOAD_MB = int(os.getenv("MAX_UPLOAD_MB", "500"))
+
+# Bare metal as a service (app/products/baremetal, programme Project B). Credentials are read from the environment at
+# call time and never stored.
+BM_INVENTORY_ADAPTER = os.getenv("BM_INVENTORY_ADAPTER", "mock")      # mock | netbox
+NETBOX_URL = os.getenv("NETBOX_URL", "http://localhost:8001")
+NETBOX_TOKEN = os.getenv("NETBOX_TOKEN", "")                           # sent as "Authorization: Token ..."
+NETBOX_DEVICE_ROLE = os.getenv("NETBOX_DEVICE_ROLE", "gpu-server")     # device role slug of tenant GPU servers
+BM_LIFECYCLE_ADAPTER = os.getenv("BM_LIFECYCLE_ADAPTER", "mock")      # mock | redfish | nico | bcm
+REDFISH_USERNAME = os.getenv("REDFISH_USERNAME", "")
+REDFISH_PASSWORD = os.getenv("REDFISH_PASSWORD", "")
+REDFISH_VERIFY_TLS = os.getenv("REDFISH_VERIFY_TLS", "1") == "1"
+BM_NETWORK_ADAPTER = os.getenv("BM_NETWORK_ADAPTER", "mock")          # mock | bluefield | cisco | ufm
+BM_VALIDATION_ADAPTER = os.getenv("BM_VALIDATION_ADAPTER", "mock")    # mock | nvidia
+BM_ATTESTATION_ADAPTER = os.getenv("BM_ATTESTATION_ADAPTER", "mock")  # mock | tpm
+# The mock inventory's fleet, as gpu_type:count pairs.
+BAREMETAL_MOCK_FLEET = os.getenv("BAREMETAL_MOCK_FLEET", "H200:8,H100:8,B200:4")
+# Ed25519 private key (PEM) that signs acceptance and sanitisation reports; created there if missing. Empty: a key made
+# per process (development only: reports signed before a restart no longer verify).
+BAREMETAL_SIGNING_KEY_FILE = os.getenv("BAREMETAL_SIGNING_KEY_FILE", "")

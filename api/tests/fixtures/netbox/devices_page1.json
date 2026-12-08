@@ -1,0 +1,49 @@
+{
+  "count": 3,
+  "next": "http://netbox.test/api/dcim/devices/?limit=2&offset=2&role=gpu-server",
+  "previous": null,
+  "results": [
+    {
+      "id": 101,
+      "url": "http://netbox.test/api/dcim/devices/101/",
+      "display": "syd1-h200-01",
+      "name": "syd1-h200-01",
+      "device_type": {"id": 4, "display": "HGX-H200-8GPU", "manufacturer": {"id": 2, "name": "Example Systems", "slug": "example-systems"}, "model": "HGX-H200-8GPU", "slug": "hgx-h200-8gpu"},
+      "role": {"id": 3, "name": "GPU server", "slug": "gpu-server"},
+      "tenant": null,
+      "serial": "NB-H200-0001",
+      "asset_tag": null,
+      "site": {"id": 1, "name": "SYD1", "slug": "syd1"},
+      "location": null,
+      "rack": {"id": 7, "name": "R07", "display": "R07"},
+      "position": 10.0,
+      "status": {"value": "active", "label": "Active"},
+      "primary_ip4": {"id": 51, "address": "10.20.0.11/24", "family": {"value": 4}},
+      "oob_ip": {"id": 81, "address": "10.30.0.11/24", "family": {"value": 4}},
+      "custom_fields": {"gpu_type": "H200", "gpu_count": 8, "lifecycle_state": null},
+      "created": "2026-11-02T01:00:00Z",
+      "last_updated": "2026-11-20T01:00:00Z"
+    },
+    {
+      "id": 102,
+      "url": "http://netbox.test/api/dcim/devices/102/",
+      "display": "syd1-h200-02",
+      "name": "syd1-h200-02",
+      "device_type": {"id": 4, "display": "HGX-H200-8GPU", "manufacturer": {"id": 2, "name": "Example Systems", "slug": "example-systems"}, "model": "HGX-H200-8GPU", "slug": "hgx-h200-8gpu"},
+      "role": {"id": 3, "name": "GPU server", "slug": "gpu-server"},
+      "tenant": null,
+      "serial": "NB-H200-0002",
+      "asset_tag": null,
+      "site": {"id": 1, "name": "SYD1", "slug": "syd1"},
+      "location": null,
+      "rack": {"id": 7, "name": "R07", "display": "R07"},
+      "position": 14.0,
+      "status": {"value": "active", "label": "Active"},
+      "primary_ip4": {"id": 52, "address": "10.20.0.12/24", "family": {"value": 4}},
+      "oob_ip": {"id": 82, "address": "10.30.0.12/24", "family": {"value": 4}},
+      "custom_fields": {"gpu_type": "H200", "gpu_count": 8, "lifecycle_state": "tenant_ready"},
+      "created": "2026-11-02T01:00:00Z",
+      "last_updated": "2026-11-20T01:00:00Z"
+    }
+  ]
+}

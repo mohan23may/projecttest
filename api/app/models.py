@@ -306,7 +306,10 @@ class EndpointCanary(Base):
 
 class BareMetalAllocation(Base):
     """Whole GPU servers ordered through the OrchestrationAdapter (SPEC.md 16.2, 17.2: the console orders and shows
-    status; Rafay runs the lifecycle). Billed on allocation time as node-seconds, never on GPU metrics (16.4)."""
+    status; Rafay runs the lifecycle). Billed on allocation time as node-seconds, never on GPU metrics (16.4).
+
+    Served from real host records (app/products/baremetal: `bm_hosts.allocation_id`). Billing starts at `accepted_at`,
+    the time of the signed acceptance report (programme B.5, test E5); until then the allocation awaits acceptance."""
     __tablename__ = "bare_metal_allocations"
     id: Mapped[str] = mapped_column(String, primary_key=True, default=_id)
     organisation_id: Mapped[str] = mapped_column(ForeignKey("organisations.id"), index=True)
@@ -320,6 +323,11 @@ class BareMetalAllocation(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
     created_by: Mapped[str] = mapped_column(String)
     released_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    image_id: Mapped[str | None] = mapped_column(String, nullable=True)            # bm_images.id (B.4)
+    term: Mapped[str] = mapped_column(String, default="on_demand")                 # on_demand | reserved | committed (B.8)
+    term_months: Mapped[int] = mapped_column(Integer, default=0)                   # length of a reserved or committed term
+    accepted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)   # billing start (B.5)
+    provisioning: Mapped[str] = mapped_column(String, default="automated")         # automated | manual (legacy, B.10)
 
 
 class UsageEvent(Base):

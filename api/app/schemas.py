@@ -147,3 +147,6 @@ class BareMetalIn(BaseModel):
     name: str = Field(min_length=2, max_length=63, pattern="^[a-z0-9][a-z0-9-]*$")
     gpu_type: str = Field(pattern="^(H200|H100|B200)$")
     nodes: int = Field(ge=1, le=64)
+    image_id: str | None = None                  # default: the platform's hardened Ubuntu image (programme B.4)
+    term: str = Field(default="on_demand", pattern="^(on_demand|reserved|committed)$")   # B.8
+    term_months: int = Field(default=0, ge=0, le=60)

@@ -1,0 +1,51 @@
+{
+  "/redfish/v1/Systems": {
+    "@odata.id": "/redfish/v1/Systems", "@odata.type": "#ComputerSystemCollection.ComputerSystemCollection",
+    "Members@odata.count": 1, "Members": [{"@odata.id": "/redfish/v1/Systems/1"}]
+  },
+  "/redfish/v1/Systems/1": {
+    "@odata.id": "/redfish/v1/Systems/1", "@odata.type": "#ComputerSystem.v1_20_0.ComputerSystem",
+    "Id": "1", "Name": "System", "Manufacturer": "Example Systems", "Model": "HGX-H200-8GPU", "SerialNumber": "RF-H200-0001",
+    "UUID": "4c4c4544-0000-1000-8000-000000000001", "PowerState": "On", "BiosVersion": "2.1.0",
+    "Status": {"State": "Enabled", "Health": "OK"},
+    "Boot": {"BootSourceOverrideEnabled": "Disabled", "BootSourceOverrideTarget": "None"},
+    "Bios": {"@odata.id": "/redfish/v1/Systems/1/Bios"},
+    "Storage": {"@odata.id": "/redfish/v1/Systems/1/Storage"},
+    "Links": {"ManagedBy": [{"@odata.id": "/redfish/v1/Managers/1"}]},
+    "Actions": {"#ComputerSystem.Reset": {"target": "/redfish/v1/Systems/1/Actions/ComputerSystem.Reset",
+      "ResetType@Redfish.AllowableValues": ["On", "ForceOff", "GracefulShutdown", "ForceRestart", "GracefulRestart"]}}
+  },
+  "/redfish/v1/Systems/1/Bios": {
+    "@odata.id": "/redfish/v1/Systems/1/Bios", "Id": "Bios", "AttributeRegistry": "BiosAttributeRegistry",
+    "Attributes": {"BootMode": "Uefi"},
+    "Actions": {"#Bios.ResetBios": {"target": "/redfish/v1/Systems/1/Bios/Actions/Bios.ResetBios"}}
+  },
+  "/redfish/v1/Systems/1/Storage": {
+    "@odata.id": "/redfish/v1/Systems/1/Storage", "Members@odata.count": 1, "Members": [{"@odata.id": "/redfish/v1/Systems/1/Storage/NVMe"}]
+  },
+  "/redfish/v1/Systems/1/Storage/NVMe": {
+    "@odata.id": "/redfish/v1/Systems/1/Storage/NVMe", "Id": "NVMe",
+    "Drives": [{"@odata.id": "/redfish/v1/Systems/1/Storage/NVMe/Drives/0"}, {"@odata.id": "/redfish/v1/Systems/1/Storage/NVMe/Drives/1"}]
+  },
+  "/redfish/v1/Systems/1/Storage/NVMe/Drives/0": {
+    "@odata.id": "/redfish/v1/Systems/1/Storage/NVMe/Drives/0", "Id": "0", "Protocol": "NVMe",
+    "Actions": {"#Drive.SecureErase": {"target": "/redfish/v1/Systems/1/Storage/NVMe/Drives/0/Actions/Drive.SecureErase"}}
+  },
+  "/redfish/v1/Systems/1/Storage/NVMe/Drives/1": {
+    "@odata.id": "/redfish/v1/Systems/1/Storage/NVMe/Drives/1", "Id": "1", "Protocol": "NVMe",
+    "Actions": {"#Drive.SecureErase": {"target": "/redfish/v1/Systems/1/Storage/NVMe/Drives/1/Actions/Drive.SecureErase"}}
+  },
+  "/redfish/v1/Managers/1": {
+    "@odata.id": "/redfish/v1/Managers/1", "Id": "1", "ManagerType": "BMC", "FirmwareVersion": "7.02",
+    "NetworkProtocol": {"@odata.id": "/redfish/v1/Managers/1/NetworkProtocol"}
+  },
+  "/redfish/v1/UpdateService/FirmwareInventory": {
+    "@odata.id": "/redfish/v1/UpdateService/FirmwareInventory", "Members@odata.count": 4,
+    "Members": [{"@odata.id": "/redfish/v1/UpdateService/FirmwareInventory/BIOS"}, {"@odata.id": "/redfish/v1/UpdateService/FirmwareInventory/BMC"},
+                {"@odata.id": "/redfish/v1/UpdateService/FirmwareInventory/GPU"}, {"@odata.id": "/redfish/v1/UpdateService/FirmwareInventory/NIC"}]
+  },
+  "/redfish/v1/UpdateService/FirmwareInventory/BIOS": {"@odata.id": "/redfish/v1/UpdateService/FirmwareInventory/BIOS", "Id": "BIOS", "Name": "System BIOS", "Version": "2.1.0", "Updateable": true},
+  "/redfish/v1/UpdateService/FirmwareInventory/BMC": {"@odata.id": "/redfish/v1/UpdateService/FirmwareInventory/BMC", "Id": "BMC", "Name": "BMC firmware", "Version": "7.02", "Updateable": true},
+  "/redfish/v1/UpdateService/FirmwareInventory/GPU": {"@odata.id": "/redfish/v1/UpdateService/FirmwareInventory/GPU", "Id": "GPU", "Name": "GPU VBIOS", "Version": "96.00.61", "Updateable": true},
+  "/redfish/v1/UpdateService/FirmwareInventory/NIC": {"@odata.id": "/redfish/v1/UpdateService/FirmwareInventory/NIC", "Id": "NIC", "Name": "NIC firmware", "Version": "28.39.1002", "Updateable": true}
+}
