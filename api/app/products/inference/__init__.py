@@ -14,6 +14,9 @@ serving, A1.22 onboarding pipeline.
 """
 from . import batch, control, dataplane, onboarding, tables  # noqa: F401  (tables registers its models with Base)
 
+RESOURCE_NAMES = [(tables.Reservation, "reserved_throughput"), (tables.LoraAdapter, "lora_adapter"),
+                  (tables.BatchJob, "batch_job")]
+
 routers = [dataplane.router, control.router, control.internal]
 
 

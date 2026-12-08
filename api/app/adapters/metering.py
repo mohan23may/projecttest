@@ -92,18 +92,9 @@ class MockMetering:
         return get_gateway(), get_serving(), get_training()
 
     def compute_usage(self, org_id, start, end):
-        from .orchestration import get_orchestration
         _, serving, training = self._systems()
         s, e = start.timestamp(), end.timestamp()
         lines = []
-        orch = get_orchestration()
-        for external_id, a in getattr(orch, "allocations", {}).items():   # bare metal: allocation time, whole nodes
-            if a["organisation_id"] != org_id:
-                continue
-            stop = a["released_at"] or orch.clock()
-            for x, y in split_by_day(a["allocated_at"], stop, s, e):
-                lines.append(UsageLine(org_id, a["project_id"], "bare_metal", a["allocation_id"], "node_seconds",
-                                       (y - x) * a["nodes"], "node-seconds", f"node.{a['gpu_type']}.bare_metal", _dt(x), _dt(y)))
         for ep in getattr(serving, "endpoints", {}).values():            # dedicated and batch endpoints: GPU time held
             spec = ep["spec"]
             if spec.organisation_id != org_id or spec.type == "serverless":

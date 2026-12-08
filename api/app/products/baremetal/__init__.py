@@ -24,3 +24,9 @@ def reset() -> None:
 def register_usage() -> None:
     from .metering import compute_source
     register_compute_source(compute_source)
+
+
+def reconcile(db) -> None:
+    """Each reconciler pass: sync the inventory and move new hosts through the lifecycle (B.1, B.2)."""
+    from .service import reconcile_fleet
+    reconcile_fleet(db)

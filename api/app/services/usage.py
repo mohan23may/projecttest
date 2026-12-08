@@ -23,6 +23,12 @@ def _names(db: Session, org_id: str) -> dict[str, tuple[str, str]]:
         out[j.id] = ("training_job", f"{model.name if model else 'job'} ({j.id[:8]})")
     for a in db.scalars(select(models.BareMetalAllocation).where(models.BareMetalAllocation.organisation_id == org_id)):
         out[a.id] = ("bare_metal", a.name)
+    for c in db.scalars(select(models.Cluster).where(models.Cluster.organisation_id == org_id)):
+        out[c.id] = ("cluster", c.name)
+    from .. import products
+    for table, kind in products.resource_tables():     # resources of the product packages (app/products)
+        for r in db.scalars(select(table).where(table.organisation_id == org_id)):
+            out[r.id] = (kind, getattr(r, "name", None) or r.id[:8])
     return out
 
 

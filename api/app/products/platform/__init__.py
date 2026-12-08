@@ -15,10 +15,14 @@ from .routes import router as platform_router
 routers = [platform_router, internal_router]
 
 # Extra rows for the service catalogue (seed.SERVICES shape: key, name, layer, package, screens).
+RESOURCE_NAMES = [(models.GpuInstance, "gpu_instance")]
+
 SERVICES = [("confidential_ai", "Confidential AI", "Infrastructure", "ai_platform", "sharon_built")]
 
 
 def reset() -> None:
+    global _reconciled_day
+    _reconciled_day = None
     adapters.reset()
     catalogue.reset()
     adapters.install_billing()
@@ -29,3 +33,18 @@ def register_usage() -> None:
     catalogue.get_catalogue()            # an invalid catalogue refuses to load: start-up fails here (F.4)
     adapters.install_billing()
     register_compute_source(adapters.compute_source)
+
+
+_reconciled_day = None
+
+
+def reconcile(db) -> None:
+    """Once per UTC day, reconcile the previous day: ledger against billing, inventory and invoice (C.6, E8)."""
+    global _reconciled_day
+    from datetime import datetime, timezone
+    from ...adapters.metering import get_metering
+    from .reconciliation import run_daily
+    today = datetime.now(timezone.utc).date()
+    if _reconciled_day != today:
+        run_daily(db, get_metering(), adapters.get_platform_billing())
+        _reconciled_day = today

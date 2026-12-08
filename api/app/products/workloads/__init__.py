@@ -25,6 +25,8 @@ routers = [slurm_router, jobs_router, workspace_router, workspace_internal_route
 
 # A new service key for A2.8, in the AI workloads package (SPEC.md 16.2). The others (slurm, jobs, workspaces,
 # models) already exist in seed.SERVICES.
+RESOURCE_NAMES = [(tables.SlurmJob, "slurm_job"), (tables.WorkloadJob, "job"), (tables.Workspace, "workspace")]
+
 SERVICES = [("retrieval", "Data and retrieval", "AI workloads", "ai_workloads", "sharon_built")]
 
 
