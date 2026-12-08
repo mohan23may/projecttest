@@ -1,0 +1,16 @@
+[project]
+name = "aicloud-cli"
+version = "0.1.0"
+description = "Command-line interface to the platform's public API v1 (prototype)"
+requires-python = ">=3.10"
+dependencies = ["aicloud", "httpx>=0.27"]
+
+[project.scripts]
+aicloud = "aicloud_cli.main:run"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["aicloud_cli"]

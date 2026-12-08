@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# Runs the CLI from this checkout without installing it (needs a Python with httpx; set PYTHON to choose one).
+here="$(cd "$(dirname "$0")" && pwd)"
+PYTHONPATH="$here:$here/../sdk/python${PYTHONPATH:+:$PYTHONPATH}" exec "${PYTHON:-python3}" -m aicloud_cli "$@"
