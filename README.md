@@ -15,6 +15,16 @@ with it.
 `aicloud` CLI (`cli/`), the OpenTofu/Terraform provider (`terraform-provider/`) and examples. The API reference is
 `docs/api/openapi.json`, with the versioning and deprecation policy in `docs/api/README.md`.
 
+## The full platform build
+
+`docs/PROGRAMME-BUILD.md` maps every work package of the platform build programme to the code. The packages are:
+bare metal as a service (`api/app/products/baremetal`), the platform (`.../platform`), inference (`.../inference`),
+AI workloads (`.../workloads`), the console screens (`web/`), infrastructure as code (`deploy/`, `infra/`), the CI/CD
+pipeline (`.github/workflows/`), performance tests (`perf/`) and the developer platform. `docs/PROGRAMME-STATUS.md`
+says, per work package, what is built, how it is tested here and what waits for hardware or partner access.
+`docs/video/platform-walkthrough.mp4` walks through the console screens; `docs/TEST-SCENARIO.md` section D2 lists the
+steps.
+
 ## What is here (phases 0 to 5a of the spec, and the web console)
 
 - `api/`: FastAPI service with organisations, entitlements, projects, clusters, groups, role bindings and `GET /v1/me/access`.
