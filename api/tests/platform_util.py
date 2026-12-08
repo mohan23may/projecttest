@@ -58,7 +58,7 @@ def new_project(client, headers, name="platform", services=("k8s", "gpu_instance
 
 
 def bank_project(client, services=("k8s", "gpu_instances", "inference", "models"), name="plat", quota=8):
-    """An Harbour Bank project where the ML engineering group (dev@harbourbank.test) are developers."""
+    """A Harbour Bank project where the ML engineering group (dev@harbourbank.test) are developers."""
     groups = {g["name"]: g["id"] for g in client.get("/v1/groups", headers=ADMIN).json()}
     grant = {"principal_type": "group", "principal_id": groups["ML engineering"], "role": "developer"}
     return new_project(client, ADMIN, name, services, quota, [grant])

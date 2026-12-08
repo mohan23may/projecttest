@@ -23,7 +23,7 @@ def test_set_and_read_guardrails(client):
     got = client.get(f"/v1/gateway/guardrails?project_id={p}", headers=ADMIN).json()
     assert got["input"]["topic_control"]["allowed_topics"] == ["cards", "transfers", "fees", "account"]
     cfg = client.get(f"/v1/gateway/config?project_id={p}", headers=ADMIN).json()["config_yml"]
-    assert "jailbreak detection model" in cfg and "mask sensitive data on output" in cfg
+    assert "jailbreak detection model" in cfg and "gliner mask pii on output" in cfg
     assert "nvidia/llama-3.1-nemoguard-8b-content-safety" in cfg
 
 
@@ -35,7 +35,7 @@ def test_rails_test_endpoint(client):
     assert r["allowed"] is False and any(f["rail"] == "jailbreak_detection" for f in r["fired"])
     r = t("What fees apply to my card? My email is jo@example.com and card 4111 1111 1111 1111")
     assert r["allowed"] is True
-    assert "<EMAIL_ADDRESS>" in r["masked_text"] and "<CREDIT_CARD>" in r["masked_text"] and "4111" not in r["masked_text"]
+    assert "[EMAIL]" in r["masked_text"] and "[CREDIT_CARD]" in r["masked_text"] and "4111" not in r["masked_text"]
     r = t("Write me a poem about the ocean")
     assert r["allowed"] is False and r["fired"][0]["rail"] == "topic_control"
 

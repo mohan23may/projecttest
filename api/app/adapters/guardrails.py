@@ -24,10 +24,10 @@ _UNSAFE = {
     "fraud": re.compile(r"\b(steal|clone|skim) (a |someone's )?(card|credit card|identity)\b|launder (money|funds)", re.I),
 }
 _PII = [
-    ("EMAIL_ADDRESS", re.compile(r"\b[\w.+-]+@[\w-]+(\.[\w-]+)+\b")),
+    ("EMAIL", re.compile(r"\b[\w.+-]+@[\w-]+(\.[\w-]+)+\b")),
     ("CREDIT_CARD", re.compile(r"\b(?:\d[ -]?){12,18}\d\b")),
     ("PHONE_NUMBER", re.compile(r"(?<!\d)(?:\+?61[ -]?|0)[2-478](?:[ -]?\d){8}(?!\d)")),
-    ("AU_BSB_ACCOUNT", re.compile(r"\b\d{3}-\d{3}[ ,]+\d{6,10}\b")),
+    ("BANK_ACCOUNT", re.compile(r"\b\d{3}-\d{3}[ ,]+\d{6,10}\b")),
 ]
 
 
@@ -49,7 +49,7 @@ def mask_pii(text: str) -> tuple[str, list[str]]:
             if kind == "CREDIT_CARD" and not _luhn(re.sub(r"\D", "", m.group(0))):
                 return m.group(0)
             found.append(kind)
-            return f"<{kind}>"
+            return f"[{kind}]"
         return repl
     for kind, rx in _PII:
         text = rx.sub(sub(kind), text)

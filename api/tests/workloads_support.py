@@ -41,7 +41,7 @@ def mark_ready(cluster_id):
 
 @pytest.fixture()
 def lab(client):
-    """An Harbour Bank project with every AI workloads service on the ready 4 x H200 sample cluster. ML engineering are
+    """A Harbour Bank project with every AI workloads service on the ready 4 x H200 sample cluster. ML engineering are
     developers; a viewer group is added."""
     org_id = entitle(client, ADMIN)
     groups = {g["name"]: g["id"] for g in client.get("/v1/groups", headers=ADMIN).json()}
