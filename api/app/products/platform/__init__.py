@@ -1,0 +1,31 @@
+"""Project C: platform, and the shared foundation's tenant, catalogue and ledger parts (programme document sections 6
+and 10: F.3 identity is in app/auth.py; F.4 catalogue, F.5 ledger reconciliation, C.2 to C.13 here).
+
+- catalogue.py: the product and SKU catalogue in Git, validated at start-up, published through the SkuAdapter (F.4).
+- adapters.py: ClusterAdapter, InstanceAdapter, EnclaveAdapter and the mock billing platform's extensions.
+- placement.py: regions, sovereignty, tenant quotas, reservations and the allocation record (C.3, C.9, C.12).
+- reconciliation.py: shadow invoices and the daily reconciliation job (F.5, C.6; tests E8, E9).
+- routes.py: customer routes under /v1/platform; internal.py: operator routes under /v1/internal/platform.
+"""
+from . import models  # noqa: F401  (tables are created with the others at start-up)
+from . import adapters, catalogue
+from .internal import router as internal_router
+from .routes import router as platform_router
+
+routers = [platform_router, internal_router]
+
+# Extra rows for the service catalogue (seed.SERVICES shape: key, name, layer, package, screens).
+SERVICES = [("confidential_ai", "Confidential AI", "Infrastructure", "ai_platform", "sharon_built")]
+
+
+def reset() -> None:
+    adapters.reset()
+    catalogue.reset()
+    adapters.install_billing()
+
+
+def register_usage() -> None:
+    from ...adapters.metering import register_compute_source
+    catalogue.get_catalogue()            # an invalid catalogue refuses to load: start-up fails here (F.4)
+    adapters.install_billing()
+    register_compute_source(adapters.compute_source)
