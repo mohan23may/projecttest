@@ -1,4 +1,4 @@
-# Sharon AI Cloud console (prototype)
+# Inference AI Cloud console (prototype)
 
 Independent prototype built from `SPEC.md`. Not a Sharon AI product.
 
