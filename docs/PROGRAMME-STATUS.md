@@ -151,3 +151,15 @@ Checks are reproduced by `make validate`, which runs `scripts/validate-deploy.sh
 | P11 | `perf/chaos/p11-resilience.yaml` (pod-kill Schedule, GPU node drain Workflow, RBAC) | kubeconform.<br>Server-side dry-run with the Chaos Mesh v2.7.2 CRDs. | Execution on staging GPU nodes under load. |
 | P12, A1.24 | `perf/garak/`: config, limits, summary (keeps no attack prompts or outputs), canary no-retention check | Unit tests with fake fetchers. | garak against a real endpoint.<br>A Loki search in staging. |
 | P10 | Owned by the A1 API workstream | — | — |
+## Console (C.5)
+
+| Area | Built in the console | Tested here | Waits for |
+|------|----------------------|-------------|-----------|
+| Navigation | Four groups: Infrastructure, AI workloads, Inference, Operate; admin-only items hidden for others | `npm run build`; Playwright walk as `admin@acme.test` | Real sign-in (OIDC) |
+| Bare metal | Order, allocations and hosts, reboot, reimage, release, acceptance and sanitisation reports with signature check, operator view | Walk D2 steps 1 and 10 | Real fleet |
+| Platform | Catalogue and SKUs, clusters (create, scale, upgrade, roll back, fail over, delete), quotas and reservations, GPU instances, regions and sovereignty, marketplace, confidential AI (`not_available`), shadow invoices and reconciliation | Walk D2 steps 2–9 | Partner capacity |
+| Inference | Serverless models and limits, service tiers, reserved throughput, batch, routing, LoRA adapters, onboarding, licences, "use the API" snippets | Walk D2 steps 11–17 | Real serving |
+| AI workloads | Fine-tune → evaluate → promote, experiments, training templates, queues, Slurm, workspaces, retrieval | Walk D2 steps 16–23 | Real clusters |
+
+Notes: no API changes. The operator key is entered on the operator page and kept in the tab's session storage; the
+batch page takes an API key and keeps it in memory only. Screenshots: `docs/screenshots/platform-*.png`.

@@ -42,6 +42,13 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
   return (res.status === 204 ? undefined : await res.json()) as T;
 }
 
+// A plain-text route (YAML manifests).
+export async function apiText(path: string): Promise<string> {
+  const res = await fetch(`${API_URL}${path}`, { headers: headers() });
+  if (!res.ok) throw new ApiError(res.status, "error", res.statusText);
+  return res.text();
+}
+
 export async function download(path: string, filename: string) {
   const res = await fetch(`${API_URL}${path}`, { headers: headers() });
   if (!res.ok) throw new ApiError(res.status, "download_failed", res.statusText);
