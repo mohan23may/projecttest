@@ -18,7 +18,10 @@ export const NAV: NavGroup[] = [
       { key: "datasets", label: "Datasets", services: ["models"], legacy: "/datasets" },
       { key: "retrieval", label: "Retrieval collections", services: ["retrieval"], legacy: "/retrieval" },
     ] },
-    { label: "Fine-tune", href: "/fine-tune", icon: "tune", description: "LoRA jobs, distributed training templates and experiments.", tabs: [
+    { label: "Fine-tune", href: "/fine-tune", icon: "tune", description: "SFT, DPO, RFT, distillation and pre-training on open models; imported weights; jobs and experiments.", tabs: [
+      { key: "fine-tunes", label: "Fine-tunes", services: ["models"] },
+      { key: "new", label: "New fine-tune", services: ["models"] },
+      { key: "weights", label: "Import weights", services: ["models"] },
       { key: "jobs", label: "Jobs", services: ["models"], legacy: "/jobs" },
       { key: "templates", label: "Training templates", services: ["jobs"], legacy: "/training" },
       { key: "experiments", label: "Experiments", services: ["models"], legacy: "/experiments" },

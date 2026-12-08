@@ -231,7 +231,8 @@ export function registerVersion(model: Row, actor: string, o: { artifact_uri: st
 
 export const baseOf = (model: Row, version: Row) => (model.source === "catalogue" && model.base_model ? model.base_model : version.artifact_uri);
 
-export function trainSubmit(project: Row, user: Row, body: Row): Row {
+// `hyperparams` replaces body.hyperparams (already checked by finetuning.ts); `prepare(job)` adds TrainingJobSpec fields.
+export function trainSubmit(project: Row, user: Row, body: Row, hyperparams: Row | null = null, prepare: ((job: Row) => Row) | null = null): Row {
   if (!hasCluster(project)) throw new LifecycleError(409, "no_cluster", "Fine-tuning needs a cluster attached to the project (SPEC.md 15.2)");
   const dataset = find("datasets", (d) => d.id === body.dataset_id && d.organisation_id === project.organisation_id && d.project_id === project.id);
   if (!dataset) throw new LifecycleError(404, "not_found", "Dataset not found");
@@ -249,13 +250,13 @@ export function trainSubmit(project: Row, user: Row, body: Row): Row {
   else if (output.source !== "fine_tuned" || output.base_model !== base)
     throw new LifecycleError(409, "already_exists", "A different model already has this name in the project");
   const job = insert("training_jobs", { id: uuid(), organisation_id: project.organisation_id, project_id: project.id, model_id: output.id,
-    dataset_id: dataset.id, base_model: base, base_model_version_id: bv.id, method: body.method, hyperparams: body.hyperparams,
+    dataset_id: dataset.id, base_model: base, base_model_version_id: bv.id, method: body.method, hyperparams: hyperparams ?? body.hyperparams,
     gpu_type: body.gpu_type, gpu_count: body.gpu_count, status: "queued", message: null, external_id: null, output_uri: "",
     started_at: null, finished_at: null, gpu_seconds: 0, model_version_id: null, created_at: stamp(), created_by: user.email });
   job.output_uri = `s3://${A.ARTIFACT_BUCKET}/${project.organisation_id}/${project.id}/jobs/${job.id}/adapter`;
   job.external_id = A.trainSubmit({ organisation_id: project.organisation_id, project_id: project.id, job_id: job.id, base_model: base,
     dataset_uri: dataset.uri, method: job.method, hyperparams: job.hyperparams, gpu_type: job.gpu_type, gpu_count: job.gpu_count,
-    output_uri: job.output_uri });
+    output_uri: job.output_uri, ...(prepare ? prepare(job) : {}) });
   return job;
 }
 
@@ -271,7 +272,7 @@ export function trainReconcile(job: Row, withEvals = true) {
     const existing = find("model_versions", (v) => v.job_id === job.id);
     if (existing) { job.model_version_id = existing.id; return; }
     const model = byId("models", job.model_id)!;
-    const v = registerVersion(model, "reconciler", { artifact_uri: st.artifact_uri || job.output_uri, kind: "lora", dataset_id: job.dataset_id, job_id: job.id });
+    const v = registerVersion(model, "reconciler", { artifact_uri: st.artifact_uri || job.output_uri, kind: job.method === "lora" ? "lora" : "full", dataset_id: job.dataset_id, job_id: job.id });
     job.model_version_id = v.id;
     job.message = null;
     auditAs(job.organisation_id, "reconciler", "model_version.register", v.id,

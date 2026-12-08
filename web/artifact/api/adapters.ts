@@ -97,9 +97,15 @@ export function servingDelete(id: string) {
   const ep = serving().endpoints[id];
   if (ep) { ep.deleted = true; ep.deleted_at = mclock(); }
 }
+export const VLLM_MAX_LORAS = 8, VLLM_MAX_LORA_RANK = 64;
+export class LoraLimitError extends Error {}
 export function loadAdapter(id: string, name: string, uri: string) {
   const ep = serving().endpoints[id];
   if (!ep || ep.deleted) throw new Error("deployment not found");
+  const held = serving().adapters[id] ?? {};
+  const max = (serving() as any).max_loras ?? VLLM_MAX_LORAS;
+  if (!(name in held) && Object.keys(held).length >= max)
+    throw new LoraLimitError(`${Object.keys(held).length} adapters are loaded; the deployment holds at most ${max}`);
   (serving().adapters[id] ??= {})[name] = uri;
 }
 export function unloadAdapter(id: string, name: string) { delete (serving().adapters[id] ?? {})[name]; }
@@ -177,14 +183,14 @@ export const TERMINAL = ["succeeded", "failed", "cancelled"];
 
 export function trainSubmit(spec: Row): string {
   const id = "train-" + hexToken(6);
-  training().jobs[id] = { spec, submitted: mclock(), cancelled_at: null, fail: false };
+  training().jobs[id] = { spec, submitted: mclock(), cancelled_at: null, fail: false, running: TRAIN_RUNNING };
   return id;
 }
 
 function trainPhase(j: Row): [string, number, number | null, number | null] {
   const now = j.cancelled_at || mclock();
   const start = j.submitted + TRAIN_QUEUED;
-  const end = start + TRAIN_RUNNING;
+  const end = start + (j.running ?? TRAIN_RUNNING);
   if (now < start) return ["queued", now, null, null];
   if (now < end) return ["running", now, start, null];
   return ["done", now, start, end];
@@ -203,16 +209,90 @@ export function trainStatus(id: string): JobStatus {
   if (j.cancelled_at !== null)
     return js("cancelled", { gpu_seconds: start ? Math.trunc((now - start) * gpus) : 0, started_at: start, finished_at: now });
   if (phase === "queued") return js("queued");
-  if (phase === "running") return js("running", { gpu_seconds: Math.trunc((now - start!) * gpus), started_at: start });
-  const seconds = Math.trunc(TRAIN_RUNNING * gpus);
+  if (phase === "running") return js("running", { gpu_seconds: Math.trunc((now - start!) * gpus), started_at: start,
+    metrics: { step: trainStep(j), total_steps: trainTotal(j) } });
+  const seconds = Math.trunc((j.running ?? TRAIN_RUNNING) * gpus);
   if (j.fail) return js("failed", { gpu_seconds: seconds, message: "Mock failure: loss diverged", started_at: start, finished_at: end });
+  const pts = trainMetrics(id);
+  const final = pts.length ? pts[pts.length - 1].loss : 0.42;
   return js("succeeded", { gpu_seconds: seconds, artifact_uri: j.spec.output_uri, started_at: start, finished_at: end,
-    metrics: { final_loss: 0.42 } });
+    metrics: { final_loss: final, step: trainTotal(j), total_steps: trainTotal(j) } });
 }
 
 export function trainCancel(id: string) {
   const j = training().jobs[id];
   if (j && j.cancelled_at === null) j.cancelled_at = mclock();
+}
+
+// ---- monitoring (adapters/training.py mock_point, MockTraining.metrics and checkpoints): numbers only
+
+export const METRIC_KEYS = ["epoch", "loss", "eval_loss", "learning_rate", "grad_norm", "tokens_per_second", "reward_mean", "reward_std",
+  "reward_margin", "reward_accuracy", "kl"];
+const noise = (jobId: string, step: number, key: string) => parseInt(sha256(`${jobId}:${step}:${key}`).slice(0, 6), 16) / 0xffffff - 0.5;
+const rnd = (x: number, d: number) => Math.round(x * 10 ** d) / 10 ** d;
+const g4 = (x: number) => Number(x.toPrecision(4));
+
+export function mockPoint(spec: Row, step: number, total: number, withEval: boolean): Row {
+  const x = step / Math.max(total, 1);
+  const hp = spec.hyperparams ?? {};
+  const lr0 = Number(hp.learning_rate ?? 2e-4), warm = Math.max(Number(hp.warmup_ratio ?? 0.1), 1e-9);
+  const lr = lr0 * (x < warm ? x / warm : 0.5 * (1 + Math.cos(Math.PI * (x - warm) / (1 - warm))));
+  const n = (k: string, a: number) => a * noise(spec.job_id, step, k);
+  const p: Row = { step, epoch: rnd(x * Number(hp.epochs ?? 1), 3), learning_rate: g4(lr), grad_norm: rnd(0.35 + 1.1 * Math.exp(-5 * x) + n("g", 0.12), 4),
+    tokens_per_second: rnd((spec.method !== "full" ? 2600 : 1500) * Math.max(spec.gpu_count, 1) * (1 + n("t", 0.08)), 1) };
+  if (spec.objective === "dpo") {
+    p.loss = rnd(0.25 + 0.443 * Math.exp(-3.2 * x) + n("l", 0.04), 4);
+    p.reward_margin = rnd(3.1 * (1 - Math.exp(-3 * x)) + n("m", 0.25), 4);
+    p.reward_accuracy = rnd(Math.min(1, 0.5 + 0.42 * (1 - Math.exp(-4 * x)) + n("a", 0.04)), 4);
+  } else if (spec.objective === "rft") {
+    p.loss = rnd(0.002 + n("l", 0.01), 5);
+    p.reward_mean = rnd(0.21 + 0.53 * (1 - Math.exp(-2.6 * x)) + n("r", 0.05), 4);
+    p.reward_std = rnd(0.32 - 0.12 * x + n("s", 0.03), 4);
+    p.kl = rnd(0.001 + 0.028 * x + n("k", 0.002), 5);
+  } else {
+    const [a, b] = spec.objective === "pretrain" ? [2.6, 1.55] : [1.95, 0.52];
+    p.loss = rnd(b + (a - b) * Math.exp(-4 * x) + n("l", 0.06), 4);
+  }
+  if (withEval && spec.objective !== "rft") p.eval_loss = rnd(p.loss + 0.05 + 0.12 * x ** 3 + n("e", 0.01), 4);
+  return p;
+}
+
+const trainTotal = (j: Row) => Math.max(j.spec.total_steps || 10, (j.spec.resume_step ?? 0) + 1);
+function trainStep(j: Row): number {
+  const [phase, now, start] = trainPhase(j);
+  const total = trainTotal(j), first = j.spec.resume_step ?? 0;
+  if (phase === "queued" || start === null) return first;
+  if (phase === "done" && !j.cancelled_at) return j.fail ? first + Math.floor((total - first) * 2 / 3) : total;
+  const frac = Math.min(1, (now - start) / Math.max(j.running ?? TRAIN_RUNNING, 1e-9));
+  return first + Math.trunc((total - first) * frac);
+}
+const withEval = (spec: Row) => !!(spec.validation_uri || spec.validation_split);
+
+export function trainMetrics(id: string): Row[] {
+  const j = training().jobs[id];
+  if (!j) return [];
+  const spec = j.spec, total = trainTotal(j), step = trainStep(j), first = spec.resume_step ?? 0;
+  const every = Math.max(1, Math.floor(total / 60));
+  const ckpt = Number((spec.hyperparams ?? {}).checkpoint_every_steps ?? 100);
+  const out: Row[] = [];
+  for (let s = first + 1; s <= step; s++)
+    if (s % every === 0 || s % ckpt === 0 || s === total) out.push(mockPoint(spec, s, total, withEval(spec) && (s % ckpt === 0 || s === total)));
+  return out;
+}
+
+export function trainCheckpoints(id: string): Row[] {
+  const j = training().jobs[id];
+  if (!j) return [];
+  const spec = j.spec, total = trainTotal(j), step = trainStep(j);
+  const every = Number((spec.hyperparams ?? {}).checkpoint_every_steps ?? 100);
+  const steps: number[] = [];
+  for (let s = every; s <= step; s += every) if (s > (spec.resume_step ?? 0)) steps.push(s);
+  if (step === total && trainStatus(id).state === "succeeded" && !steps.includes(total)) steps.push(total);
+  const base = spec.run_dir || spec.output_uri.slice(0, spec.output_uri.lastIndexOf("/"));
+  const rank = Number((spec.hyperparams ?? {}).lora_rank ?? 16);
+  const size = spec.method === "lora" ? rank * 2_621_440 : Math.trunc((spec.params_b || 8) * 2e9);
+  return steps.map((s) => ({ step: s, uri: `${base}/checkpoints/checkpoint-${s}`, size_bytes: size,
+    eval_loss: mockPoint(spec, s, total, withEval(spec)).eval_loss ?? null }));
 }
 
 export function trainLogs(id: string): string[] {
@@ -222,10 +302,15 @@ export function trainLogs(id: string): string[] {
   const out = [`job ${spec.job_id}: ${spec.method} on ${spec.base_model}, ${spec.gpu_count} x ${spec.gpu_type}`, "queued, waiting for GPUs"];
   const st = trainStatus(id);
   if (st.state === "queued") return out;
-  const steps = 10;
-  const done = ["succeeded", "failed"].includes(st.state) ? steps
-    : Math.max(1, Math.trunc(steps * (st.gpu_seconds / spec.gpu_count) / Math.max(TRAIN_RUNNING, 1e-9)));
-  for (let step = 1; step <= Math.min(done, steps); step++) out.push(`step ${step}/${steps} loss ${(2.0 - 1.58 * step / steps).toFixed(3)}`);
+  const total = trainTotal(j);
+  if (spec.objective === "distillation") out.push(`teacher ${spec.teacher_model}: answering the prompts through the AI gateway batch API`);
+  if (spec.resume_from) out.push(`resuming from ${spec.resume_from} at step ${spec.resume_step}`);
+  const saved = new Map(trainCheckpoints(id).map((c) => [c.step, c.uri]));
+  for (const p of trainMetrics(id)) {
+    const extra = ["eval_loss", "reward_mean", "reward_margin"].filter((k) => k in p).map((k) => ` ${k} ${p[k]}`).join("");
+    out.push(`step ${p.step}/${total} loss ${p.loss.toFixed(3)} lr ${Number(p.learning_rate.toPrecision(3))}${extra}`);
+    if (saved.has(p.step)) { out.push(`checkpoint saved at step ${p.step}: ${saved.get(p.step)}`); saved.delete(p.step); }
+  }
   if (st.state !== "running") out.push(`finished: ${st.state}` + (st.message ? ` (${st.message})` : ""));
   return out;
 }
@@ -260,6 +345,40 @@ export function evalStatus(id: string): { state: string; results: Row; message: 
   for (const [t, s] of Object.entries(baseline)) candidate[t] = r4(Math.min(1, Math.max(0, (s as number) + j.lead)));
   return st("succeeded", { results: { candidate, baseline }, started_at: start, finished_at: end });
 }
+
+export function judgeSubmit(spec: Row): string {
+  const id = "judge-" + hexToken(6);
+  evals().jobs[id] = { spec, submitted: mclock(), lead: evals().lead, fail: false, judge: true };
+  return id;
+}
+export function judgeStatus(id: string) {
+  const j = evals().jobs[id];
+  const st = (state: string, o: Row = {}) => ({ state, results: {} as Row, message: null as string | null, started_at: null, finished_at: null, ...o });
+  if (!j) return st("failed", { message: "Unknown judge run" });
+  const now = mclock(), start = j.submitted + EVAL_QUEUED, end = start + EVAL_RUNNING;
+  if (now < start) return st("queued");
+  if (now < end) return st("running", { started_at: start });
+  if (j.fail) return st("failed", { message: "Mock failure: judge unavailable", started_at: start, finished_at: end });
+  const spec = j.spec, n = spec.max_prompts ?? 200;
+  const h = parseInt(sha256(`${spec.candidate.artifact_uri}:${spec.judge_model}`).slice(0, 6), 16);
+  const share = Math.min(0.95, Math.max(0.05, 0.5 + j.lead * 6 + (h % 100) / 1000));
+  const ties = Math.trunc(n * 0.08);
+  const wins = Math.round((n - ties) * share);
+  const losses = n - ties - wins;
+  return st("succeeded", { results: { n, wins, losses, ties, win_rate: r4((wins + ties / 2) / n), judge_model: spec.judge_model,
+    position_swapped: true }, started_at: start, finished_at: end });
+}
+
+// ------------------------------------------------------------------ weights sources (adapters/weights.py MockHub)
+
+export const hub = () => ad("hub", () => ({ repos: {} as Record<string, Record<string, Uint8Array>> }));
+export function hubPut(repo: string, revision: string, files: Record<string, Uint8Array>) { hub().repos[`${repo}@${revision}`] = { ...files }; }
+export function hubList(repo: string, revision: string): Row[] | null {
+  const files = hub().repos[`${repo}@${revision}`];
+  if (!files) return null;
+  return Object.entries(files).map(([path, d]) => ({ path, size: d.length, sha256: path.endsWith(".safetensors") ? sha256(d) : null }));
+}
+export const hubRead = (repo: string, revision: string, path: string): Uint8Array | undefined => hub().repos[`${repo}@${revision}`]?.[path];
 
 // ------------------------------------------------------------------ orchestration (MockOrchestration)
 

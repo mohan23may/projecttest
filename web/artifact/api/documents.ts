@@ -4,41 +4,124 @@
 import { Row } from "./core";
 
 const ROLES = new Set(["system", "user", "assistant", "tool"]);
-const MAX_ERRORS = 20;
+const MAX_ERRORS = 20, MAX_IMAGE_CHECKS = 200, MAX_IMAGES_PER_ROW = 8;
+const IMAGE_EXTENSIONS = [".png", ".jpg", ".jpeg", ".webp"];
+export const KINDS = ["chat", "preference", "prompts", "text", "multimodal"];
+export const FORMAT_KIND: Record<string, string> = { jsonl: "chat", documents: "chat", preference: "preference", prompts: "prompts", text: "text",
+  multimodal: "multimodal" };
+type Check = [string | null, number, string];
 
-function check(record: any): string | null {
-  if (record === null || typeof record !== "object" || Array.isArray(record)) return "not a JSON object";
-  if ("messages" in record) {
-    const msgs = record.messages;
-    if (!Array.isArray(msgs) || !msgs.length) return "messages must be a non-empty list";
-    for (const m of msgs)
-      if (m === null || typeof m !== "object" || !ROLES.has(m.role) || typeof m.content !== "string") return "each message needs a role and string content";
-    if (!msgs.some((m: Row) => m.role === "assistant")) return "no assistant message to learn from";
-    return null;
-  }
-  if (typeof record.prompt === "string" && typeof record.completion === "string") return null;
-  if (typeof record.text === "string" && record.text.trim()) return null;
-  return "expected `messages`, `prompt` and `completion`, or `text`";
+// Token counts are estimates (characters / 4), as in services/datasets.py.
+const tokens = (t: string) => (t ? Math.max(1, Math.floor(t.length / 4)) : 0);
+const isObj = (v: any) => v !== null && typeof v === "object" && !Array.isArray(v);
+
+function messagesProblem(msgs: any, needAssistant: boolean): string | null {
+  if (!Array.isArray(msgs) || !msgs.length) return "messages must be a non-empty list";
+  for (const m of msgs) if (!isObj(m) || !ROLES.has(m.role) || typeof m.content !== "string") return "each message needs a role and string content";
+  if (needAssistant && !msgs.some((m: Row) => m.role === "assistant")) return "no assistant message to learn from";
+  return null;
+}
+const msgTokens = (msgs: Row[]) => msgs.reduce((n, m) => n + tokens(m.content), 0);
+
+function chat(r: any): Check {
+  if ("messages" in r) { const p = messagesProblem(r.messages, true); return [p, p ? 0 : msgTokens(r.messages), "chat"]; }
+  if (typeof r.prompt === "string" && typeof r.completion === "string") return [null, tokens(r.prompt) + tokens(r.completion), "completion"];
+  if (typeof r.text === "string" && r.text.trim()) return [null, tokens(r.text), "text"];
+  return ["expected `messages`, `prompt` and `completion`, or `text`", 0, ""];
+}
+function reply(v: any): string | null {
+  if (typeof v === "string") return v.trim() ? v : null;
+  if (isObj(v) && v.role === "assistant" && typeof v.content === "string" && v.content.trim()) return v.content;
+  return null;
+}
+function context(r: any): [string | null, number] {
+  if (typeof r.prompt === "string") return r.prompt.trim() ? [null, tokens(r.prompt)] : ["prompt is empty", 0];
+  if ("messages" in r) { const p = messagesProblem(r.messages, false); return p ? [p, 0] : [null, msgTokens(r.messages)]; }
+  return ["expected `prompt` or `messages`", 0];
+}
+function preference(r: any): Check {
+  const [p, n] = context(r);
+  if (p) return [p, 0, ""];
+  const c = reply(r.chosen), x = reply(r.rejected);
+  if (c === null || x === null) return ["`chosen` and `rejected` must each be a non-empty string or an assistant message", 0, ""];
+  if (c === x) return ["`chosen` and `rejected` are the same", 0, ""];
+  return [null, n + tokens(c) + tokens(x), "pair"];
+}
+function prompts(r: any): Check {
+  const [p, n] = context(r);
+  if (p) return [p, 0, ""];
+  if ("messages" in r && r.messages[r.messages.length - 1].role !== "user") return ["the last message must be the user's turn to answer", 0, ""];
+  const ref = r.reference;
+  if (ref !== undefined && ref !== null && typeof ref !== "string" && typeof ref !== "number") return ["`reference` must be a string or a number", 0, ""];
+  return [null, n, ref !== undefined && ref !== null ? "with_reference" : "without_reference"];
+}
+const text = (r: any): Check => (typeof r.text === "string" && r.text.trim() ? [null, tokens(r.text), "text"] : ["expected `text`, a non-empty string", 0, ""]);
+function multimodal(prefix: string | null) {
+  return (r: any): Check => {
+    const msgs = r.messages;
+    if (!Array.isArray(msgs) || !msgs.length) return ["messages must be a non-empty list", 0, ""];
+    let n = 0;
+    const images: string[] = [];
+    for (const m of msgs) {
+      if (!isObj(m) || !ROLES.has(m.role)) return ["each message needs a role", 0, ""];
+      const c = m.content;
+      if (typeof c === "string") { n += tokens(c); continue; }
+      if (!Array.isArray(c) || !c.length) return ["content must be a string or a non-empty list of parts", 0, ""];
+      for (const part of c) {
+        if (!isObj(part)) return ["each content part must be an object", 0, ""];
+        if (part.type === "text" && typeof part.text === "string") n += tokens(part.text);
+        else if (part.type === "image" && typeof part.image === "string") images.push(part.image);
+        else return ["parts are {type: text, text} or {type: image, image: uri}", 0, ""];
+      }
+    }
+    if (!msgs.some((m: Row) => m.role === "assistant")) return ["no assistant message to learn from", 0, ""];
+    if (!images.length) return ["no image in the conversation", 0, ""];
+    if (images.length > MAX_IMAGES_PER_ROW) return [`more than ${MAX_IMAGES_PER_ROW} images`, 0, ""];
+    for (const uri of images) {
+      if (!IMAGE_EXTENSIONS.some((e) => uri.toLowerCase().endsWith(e))) return [`images must be ${IMAGE_EXTENSIONS.join(", ")}`, 0, ""];
+      if (prefix !== null && (!uri.startsWith(prefix) || uri.includes(".."))) return ["image URIs must be under the project's own storage prefix", 0, ""];
+    }
+    r._images = images;
+    return [null, n + 256 * images.length, "images"];
+  };
 }
 
-export function validateJsonl(lines: string[]) {
-  let rows = 0, errorCount = 0;
+// services/datasets.py validate_jsonl: counts, token estimate and the first problems by line number, never row content.
+export function validateJsonl(lines: string[], kind = "chat", prefix: string | null = null, exists: ((uri: string) => boolean) | null = null) {
+  const check = ({ chat, preference, prompts, text, multimodal: multimodal(prefix) } as Record<string, (r: any) => Check>)[kind];
+  let rows = 0, errorCount = 0, total = 0, longest = 0;
   const errors: Row[] = [];
-  const shape = { chat: 0, completion: 0, text: 0 };
+  const shape: Record<string, number> = kind === "chat" ? { chat: 0, completion: 0, text: 0 } : {};
+  const seen: string[] = [];
   lines.forEach((line, i) => {
     if (!line.trim()) return;
-    let record: any, problem: string | null;
-    try { record = JSON.parse(line); problem = check(record); } catch { problem = "invalid JSON"; }
+    let record: any, res: Check;
+    try { record = JSON.parse(line); res = isObj(record) ? check(record) : ["not a JSON object", 0, ""]; } catch { res = ["invalid JSON", 0, ""]; }
+    const [problem, n, bucket] = res;
     if (problem) {
       errorCount++;
       if (errors.length < MAX_ERRORS) errors.push({ line: i + 1, reason: problem });
       return;
     }
-    rows++;
-    shape["messages" in record ? "chat" : "prompt" in record ? "completion" : "text"]++;
+    if (kind === "multimodal" && exists) {
+      let missing = false;
+      for (const uri of record._images as string[]) {
+        if (seen.includes(uri) || seen.length >= MAX_IMAGE_CHECKS) continue;
+        seen.push(uri);
+        if (!exists(uri)) missing = true;
+      }
+      if (missing) {
+        errorCount++;
+        if (errors.length < MAX_ERRORS) errors.push({ line: i + 1, reason: "an image is not in storage" });
+        return;
+      }
+    }
+    rows++; total += n; longest = Math.max(longest, n);
+    shape[bucket] = (shape[bucket] ?? 0) + 1;
   });
   if (rows === 0 && !errorCount) { errors.push({ line: 0, reason: "file is empty" }); errorCount = 1; }
-  return { valid_rows: rows, error_count: errorCount, errors, shape };
+  return { kind, valid_rows: rows, error_count: errorCount, errors, shape, token_estimate: total, max_row_tokens: longest,
+    avg_row_tokens: rows ? Math.round((total / rows) * 10) / 10 : 0 };
 }
 
 const TEXT = [".txt", ".md", ".markdown", ".rst", ".html", ".htm"];

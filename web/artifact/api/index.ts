@@ -47,7 +47,7 @@ const PRODUCTS: [string, Product][] = [
   ["guide", { register: Guide.register }],
   ["inference", { register: (R) => { Inference.registerDataplane(R); Inference.registerControl(R); Inference.registerInternal(R); }, init: Inference.init }],
   ["platform", { register: (R) => { Platform.register(R); Platform.registerInternal(R); }, init: Platform.init, reconcile: Platform.reconcile }],
-  ["workloads", { register: Workloads.register, init: Workloads.init }],
+  ["workloads", { register: Workloads.register, init: Workloads.init, reconcile: Workloads.reconcile }],
 ];
 
 function routers(): Router {

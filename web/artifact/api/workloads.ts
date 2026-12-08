@@ -12,6 +12,7 @@ import * as P from "./perm";
 import * as Sv from "./services";
 import { defaultHyperparams, EndpointIn, Hyperparams } from "./routes_core";
 import { ad, byId, find, insert, remove, where } from "./state";
+import * as FT from "./finetuning";
 import { stamp } from "./time";
 
 
@@ -712,11 +713,7 @@ function trackingCreate(name: string, tags: Row): string {
 const ExperimentIn = obj({ name: str({ min: 2, max: 60, pattern: "^[a-z0-9][a-z0-9._-]*$" }) });
 const RunIn = obj({ run_name: str({ min: 1, max: 100 }), params: { s: dict(union(str(), int(), num()), { max: 100 }), factory: () => ({}) },
   metrics: { s: dict(num(), { max: 100 }), factory: () => ({}) } });
-const FineTuneIn = obj({ base_model_version_id: str(), dataset_id: str(), output_model_name: str({ min: 2, max: 64, pattern: "^[a-z0-9][a-z0-9._-]*$" }),
-  method: def(str({ pattern: "^(lora|full)$" }), "lora"), hyperparams: { s: Hyperparams, factory: defaultHyperparams }, gpu_type: str(),
-  gpu_count: def(int({ ge: 1, le: 64 }), 1), eval_suite: def(str({ pattern: "^(general|reasoning|truthfulness)$" }), "general"),
-  max_regression: opt(num({ ge: 0, le: 0.5 })) });
-const NewEndpointIn = obj({ name: str({ min: 2, max: 40, pattern: NAME }), gpu_type: str(), gpus_per_replica: def(int({ ge: 1, le: 16 }), 1),
+export const NewEndpointIn = obj({ name: str({ min: 2, max: 40, pattern: NAME }), gpu_type: str(), gpus_per_replica: def(int({ ge: 1, le: 16 }), 1),
   min_replicas: def(int({ ge: 0, le: 64 }), 1), max_replicas: def(int({ ge: 1, le: 64 }), 1), type: def(str(), "dedicated"),
   engine: def(str(), "vllm"), routing: opt(str()) });
 const PromoteIn = obj({ endpoint_id: opt(str()), new_endpoint: opt(NewEndpointIn) });
@@ -737,7 +734,7 @@ function experiment(project: Row, u: Row, name: string) {
 const latestEval = (v: Row) => where("evaluations", (e) => e.organisation_id === v.organisation_id && e.model_version_id === v.id).sort((a, b) => b.created_at - a.created_at)[0];
 const report = (ev: Row | undefined) => (ev ? { evaluation_id: ev.id, status: ev.status, suite: ev.suite, baseline_version_id: ev.baseline_version_id,
   gate_passed: ev.gate_passed, results: ev.results, finished_at: iso(ev.finished_at) } : null);
-function wlVersionOut(v: Row) {
+export function wlVersionOut(v: Row) {
   const model = byId("models", v.model_id)!;
   let base = null;
   if (v.job_id) {
@@ -748,12 +745,18 @@ function wlVersionOut(v: Row) {
     registry: { name: model.mlflow_name, version: v.registry_version }, base, training_job_id: v.job_id, dataset_id: v.dataset_id,
     evaluation: report(latestEval(v)), created_at: iso(v.created_at) };
 }
-function ftAdvance(ft: Row) {
+export function ftAdvance(ft: Row) {
   const job = byId("training_jobs", ft.training_job_id)!;
+  const wasActive = JOB_ACTIVE.includes(job.status);
   Sv.trainReconcile(job);
+  const spec = FT.specRow(ft);
+  if (spec && (wasActive || JOB_ACTIVE.includes(job.status) || !spec.metrics_synced)) {
+    FT.sync(ft, job);                                    // numeric metrics and checkpoints (docs/FINE-TUNING.md)
+    if (!JOB_ACTIVE.includes(job.status)) spec.metrics_synced = true;
+  }
   if (job.model_version_id == null) return;
   const version = byId("model_versions", job.model_version_id)!;
-  if (ft.method === "full" && version.kind !== "full") version.kind = "full";
+  if (["full", "qlora"].includes(ft.method) && version.kind !== "full") version.kind = "full";
   if (ft.evaluation_id == null) {
     const existing = latestEval(version);
     if (existing) ft.evaluation_id = existing.id;
@@ -764,7 +767,10 @@ function ftAdvance(ft: Row) {
       }
     }
   }
+  if (spec && spec.judge_model && !FT.latestJudge(ft)) FT.startJudge(ft, version, spec.judge_model, "fine-tune");   // LLM-as-judge against the base
   if (ft.evaluation_id) Sv.evalReconcile(byId("evaluations", ft.evaluation_id)!);
+  const run = FT.latestJudge(ft);
+  if (run && ["queued", "running"].includes(run.status)) FT.reconcileJudge(run);
 }
 function ftStatus(ft: Row): string {
   const job = byId("training_jobs", ft.training_job_id)!;
@@ -776,14 +782,31 @@ function ftStatus(ft: Row): string {
   if (!ev) return "registered";
   if (JOB_ACTIVE.includes(ev.status)) return "evaluating";
   if (ev.status === "failed") return "evaluation_failed";
-  return ev.gate_passed ? "ready_to_promote" : "rejected";
+  if (!ev.gate_passed) return "rejected";
+  const spec = FT.specRow(ft);
+  if (spec && spec.min_win_rate != null) {                 // the judge is part of the gate when a minimum is set
+    const run = FT.latestJudge(ft);
+    if (!run || ["queued", "running"].includes(run.status)) return "evaluating";
+    if (run.status === "failed") return "evaluation_failed";
+    if ((run.results?.win_rate ?? 0) < spec.min_win_rate) return "rejected";
+  }
+  return "ready_to_promote";
 }
-function ftOut(ft: Row) {
+export function ftOut(ft: Row) {
   const job = byId("training_jobs", ft.training_job_id)!;
   const version = job.model_version_id ? byId("model_versions", job.model_version_id) : undefined;
-  return { id: ft.id, project_id: ft.project_id, method: ft.method, status: ftStatus(ft),
-    training_job: { id: job.id, status: job.status, gpu_type: job.gpu_type, gpu_count: job.gpu_count, gpu_seconds: job.gpu_seconds, message: job.message },
-    model_version: version ? wlVersionOut(version) : null, eval_suite: ft.eval_suite, endpoint_id: ft.endpoint_id, created_at: iso(ft.created_at), created_by: ft.created_by };
+  const spec = FT.specRow(ft), point = FT.latest(ft);
+  const total = spec ? spec.total_steps : 0, step = point ? point.step : 0;
+  const model = byId("models", job.model_id);
+  return { id: ft.id, project_id: ft.project_id, objective: spec ? spec.objective : "sft", method: ft.method, status: ftStatus(ft),
+    output_model_name: model ? model.name : null, base_model: job.base_model, dataset_id: job.dataset_id,
+    training_job: { id: job.id, status: job.status, gpu_type: job.gpu_type, gpu_count: job.gpu_count, gpu_seconds: job.gpu_seconds, message: job.message,
+      started_at: iso(job.started_at), finished_at: iso(job.finished_at) },
+    progress: { step, total_steps: total, percent: total ? round(100 * step / total, 1) : null, latest: point },
+    spec: FT.specOut(spec), cost: FT.actualCost(ft.organisation_id, job.gpu_type, job.gpu_seconds),
+    model_version: version ? wlVersionOut(version) : null, eval_suite: ft.eval_suite,
+    evaluation: { held_out_loss: FT.heldOutLoss(ft), judge: FT.judgeOut(FT.latestJudge(ft)), min_win_rate: spec ? spec.min_win_rate : null },
+    checkpoints: FT.checkpointsOf(ft).length, endpoint_id: ft.endpoint_id, created_at: iso(ft.created_at), created_by: ft.created_by };
 }
 
 function registerModels(R: Router) {
@@ -823,13 +846,12 @@ function registerModels(R: Router) {
     return page(where("model_versions", (v) => v.organisation_id === u.organisation_id && v.project_id === project.id).sort(newest), l, cu, wlVersionOut);
   });
   R.post(`${B}/fine-tunes`, (r) => {
-    const u = P.currentUser(r); const p0 = pid(r); const body = r.body(FineTuneIn); r.check();
+    const u = P.currentUser(r); const p0 = pid(r); const body = r.body(FT.FineTuneIn); r.check();
     const project = P.require(u, p0, "create", SVC);
-    let job: Row;
-    try { job = Sv.trainSubmit(project, u, body); } catch (e) { Sv.raise(e); throw e; }
-    const ft = insert("wl_fine_tunes", { id: uuid(), organisation_id: project.organisation_id, project_id: project.id, training_job_id: job.id, method: body.method,
-      eval_suite: body.eval_suite, max_regression: body.max_regression, evaluation_id: null, endpoint_id: null, created_at: stamp(), created_by: u.email });
-    P.audit(u, "fine_tune.create", ft.id, { after: { training_job_id: job.id, method: body.method, gpu_count: body.gpu_count, eval_suite: body.eval_suite } });
+    const ft = FT.launch(project, u, body);
+    const job = byId("training_jobs", ft.training_job_id)!;
+    P.audit(u, "fine_tune.create", ft.id, { after: { training_job_id: job.id, objective: body.objective, method: body.method, gpu_count: job.gpu_count,
+      eval_suite: body.eval_suite } });
     return ftOut(ft);
   }, 201);
   R.get(`${B}/fine-tunes`, (r) => {
@@ -1043,8 +1065,11 @@ export function register(R: Router) {
   registerWorkspaces(R);
   registerWorkspaceInternal(R);
   registerModels(R);
+  FT.register(R);
   registerRetrieval(R);
 }
+
+export const reconcile = () => FT.reconcile();
 
 export function init() {
   A.COMPUTE_SOURCES.push(slurmUsage, jobsUsage);

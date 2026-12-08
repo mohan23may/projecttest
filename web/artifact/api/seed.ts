@@ -6,6 +6,8 @@
 //  3. seedD2: docs/TEST-SCENARIO.md D2 setup steps 1-3 (every service, platform-lab, fleet reads) and a my-lab project.
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import * as A from "./adapters";
+import { buildSafetensors } from "./finetuning";
+import { sha256 } from "./hash";
 import { Row, uuid } from "./core";
 import type { ApiRequest } from "./index";
 import { find, insert, S } from "./state";
@@ -43,6 +45,7 @@ const CATALOGUE: [string, string, string, string][] = [
   ["qwen2.5-7b-instruct", "Qwen/Qwen2.5-7B-Instruct", "Apache-2.0", "General chat and code, 7B parameters"],
   ["mistral-7b-instruct-v0.3", "mistralai/Mistral-7B-Instruct-v0.3", "Apache-2.0", "General chat, 7B parameters"],
   ["gpt-oss-20b", "openai/gpt-oss-20b", "Apache-2.0", "Reasoning, 21B parameters (mixture of experts)"],
+  ["qwen2.5-vl-7b-instruct", "Qwen/Qwen2.5-VL-7B-Instruct", "Apache-2.0", "Image and text chat, 8B parameters: the base for vision-language fine-tuning"],
 ];
 
 export function seedBase(orgQuota = 32) {
@@ -228,4 +231,81 @@ export async function seedAll(handle: Handle) {
   seedBase(72);
   const sa = await seedDemo(handle);
   await seedD2(handle, { supportAssistant: sa.id });
+  await seedFineTuning(handle, sa.id);
+}
+
+// 4. Fine-tuning (docs/FINE-TUNING.md), in support-assistant: a finished DPO LoRA with its curves, checkpoints, benchmark
+// gate and judge; a GRPO run part-way through its estimated time; a finished QLoRA SFT of the 70B model; an
+// adapter imported from a pinned Hugging Face commit; and an upload refused for its pickle file.
+const HOUR = 3600;
+export async function seedFineTuning(handle: Handle, projectId: string) {
+  const call = caller(handle);
+  const clock = (daysAgo: number) => call("PUT", "/v1/dev/clock", { json: { offset_seconds: daysAgo * DAY } });
+  const q = { project_id: projectId };
+  const cat = Object.fromEntries((await call("GET", "/v1/models", { params: { ...q, source: "catalogue", limit: 100 } })).items
+    .map((m: Row) => [m.name, m.latest_version.id]));
+  const enc = (rows: Row[]) => new TextEncoder().encode(rows.map((r) => JSON.stringify(r)).join("\n"));
+  const put = (url: string, raw: Uint8Array) => { const u = new URL(url); return call("PUT", u.pathname, { as: null, params: Object.fromEntries(u.searchParams), raw }); };
+  const dataset = async (name: string, format: string, rows: Row[]) => {
+    const d = await call("POST", "/v1/datasets", { params: q, json: { name, format } });
+    await put(d.upload.url, enc(rows));
+    return call("POST", `/v1/datasets/${d.id}/complete`, { params: q });
+  };
+  // A run lasts its estimated time in mock time (the mock's default is a few seconds), so the GPU-seconds and the cost
+  // match the estimate.
+  const runFor = (ft: Row) => { A.training().jobs[find("training_jobs", (j) => j.id === ft.training_job.id)!.external_id].running = ft.spec.estimate.hours * HOUR; };
+
+  await clock(4);
+  const TOPICS = ["card fees", "overseas transfers", "a locked card", "a disputed charge", "branch hours", "a home-loan rate", "a forgotten password", "a term deposit"];
+  const pref = Array.from({ length: 2400 }, (_, i) => {
+    const t = TOPICS[i % TOPICS.length];
+    return { prompt: `A customer asks about ${t} (case ${i}).`, chosen: `A short, polite answer about ${t} that points to the app or 1800 000 000.`,
+      rejected: `A long answer about ${t} that gives investment advice.` };
+  });
+  const dpoData = await dataset("support-preferences", "preference", pref);
+  const prompts = await dataset("fee-arithmetic", "prompts", Array.from({ length: 1200 }, (_, i) =>
+    ({ prompt: `A transfer of $${100 + i} has a 3% fee. What is the fee in dollars?`, reference: Number(((100 + i) * 0.03).toFixed(2)) })));
+  const chats = (await call("GET", "/v1/datasets", { params: { ...q, limit: 100 } })).items.find((d: Row) => d.name === "support-chats");
+
+  // A finished DPO LoRA, launched two days ago, with a judge whose win rate is part of the gate.
+  await clock(2);
+  const dpo = await call("POST", "/v1/workloads/fine-tunes", { params: q, json: { base_model_version_id: cat["qwen2.5-7b-instruct"], dataset_id: dpoData.id,
+    output_model_name: "support-tone-dpo", objective: "dpo", method: "lora", hyperparams: { epochs: 2, batch_size: 16, checkpoint_every_steps: 100 },
+    validation_split: 0.1, judge_model: "llama-3.3-70b-instruct", min_win_rate: 0.55, gpu_type: "H200", eval_suite: "general" } });
+  runFor(dpo);
+  // A finished QLoRA SFT of the 70B base on the support chats.
+  const qlora = await call("POST", "/v1/workloads/fine-tunes", { params: q, json: { base_model_version_id: cat["llama-3.3-70b-instruct"], dataset_id: chats.id,
+    output_model_name: "support-70b-qlora", objective: "sft", method: "qlora", validation_split: 0.1, gpu_type: "H200", eval_suite: "general",
+    hyperparams: { checkpoint_every_steps: 10 } } });
+  runFor(qlora);
+  await clock(0.01);
+  for (const ft of [dpo, qlora]) await call("GET", `/v1/workloads/fine-tunes/${ft.id}`, { params: q });
+
+  // A GRPO run with graders, launched 45% of its estimated time ago, so it is still training.
+  const grpoBody = { base_model_version_id: cat["qwen2.5-7b-instruct"], dataset_id: prompts.id, output_model_name: "fee-maths-grpo", objective: "rft",
+    method: "lora", gpu_type: "H200", validation_split: 0.05, hyperparams: { epochs: 2, num_generations: 16, max_completion_length: 1024, checkpoint_every_steps: 250 },
+    reward: { graders: [{ type: "numeric", name: "fee correct", weight: 2, tolerance: 0.01 }, { type: "regex", name: "shows dollars", weight: 1, pattern: "\\$[0-9]+(\\.[0-9]{2})?" }] } };
+  const hours = (await call("POST", "/v1/workloads/fine-tunes/estimate", { params: q, json: grpoBody })).estimate.hours;
+  await clock((0.45 * hours) / 24);
+  const grpo = await call("POST", "/v1/workloads/fine-tunes", { params: q, json: grpoBody });
+  runFor(grpo);
+  await clock(0);
+  for (const ft of [dpo, qlora, grpo]) await call("GET", `/v1/workloads/fine-tunes/${ft.id}`, { params: q });
+
+  // An adapter imported from a pinned Hugging Face commit, and an upload refused for its pickle file.
+  const rev = "3f1c2a9e8b7d6c5f4e3d2c1b0a9f8e7d6c5b4a39";
+  const adapter = buildSafetensors({ "base_model.model.model.layers.0.self_attn.q_proj.lora_A.weight": ["BF16", [16, 64]],
+    "base_model.model.model.layers.0.self_attn.q_proj.lora_B.weight": ["BF16", [64, 16]] });
+  A.hubPut("harbour-bank/complaints-tone-lora", rev, { "adapter_model.safetensors": adapter,
+    "adapter_config.json": new TextEncoder().encode(JSON.stringify({ peft_type: "LORA", r: 16, lora_alpha: 32, base_model_name_or_path: "Qwen/Qwen2.5-7B-Instruct",
+      target_modules: ["q_proj", "v_proj"] })) });
+  await call("POST", "/v1/workloads/weights-imports", { params: q, json: { name: "complaints-tone-lora", source: "hf", uri: "hf://harbour-bank/complaints-tone-lora",
+    revision: rev, kind: "lora", licence_id: "apache-2.0", files: [] } });
+  const files: Record<string, Uint8Array> = { "pytorch_model.bin": new Uint8Array([0x80, 0x04, 0x95, 0x20, 0, 0, 0, 0]),
+    "config.json": new TextEncoder().encode(JSON.stringify({ architectures: ["Qwen2ForCausalLM"], hidden_size: 896, num_hidden_layers: 24, vocab_size: 151936 })) };
+  const up = await call("POST", "/v1/workloads/weights-imports/uploads", { params: q, json: { name: "vendor-qwen-merge", files: Object.keys(files) } });
+  for (const u of up.uploads) await put(u.url, files[u.path]);
+  await call("POST", "/v1/workloads/weights-imports", { params: q, json: { name: "vendor-qwen-merge", source: "s3", uri: up.uri, kind: "full", licence_id: "apache-2.0",
+    files: Object.entries(files).map(([path, d]) => ({ path, sha256: sha256(d) })) } });
+  return { dpo: dpo.id, grpo: grpo.id, qlora: qlora.id };
 }

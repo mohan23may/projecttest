@@ -69,7 +69,8 @@ export function ErrorBox({ error }: { error: unknown }) {
   return (
     <div role="alert" className="mb-4 flex gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-[13px] text-red-900">
       <Icon name="warning" className="mt-0.5 text-red-600" size={16} />
-      <p><strong className="font-semibold">{e.code ?? "Error"}</strong>: {e.message}</p>
+      <div><p><strong className="font-semibold">{e.code ?? "Error"}</strong>: {e.message}</p>
+        {!!e.errors?.length && <ul className="mt-1 list-disc pl-4">{e.errors.map((x, i) => <li key={i}><code>{x.field}</code>: {x.reason}</li>)}</ul>}</div>
     </div>
   );
 }
@@ -103,11 +104,11 @@ export function EmptyState({ icon = "sparkles", title, text, action, secondary }
 type Tone = "ok" | "warn" | "bad" | "info" | "neutral" | "accent";
 const TONES: Record<Tone, string[]> = {
   ok: ["live", "succeeded", "ready", "active", "allocated", "accepted", "passed", "completed", "compliant", "matched", "reconciled",
-    "resolved", "ok", "loaded", "promoted", "COMPLETED", "approved", "done", "allowed", "rated", "healthy", "enabled"],
+    "resolved", "ok", "loaded", "promoted", "COMPLETED", "approved", "done", "allowed", "rated", "healthy", "enabled", "imported"],
   warn: ["canary", "running", "provisioning", "degraded", "upgrading", "in_progress", "open", "training", "evaluating", "RUNNING",
     "maintenance", "sanitising", "preemptible", "preview", "pending", "current", "not_enabled"],
   bad: ["rejected", "failed", "invalid", "preempted", "unavailable", "upgrade_failed", "non_compliant", "mismatch", "FAILED", "repair",
-    "blocked", "no_access", "error"],
+    "blocked", "no_access", "error", "refused", "training_failed", "evaluation_failed"],
   info: ["tenant_ready", "ready_to_promote", "reserved"],
   neutral: [],
   accent: [],

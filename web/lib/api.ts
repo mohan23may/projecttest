@@ -3,7 +3,7 @@ export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000
 const USER_KEY = "console.user";
 
 export class ApiError extends Error {
-  constructor(public status: number, public code: string, message: string) {
+  constructor(public status: number, public code: string, message: string, public errors?: { field: string; reason: string }[]) {
     super(message);
   }
 }
@@ -31,13 +31,14 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
     headers: headers({ ...(init?.body ? { "Content-Type": "application/json" } : {}), ...(init?.headers ?? {}) }),
   });
   if (!res.ok) {
-    let code = "error", message = res.statusText;
+    let code = "error", message = res.statusText, errors;
     try {
       const body = await res.json();
       code = body.error?.code ?? code;
+      errors = body.error?.errors;
       message = body.error?.message ?? (typeof body.detail === "string" ? body.detail : JSON.stringify(body.detail ?? body));
     } catch { /* not JSON */ }
-    throw new ApiError(res.status, code, message);
+    throw new ApiError(res.status, code, message, errors);
   }
   return (res.status === 204 ? undefined : await res.json()) as T;
 }
@@ -90,7 +91,7 @@ export type DocumentReport = { files: { file: string; chunks: number; records: n
   skipped: { file: string; reason: string }[]; words: number };
 export type Validation = { valid_rows: number; error_count: number; errors: { line: number; reason: string }[];
   shape: Record<string, number>; documents?: DocumentReport };
-export type Dataset = { id: string; name: string; status: string; format: string; rows: number | null; size_bytes: number | null;
+export type Dataset = { id: string; name: string; status: string; format: string; kind?: string; rows: number | null; size_bytes: number | null;
   created_at: string; validation: Validation | null; upload?: { url: string; method: string } | null };
 export type Evaluation = { id: string; model_version_id: string; baseline_version_id: string; suite: string; status: string;
   gate_passed: boolean | null; results: { tasks: Record<string, { candidate: number; baseline: number; delta: number; passed: boolean }> } | null;

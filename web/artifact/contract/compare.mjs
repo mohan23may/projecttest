@@ -8,6 +8,7 @@
 // Both sides start from their own seed (the API's SEED_ON_START, the in-browser seedBase), then run the setup of
 // docs/TEST-SCENARIO.md D2 (steps 1-3) and a walk over every screen's calls. The real API's sample users are in
 // --real-domain (harbourbank.test); the in-browser ones in harbourbank.test. Exit code 1 when anything differs.
+import { createHash } from "node:crypto";
 import { loadApi } from "./load-api.mjs";
 
 const args = Object.fromEntries(process.argv.slice(2).map((a, i, all) => (a.startsWith("--") ? [a.slice(2), all[i + 1]?.startsWith("--") || all[i + 1] === undefined ? true : all[i + 1]] : null)).filter(Boolean));
@@ -88,6 +89,42 @@ function shapeDiff(a, b, path = "$", out = []) {
 // Objects keyed by data (ids, SKUs, days): their keys are values, so only their presence is compared.
 const DYNAMIC_KEYS = new Set([]);
 const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;   // maps keyed by id compare their values
+
+
+// ------------------------------------------------------------------ fine-tuning fixtures (docs/FINE-TUNING.md)
+
+const jsonl = (rows) => new TextEncoder().encode(rows.map((r) => JSON.stringify(r)).join("\n"));
+const PREFERENCE = Array.from({ length: 40 }, (_, i) => ({ prompt: `Explain fee ${i}`, chosen: `Fee ${i} is waived over $5k.`, rejected: "No idea." }));
+const PROMPTS = Array.from({ length: 40 }, (_, i) => ({ prompt: `What is ${i} + ${i}?`, reference: 2 * i }));
+function safetensors(tensors) {
+  const header = {};
+  let off = 0;
+  for (const [name, [dtype, shape]] of Object.entries(tensors)) {
+    const size = shape.reduce((a, b) => a * b, 1) * 2;
+    header[name] = { dtype, shape, data_offsets: [off, off + size] };
+    off += size;
+  }
+  let raw = JSON.stringify(header);
+  raw += " ".repeat((8 - (raw.length % 8)) % 8);
+  const h = Buffer.from(raw);
+  const len = Buffer.alloc(8);
+  len.writeBigUInt64LE(BigInt(h.length));
+  return Buffer.concat([len, h, Buffer.alloc(off)]);
+}
+const WEIGHTS = { "model.safetensors": safetensors({ w: ["BF16", [32, 8]] }),
+  "config.json": Buffer.from(JSON.stringify({ architectures: ["Qwen2ForCausalLM"], hidden_size: 8, num_hidden_layers: 2, vocab_size: 32 })),
+  "pytorch_model.bin": Buffer.from([0x80, 0x04, 0x95, 0x20]) };
+const sha = (b) => createHash("sha256").update(b).digest("hex");
+async function upload(s, url, bytes) {
+  const u = new URL(url);
+  return s.send("PUT", u.pathname, { as: null, params: Object.fromEntries(u.searchParams), raw: bytes });
+}
+async function dataset(s, v, name, format, rows) {
+  const d = await s.send("POST", "/v1/datasets", { params: { project_id: v.lab }, json: { name, format } });
+  await upload(s, d.body.upload.url, jsonl(rows));
+  return s.send("POST", `/v1/datasets/${d.body.id}/complete`, { params: { project_id: v.lab } });
+}
+const FT = (v, id, path = "") => `/v1/workloads/fine-tunes/${id}${path}`;
 
 // ------------------------------------------------------------------ the sequence
 
@@ -358,6 +395,70 @@ const steps = [
   { name: "POST fine-tune", run: (s, v) => s.send("POST", "/v1/workloads/fine-tunes", { params: P(v), json: { base_model_version_id: v.cat["llama-3.1-8b-instruct"], dataset_id: v.ds, output_model_name: "support-ft", gpu_type: "H200" } }), save: (v, b) => { v.ft = b.id; } },
   { name: "GET fine-tunes", run: (s, v) => s.send("GET", "/v1/workloads/fine-tunes", { params: P(v) }) },
   { name: "POST promote (not ready)", run: (s, v) => s.send("POST", `/v1/workloads/fine-tunes/${v.ft}/promote`, { params: P(v), json: { new_endpoint: { name: "ft-a", gpu_type: "H200" } } }) },
+  // fine-tuning methods, estimates, DPO and GRPO jobs, manifests and weights import (docs/FINE-TUNING.md)
+  { name: "GET fine-tuning methods", run: (s, v) => s.send("GET", "/v1/workloads/fine-tuning/methods", { params: P(v) }),
+    same: (b) => b && [b.objectives.map((o) => [o.key, o.base_models]), b.methods.map((m) => m.key), b.judge_models, b.dataset_kinds] },
+  { name: "GET hyperparameters dpo", run: (s, v) => s.send("GET", "/v1/workloads/fine-tuning/hyperparameters", { params: { ...P(v),
+    base_model_version_id: v.cat["qwen2.5-7b-instruct"], objective: "dpo", method: "lora" } }), same: (b) => b && [b.supported, b.presets, b.fields.map((f) => f.key)] },
+  { name: "GET hyperparameters moe full", run: (s, v) => s.send("GET", "/v1/workloads/fine-tuning/hyperparameters", { params: { ...P(v),
+    base_model_version_id: v.cat["gpt-oss-20b"], objective: "sft", method: "full" } }), same: (b) => b && [b.supported, b.reason] },
+  { name: "GET hyperparameters 422", run: (s, v) => s.send("GET", "/v1/workloads/fine-tuning/hyperparameters", { params: { ...P(v),
+    base_model_version_id: v.cat["qwen2.5-7b-instruct"], objective: "nope", method: "lora" } }) },
+  { name: "POST estimate", run: (s, v) => s.send("POST", "/v1/workloads/fine-tunes/estimate", { params: P(v), json: { base_model_version_id: v.cat["llama-3.1-8b-instruct"],
+    dataset_id: v.ds } }), same: (b) => b && [b.sizing, b.total_steps, b.train_rows, b.estimate.lines.map((l) => [l.sku, l.unit_price, l.quantity]), b.estimate.total] },
+  { name: "POST estimate 70b full", run: (s, v) => s.send("POST", "/v1/workloads/fine-tunes/estimate", { params: P(v), json: { base_model_version_id: v.cat["llama-3.3-70b-instruct"],
+    dataset_id: v.ds, method: "full", gpu_type: "H100" } }), same: (b) => b && [b.sizing, b.estimate.total, b.estimate.per_million_training_tokens] },
+  { name: "POST estimate insufficient gpus", run: (s, v) => s.send("POST", "/v1/workloads/fine-tunes/estimate", { params: P(v), json: { base_model_version_id: v.cat["llama-3.3-70b-instruct"],
+    dataset_id: v.ds, method: "full", gpu_count: 1 } }), same: (b) => b?.error?.code },
+  { name: "POST estimate bad hyperparameters", run: (s, v) => s.send("POST", "/v1/workloads/fine-tunes/estimate", { params: P(v), json: { base_model_version_id: v.cat["llama-3.1-8b-instruct"],
+    dataset_id: v.ds, hyperparams: { lora_rank: 0, beta: 0.1, nope: 1 } } }), same: (b) => b?.error },
+  { name: "POST estimate extra field 422", run: (s, v) => s.send("POST", "/v1/workloads/fine-tunes/estimate", { params: P(v), json: { base_model_version_id: v.cat["llama-3.1-8b-instruct"],
+    dataset_id: v.ds, colour: "red" } }) },
+  { name: "POST dataset preference", run: (s, v) => dataset(s, v, "prefs", "preference", PREFERENCE), save: (v, b) => { v.pref = b.id; },
+    same: (b) => b && [b.kind, b.status, b.validation.valid_rows, b.validation.token_estimate] },
+  { name: "POST dataset prompts", run: (s, v) => dataset(s, v, "maths", "prompts", PROMPTS), save: (v, b) => { v.prompts = b.id; },
+    same: (b) => b && [b.kind, b.status, b.validation.shape] },
+  { name: "POST dataset preference (bad rows)", run: (s, v) => dataset(s, v, "bad-prefs", "preference", [{ prompt: "x", chosen: "a", rejected: "a" }, { prompt: "y" }]),
+    same: (b) => b && [b.status, b.validation.errors] },
+  { name: "POST fine-tune dpo", run: (s, v) => s.send("POST", "/v1/workloads/fine-tunes", { params: P(v), json: { base_model_version_id: v.cat["qwen2.5-7b-instruct"],
+    dataset_id: v.pref, output_model_name: "fees-dpo", objective: "dpo", validation_split: 0.1, hyperparams: { checkpoint_every_steps: 10, batch_size: 2 } } }),
+    save: (v, b) => { v.dpo = b.id; }, same: (b) => b && [b.objective, b.spec.hyperparams, b.spec.sizing, b.spec.total_steps, b.spec.judge_model] },
+  { name: "POST fine-tune rft", run: (s, v) => s.send("POST", "/v1/workloads/fine-tunes", { params: P(v), json: { base_model_version_id: v.cat["qwen2.5-1.5b-instruct"],
+    dataset_id: v.prompts, output_model_name: "maths-grpo", objective: "rft", reward: { graders: [{ type: "numeric", tolerance: 0 }, { type: "regex", pattern: "\\d+", weight: 0.5 },
+      { type: "llm_judge", model: "llama-3.3-70b-instruct", rubric: "Score 1 if the arithmetic is right." }] } } }),
+    save: (v, b) => { v.rft = b.id; }, same: (b) => b && [b.spec.reward.graders.map((g) => [g.type, g.weight, !!g.rubric_uri, g.rubric]), b.spec.total_steps] },
+  { name: "POST fine-tune rft bad reward", run: (s, v) => s.send("POST", "/v1/workloads/fine-tunes", { params: P(v), json: { base_model_version_id: v.cat["qwen2.5-1.5b-instruct"],
+    dataset_id: v.prompts, output_model_name: "maths-x", objective: "rft", reward: { graders: [{ type: "container", image: "grader:latest" }] } } }), same: (b) => b?.error },
+  { name: "POST fine-tune wrong dataset kind", run: (s, v) => s.send("POST", "/v1/workloads/fine-tunes", { params: P(v), json: { base_model_version_id: v.cat["qwen2.5-7b-instruct"],
+    dataset_id: v.ds, output_model_name: "fees-x", objective: "dpo" } }), same: (b) => b?.error },
+  { name: "POST fine-tune vision on a text model", run: (s, v) => s.send("POST", "/v1/workloads/fine-tunes", { params: P(v), json: { base_model_version_id: v.cat["qwen2.5-7b-instruct"],
+    dataset_id: v.ds, output_model_name: "fees-x", objective: "vision_sft" } }), same: (b) => b?.error },
+  { name: "GET manifest dpo", run: (s, v) => s.send("GET", FT(v, v.dpo, "/manifest"), { params: P(v) }),
+    same: (b) => b && [b.framework, b.config.trainer, b.manifests.map((m) => [m.kind, m.spec.trainer?.numNodes, m.spec.trainer?.resourcesPerNode])] },
+  { name: "GET manifest rft", run: (s, v) => s.send("GET", FT(v, v.rft, "/manifest"), { params: P(v) }),
+    same: (b) => b && [b.framework, b.config.trainer, b.manifests.map((m) => m.spec.trainer?.env?.map((e) => e.name))] },
+  { name: "GET metrics (other org)", run: (s, v) => s.send("GET", FT(v, v.dpo, "/metrics"), { as: "other", params: P(v) }) },
+  { name: "POST weights uploads", run: (s, v) => s.send("POST", "/v1/workloads/weights-imports/uploads", { params: P(v), json: { name: "acme-small", files: Object.keys(WEIGHTS) } }),
+    save: (v, b) => { v.wuri = b.uri; v.wup = b.uploads; } },
+  { name: "PUT weights files", run: async (s, v) => { let r; for (const u of v.wup) r = await upload(s, u.url, WEIGHTS[u.path]); return r; } },
+  { name: "POST weights import (pickle refused)", run: (s, v) => s.send("POST", "/v1/workloads/weights-imports", { params: P(v), json: { name: "acme-pickled", source: "s3",
+    uri: v.wuri, licence_id: "MIT", files: Object.entries(WEIGHTS).map(([path, b]) => ({ path, sha256: sha(b) })) } }),
+    same: (b) => b && [b.status, b.checks.map((c) => [c.check, c.passed, c.detail])] },
+  { name: "POST weights import (hash mismatch)", run: (s, v) => s.send("POST", "/v1/workloads/weights-imports", { params: P(v), json: { name: "acme-tampered", source: "s3",
+    uri: v.wuri, licence_id: "MIT", files: [{ path: "model.safetensors", sha256: "0".repeat(64) }, { path: "config.json" }] } }),
+    same: (b) => b && b.checks.map((c) => [c.check, c.passed]) },
+  { name: "POST weights import", run: (s, v) => s.send("POST", "/v1/workloads/weights-imports", { params: P(v), json: { name: "acme-small", source: "s3", uri: v.wuri,
+    licence_id: "Apache-2.0", files: [{ path: "model.safetensors", sha256: sha(WEIGHTS["model.safetensors"]) }, { path: "config.json" }] } }),
+    save: (v, b) => { v.wimp = b.id; v.wimpv = b.model_version_id; }, same: (b) => b && [b.status, b.checks.map((c) => [c.check, c.passed, c.detail]), b.architecture, b.params_b] },
+  { name: "POST weights import no licence 422", run: (s, v) => s.send("POST", "/v1/workloads/weights-imports", { params: P(v), json: { name: "acme-x", source: "s3", uri: v.wuri,
+    files: [{ path: "model.safetensors" }] } }) },
+  { name: "POST weights import hf unpinned", run: (s, v) => s.send("POST", "/v1/workloads/weights-imports", { params: P(v), json: { name: "acme-hf", source: "hf",
+    uri: "hf://acme/none", licence_id: "MIT" } }), same: (b) => b?.error?.code },
+  { name: "GET weights imports", run: (s, v) => s.send("GET", "/v1/workloads/weights-imports", { params: P(v) }), same: (b) => b?.items?.map((w) => [w.name, w.status]) },
+  { name: "GET weights import", run: (s, v) => s.send("GET", `/v1/workloads/weights-imports/${v.wimp}`, { params: P(v) }) },
+  { name: "GET weights import (other org)", run: (s, v) => s.send("GET", `/v1/workloads/weights-imports/${v.wimp}`, { as: "other", params: P(v) }) },
+  { name: "GET hyperparameters imported base", run: (s, v) => s.send("GET", "/v1/workloads/fine-tuning/hyperparameters", { params: { ...P(v),
+    base_model_version_id: v.wimpv, objective: "sft", method: "lora" } }), same: (b) => b && [b.base_model, b.supported] },
   { name: "POST collection", run: (s, v) => s.send("POST", "/v1/workloads/collections", { params: P(v), json: { name: "policies" } }), save: (v, b) => { v.col = b.id; } },
   { name: "POST document", run: (s, v) => s.send("POST", `/v1/workloads/collections/${v.col}/documents`, { params: P(v), json: { filename: "fees.txt",
     content_base64: Buffer.from("International transfers arrive within 1 to 3 business days. A card can be locked at any time in the app.").toString("base64") } }) },
@@ -371,6 +472,30 @@ const steps = [
   { name: "GET training job (done)", run: (s, v) => s.send("GET", `/v1/training-jobs/${v.job}`, { params: P(v) }) },
   { name: "GET fine-tune (advanced)", run: (s, v) => s.send("GET", `/v1/workloads/fine-tunes/${v.ft}`, { params: P(v) }) },
   { name: "GET models own", run: (s, v) => s.send("GET", "/v1/models", { params: { ...P(v), source: "fine_tuned" } }) },
+  { name: "GET dpo fine-tune (trained)", run: (s, v) => s.send("GET", FT(v, v.dpo), { params: P(v) }),
+    same: (b) => b && [b.training_job.status, b.progress.step, b.progress.total_steps, b.checkpoints, b.model_version?.kind] },
+  { name: "GET dpo metrics", run: (s, v) => s.send("GET", FT(v, v.dpo, "/metrics"), { params: P(v) }), same: (b) => b && [b.keys, b.total_steps, b.series.loss.length] },
+  { name: "GET dpo checkpoints", run: (s, v) => s.send("GET", FT(v, v.dpo, "/checkpoints"), { params: P(v) }), save: (v, b) => { v.cps = b.items.map((c) => c.id); },
+    same: (b) => b?.items?.map((c) => [c.step, c.size_bytes, c.uri.split("/").slice(-2).join("/")]) },
+  { name: "GET dpo logs", run: (s, v) => s.send("GET", FT(v, v.dpo, "/logs"), { params: { ...P(v), tail: 5 } }), same: (b) => b?.lines?.length },
+  { name: "GET rft metrics", run: (s, v) => s.send("GET", FT(v, v.rft, "/metrics"), { params: P(v) }), same: (b) => b?.keys },
+  { name: "POST checkpoint register", run: (s, v) => s.send("POST", FT(v, v.dpo, `/checkpoints/${v.cps[0]}/register`), { params: P(v) }),
+    same: (b) => b && [b.checkpoint.step, b.model_version.kind, b.model_version.stage] },
+  { name: "POST checkpoint register (other org)", run: (s, v) => s.send("POST", FT(v, v.dpo, `/checkpoints/${v.cps[0]}/register`), { as: "other", params: P(v) }) },
+  { name: "POST checkpoint deploy (other org)", run: (s, v) => s.send("POST", FT(v, v.dpo, `/checkpoints/${v.cps[0]}/deploy`), { as: "other", params: P(v), json: { endpoint_id: v.chat } }) },
+  { name: "POST judge", run: (s, v) => s.send("POST", FT(v, v.dpo, "/judge"), { params: P(v), json: { judge_model: "gpt-oss-20b" } }), same: (b) => b && [b.judge_model, b.status] },
+  { name: "POST judge 422", run: (s, v) => s.send("POST", FT(v, v.dpo, "/judge"), { params: P(v), json: { judge_model: "nope-model" } }), same: (b) => b?.error?.code },
+  { name: "POST resume (succeeded) 409", run: (s, v) => s.send("POST", FT(v, v.dpo, "/resume"), { params: P(v), json: { checkpoint_id: v.cps[0] } }), same: (b) => b?.error?.code },
+  { name: "POST fine-tune to cancel", run: (s, v) => s.send("POST", "/v1/workloads/fine-tunes", { params: P(v), json: { base_model_version_id: v.cat["llama-3.1-8b-instruct"],
+    dataset_id: v.ds, output_model_name: "support-cut", hyperparams: { batch_size: 1, checkpoint_every_steps: 10, epochs: 3 } } }), save: (v, b) => { v.cut = b.id; } },
+  { name: "wait 6.5 s", wait: 6500 },
+  { name: "POST cancel", run: (s, v) => s.send("POST", FT(v, v.cut, "/cancel"), { params: P(v) }), same: (b) => b && [b.status, b.training_job.status] },
+  { name: "POST cancel again 409", run: (s, v) => s.send("POST", FT(v, v.cut, "/cancel"), { params: P(v) }), same: (b) => b?.error?.code },
+  { name: "GET cancelled checkpoints", run: (s, v) => s.send("GET", FT(v, v.cut, "/checkpoints"), { params: P(v) }), save: (v, b) => { v.cutcp = b.items[0]?.id; },
+    expect: (b) => (b?.items?.length ? null : "no checkpoint before the cancel") },
+  { name: "POST resume", run: (s, v) => s.send("POST", FT(v, v.cut, "/resume"), { params: P(v), json: { checkpoint_id: v.cutcp } }),
+    same: (b) => b && [b.status, b.output_model_name, !!b.spec.resumed_from_checkpoint_id] },
+  { name: "GET fine-tunes (all)", run: (s, v) => s.send("GET", "/v1/workloads/fine-tunes", { params: P(v) }), same: (b) => b?.items?.map((f) => [f.objective, f.method, f.output_model_name]) },
   { name: "GET slurm jobs (ran)", run: (s, v) => s.send("GET", `/v1/workloads/slurm/clusters/${v.slurm}/jobs`, { params: P(v) }) },
   { name: "GET platform cluster (ready)", run: (s, v) => s.send("GET", `/v1/platform/clusters/${v.pc}`, { params: P(v) }) },
 

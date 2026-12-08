@@ -9,6 +9,9 @@
 //    Home journeys, the model library (search, sources, Try into the playground), the deployment wizard (plan and
 //    create), the playground (a key, a streamed chat with TTFT, Compare), the gateway overview counting that traffic,
 //    the deployment detail (metrics and an autoscaling save), and guardrails (save and test).
+//    Fine-tuning (docs/FINE-TUNING.md) is walked on the top-level page: the method chooser and a live estimate, a DPO
+//    launch, the seeded DPO, GRPO and QLoRA runs (curves, checkpoints, evaluation, logs, manifest), registering a
+//    checkpoint, a refused reward, and the weights imports.
 //
 //   cd web/artifact/dist && python3 -m http.server 8790
 //   node web/artifact/check/browser-walk.cjs [--base http://127.0.0.1:8790] [--shots <dir>] [--only top|iframe]
@@ -177,6 +180,86 @@ let current = "start";
       await h.expect("Tokens per GPU-hour");
       await h.expect("support-chat");
     });
+    // Fine-tuning on support-assistant's seeded runs (seed.ts seedFineTuning).
+    const sa = await projectId(h, "support-assistant");
+    const fts = (await apiGet(h, `/v1/workloads/fine-tunes?project_id=${sa}`)).items ?? [];
+    const ftId = (n) => fts.find((f) => f.output_model_name === n)?.id;
+    await step(h, page, "fine-tune: method chooser and estimate", async () => {
+      await h.go(`/p/${sa}/fine-tune?tab=new`);
+      for (const t of ["Supervised fine-tuning", "Preference tuning (DPO)", "Reinforcement fine-tuning (GRPO)", "Distillation", "Continued pre-training"]) await h.expect(t);
+      await h.f.getByRole("radio", { name: /Preference tuning \(DPO\)/ }).click();
+      await h.settle();
+      if (!/support-preferences/.test(await h.f.locator("#ft-ds").textContent())) throw new Error("the preference dataset is not offered");
+      await h.expect("Estimated cost");
+      await h.expect(/per million training tokens/);
+      await h.expect("gpu.H200.training", "a rate-card line");
+      return `estimate ${await kpi(h, "Estimated cost")}`;
+    });
+    await step(h, page, "fine-tune: advanced hyperparameters refused out of range", async () => {
+      await h.click("button", "Advanced");
+      await h.f.locator("#hp-beta").fill("5");
+      await page.waitForTimeout(600);
+      await h.expect(/invalid_hyperparameters/);
+      await h.f.locator("#hp-beta").fill("");
+      await page.waitForTimeout(600);
+      await h.expect("Estimated cost");
+    });
+    await step(h, page, "fine-tune: RFT reward refused, then launch DPO", async () => {
+      await h.f.getByRole("radio", { name: /Reinforcement fine-tuning/ }).click();
+      await h.settle();
+      if (!/fee-arithmetic/.test(await h.f.locator("#ft-ds").textContent())) throw new Error("the prompts dataset is not offered");
+      await h.f.locator("#gr-t-0").selectOption("container");
+      await h.f.locator("#gr-i-0").fill("grader:latest");
+      await page.waitForTimeout(700);
+      await h.expect(/invalid_reward/);
+      await h.f.getByRole("radio", { name: /Preference tuning \(DPO\)/ }).click();
+      await h.settle();
+      await h.f.locator("#ft-out").fill("walk-dpo");
+      await h.expect("Estimated cost");
+      await h.click("button", "Launch fine-tune");
+      await page.waitForFunction(() => /\/fine-tune\/[0-9a-f-]{36}/.test(window.location.hash), null, { timeout: 10000 });
+      await h.settle();
+      await h.expect("Training curves");
+      return page.evaluate(() => window.location.hash);
+    });
+    await step(h, page, "fine-tune: finished DPO with curves, checkpoints and judge", async () => {
+      await h.go(`/p/${sa}/fine-tune/${ftId("support-tone-dpo")}`);
+      for (const t of ["Loss", "DPO reward margin", "DPO preference accuracy", "Learning rate", "Checkpoints", "Held-out loss", "Judge win rate", "Tuned wins",
+        "Benchmark tasks", "ready to promote"]) await h.expect(t);
+      if ((await h.f.locator("svg[role=img]").count()) < 5) throw new Error("fewer than five charts");
+      return `win rate ${await kpi(h, "Judge win rate")}`;
+    });
+    await step(h, page, "fine-tune: register a checkpoint, logs and manifest", async () => {
+      await h.click("button", "Register");
+      await h.expect("registered");
+      await h.click("tab", "Logs");
+      await h.expect(/checkpoint/);
+      await h.click("tab", "TrainJob manifest");
+      await h.expect(/kind: TrainJob/);
+      await h.expect(/kueue.x-k8s.io\/queue-name/);
+    });
+    await step(h, page, "fine-tune: running GRPO with reward curve", async () => {
+      await h.go(`/p/${sa}/fine-tune/${ftId("fee-maths-grpo")}`);
+      for (const t of ["Mean reward", "KL to the reference model", "Checkpoints", "Cancel"]) await h.expect(t);
+      return `progress ${await kpi(h, "Progress")}`;
+    });
+    await step(h, page, "fine-tune: QLoRA 70B", async () => {
+      await h.go(`/p/${sa}/fine-tune/${ftId("support-70b-qlora")}`);
+      await h.expect(/SFT QLoRA/);
+      await h.expect("Held-out loss");
+    });
+    await step(h, page, "fine-tune: list and promote pipeline", async () => {
+      await h.go(`/p/${sa}/fine-tune?tab=fine-tunes`);
+      for (const t of ["support-tone-dpo", "fee-maths-grpo", "support-70b-qlora", "walk-dpo"]) await h.expect(t);
+      await h.go(`/p/${sa}/evaluate?tab=promote`);
+      await h.expect("support-tone-dpo");
+      await h.expect(/judge win rate/);
+    });
+    await step(h, page, "fine-tune: weights imports", async () => {
+      await h.go(`/p/${sa}/fine-tune?tab=weights`);
+      for (const t of ["complaints-tone-lora", "vendor-qwen-merge", "Import weights", /file_types/]) await h.expect(t);
+    });
+
     await step(h, page, "operator key and fleet view", async () => {
       await h.go(`/p/${risk}/operator?view=fleet`);
       const key = page.locator("#opkey");

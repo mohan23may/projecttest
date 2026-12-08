@@ -10,7 +10,7 @@ import * as P from "./perm";
 import * as Sv from "./services";
 import { byId, find, insert, remove, S, tbl, where } from "./state";
 import { stamp } from "./time";
-import { convertDocuments, DOCUMENT_EXTENSIONS, validateJsonl } from "./documents";
+import { convertDocuments, DOCUMENT_EXTENSIONS, FORMAT_KIND, validateJsonl } from "./documents";
 
 const NAME = "^[a-z0-9][a-z0-9-]*$";
 const limitQ = (r: Req) => r.q("limit", int({ ge: 1, le: MAX_LIMIT }), 50);
@@ -45,7 +45,7 @@ const ApiKeyIn = obj({ name: str({ min: 1, max: 60 }), scopes: { s: list(str()),
 const ChatIn = obj({ endpoint_id: str(), messages: list(dict(), { min: 1, max: 50 }), max_tokens: def(int({ ge: 1, le: 4096 }), 256),
   temperature: def(num({ ge: 0, le: 2 }), 0.7) });
 const DatasetIn = obj({ name: str({ min: 2, max: 60, pattern: "^[a-z0-9][a-z0-9._-]*$" }),
-  format: def(str({ pattern: "^(jsonl|documents)$" }), "jsonl"), filename: opt(str({ max: 255 })), uri: opt(str({ max: 500 })) });
+  format: def(str({ pattern: "^(jsonl|documents|preference|prompts|text|multimodal)$" }), "jsonl"), filename: opt(str({ max: 255 })), uri: opt(str({ max: 500 })) });
 export const Hyperparams = obj({ epochs: def(int({ ge: 1, le: 20 }), 3), learning_rate: def(num({ gt: 0, le: 1e-2 }), 2e-4),
   batch_size: def(int({ ge: 1, le: 256 }), 8), lora_rank: def(int({ ge: 1, le: 256 }), 16), lora_alpha: def(int({ ge: 1, le: 512 }), 32),
   max_seq_length: def(int({ ge: 128, le: 32768 }), 2048), max_steps: def(int({ ge: 0, le: 1_000_000 }), 0) }, { forbid: true });
@@ -126,7 +126,8 @@ export function loadEndpoint(user: Row, projectId: string, endpointId: string, a
 const keyOut = (k: Row) => ({ id: k.id, name: k.name, last_four: k.last_four, scopes: k.scopes, created_at: iso(k.created_at),
   created_by: k.created_by, revoked_at: iso(k.revoked_at) });
 
-const datasetOut = (d: Row) => ({ id: d.id, project_id: d.project_id, name: d.name, uri: d.uri, format: d.format, rows: d.rows,
+const datasetOut = (d: Row) => ({ id: d.id, project_id: d.project_id, name: d.name, uri: d.uri, format: d.format,
+  kind: FORMAT_KIND[d.format] ?? "chat", rows: d.rows,
   size_bytes: d.size_bytes, status: d.status, validation: d.validation, created_at: iso(d.created_at), created_by: d.created_by });
 
 export function jobOut(j: Row) {
@@ -142,7 +143,7 @@ export const evaluationOut = (e: Row) => ({ id: e.id, project_id: e.project_id, 
   gate_passed: e.gate_passed, max_regression: e.max_regression, created_at: iso(e.created_at), started_at: iso(e.started_at),
   finished_at: iso(e.finished_at), created_by: e.created_by });
 
-const projectPrefix = (p: Row) => `s3://${A.DATASET_BUCKET}/${p.organisation_id}/${p.id}/`;
+export const projectPrefix = (p: Row) => `s3://${A.DATASET_BUCKET}/${p.organisation_id}/${p.id}/`;
 
 function loadDataset(project: Row, id: string) {
   const d = find("datasets", (x) => x.id === id && x.organisation_id === project.organisation_id && x.project_id === project.id);
@@ -166,7 +167,10 @@ function validateDataset(d: Row) {
   const size = A.storageSize(d.uri);
   if (size === null) deny("upload_missing", "Nothing has been uploaded to the dataset's location yet", 409);
   const text = new TextDecoder().decode(A.storageBytes(d.uri));
-  const result: Row = validateJsonl(text.split(/\r\n|\r|\n/).filter((_, i, a) => !(i === a.length - 1 && a[i] === "")));
+  const kind = FORMAT_KIND[d.format] ?? "chat";
+  const project = byId("projects", d.project_id)!;
+  const result: Row = validateJsonl(text.split(/\r\n|\r|\n/).filter((_, i, a) => !(i === a.length - 1 && a[i] === "")), kind,
+    projectPrefix(project), kind === "multimodal" ? (uri: string) => A.storageSize(uri) !== null : null);
   if (source) result.documents = source;
   d.size_bytes = size; d.rows = result.valid_rows; d.validation = result;
   d.status = result.error_count === 0 ? "ready" : "invalid";

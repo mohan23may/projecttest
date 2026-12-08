@@ -199,9 +199,20 @@ export function Sparkline({ values, color = SERIES[0], height = 28 }: { values: 
 // table view.
 export type LinePoint = { key: string; label: string; values: (number | null)[] };
 
-export function LineChart({ points, series, format, title, height = 200, max: fixedMax, target, bare }: {
+function autoDomain(values: number[]): [number, number] {
+  if (!values.length) return [0, 1];
+  let lo = Math.min(...values), hi = Math.max(...values);
+  if (lo === hi) { lo -= Math.abs(lo) * 0.1 || 1; hi += Math.abs(hi) * 0.1 || 1; }
+  const pad = (hi - lo) * 0.08;
+  lo = lo >= 0 && lo - pad < (hi - lo) * 0.25 ? 0 : lo - pad;
+  hi += pad;
+  const step = 10 ** Math.floor(Math.log10(hi - lo)) / 2;
+  return [Math.floor(lo / step) * step, Math.ceil(hi / step) * step];
+}
+
+export function LineChart({ points, series, format, title, height = 200, max: fixedMax, target, bare, auto, xTitle = "When", connect }: {
   points: LinePoint[]; series: Series[]; format: (v: number) => string; title: string; height?: number; max?: number;
-  target?: { value: number; label: string }; bare?: boolean }) {
+  target?: { value: number; label: string }; bare?: boolean; auto?: boolean; xTitle?: string; connect?: boolean }) {
   const [hover, setHover] = useState<number | null>(null);
   const [asTable, setAsTable] = useState(false);
   const box = useRef<HTMLDivElement>(null);
@@ -215,18 +226,19 @@ export function LineChart({ points, series, format, title, height = 200, max: fi
   }, [asTable, points.length]);
   const H = height, left = 44, right = 12, top = 12, bottom = 26;
   const all = points.flatMap((p) => p.values.filter((v): v is number => v !== null));
-  const max = fixedMax ?? niceMax(Math.max(0, ...all, target?.value ?? 0));
+  // `auto`: the axis spans the data (training curves that never reach zero) instead of starting at zero.
+  const [lo, max] = auto ? autoDomain(all) : [0, fixedMax ?? niceMax(Math.max(0, ...all, target?.value ?? 0))];
   const n = Math.max(points.length - 1, 1);
   const x = (i: number) => left + ((W - left - right) * i) / n;
-  const y = (v: number) => top + (H - top - bottom) * (1 - Math.min(v, max) / max);
-  const ticks = [0, max / 2, max];
+  const y = (v: number) => top + (H - top - bottom) * (1 - (Math.max(lo, Math.min(v, max)) - lo) / (max - lo || 1));
+  const ticks = [lo, (lo + max) / 2, max];
   const slot = Math.max(90, Math.max(0, ...points.map((p) => p.label.length)) * 6.5 + 24);   // px an axis label needs
   const every = Math.max(1, Math.ceil(points.length / Math.max(2, Math.floor(W / slot))));
   const path = (k: number) => {
     let d = "", pen = false;
     points.forEach((p, i) => {
       const v = p.values[k];
-      if (v === null || v === undefined) { pen = false; return; }
+      if (v === null || v === undefined) { if (!connect) pen = false; return; }   // `connect`: sparse series (held-out loss every N steps) join up
       d += `${pen ? "L" : "M"}${x(i).toFixed(1)},${y(v).toFixed(1)}`;
       pen = true;
     });
@@ -249,7 +261,7 @@ export function LineChart({ points, series, format, title, height = 200, max: fi
         </div>
       </div>
       {asTable ? (
-        <div className="max-h-64 overflow-auto"><table className="w-full text-[13px]"><thead><tr className="text-left text-xs text-muted"><th className="py-1 font-medium">When</th>
+        <div className="max-h-64 overflow-auto"><table className="w-full text-[13px]"><thead><tr className="text-left text-xs text-muted"><th className="py-1 font-medium">{xTitle}</th>
           {series.map((s) => <th key={s.key} className="py-1 text-right font-medium">{s.label}</th>)}</tr></thead>
           <tbody>{points.map((p) => <tr key={p.key} className="border-t border-line"><td className="py-1">{p.label}</td>
             {p.values.map((v, i) => <td key={i} className="py-1 text-right tabular">{v === null ? "–" : format(v)}</td>)}</tr>)}</tbody></table></div>

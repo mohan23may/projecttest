@@ -950,6 +950,34 @@ function recordProvenance(user: Row, project: Row, model: Row, body: Row) {
 const pq = (r: Req) => r.q("project_id");
 const fromTo = (r: Req): [number | null, number | null] => [r.q("from", dt, null), r.q("to", dt, null)];
 
+// products/inference/control.py load_adapter, also called by fine-tuning's checkpoint deploy.
+export function loadAdapterFor(u: Row, pid: string, body: Row) {
+  const [project, endpoint] = loadEndpoint(u, pid, body.endpoint_id, "create");
+  const version = Sv.getVersion(project, body.model_version_id);
+  if (!version) deny("not_found", "Model version not found", 404);
+  if (version.kind !== "lora") deny("not_an_adapter", "Only LoRA versions can be loaded as adapters", 422);
+  const routes = Sv.routesOf(endpoint);
+  if (!routes.length) deny("not_deployed", "Deploy the base model to this endpoint first", 409);
+  const base = byId("models", byId("model_versions", routes[0].model_version_id)!.model_id)!;
+  const model = byId("models", version.model_id)!;
+  if (!model.base_model || model.base_model !== base.base_model)
+    deny("base_model_mismatch", `The adapter is for ${model.base_model}; the endpoint serves ${base.base_model}`, 409);
+  let auto = false;
+  try { checkDeployable(model); auto = Sv.checkDeployableStage(version, Sv.settingsFor(project)); } catch (e) { Sv.raise(e); }
+  if (find("inference_lora_adapters", (a) => a.endpoint_id === endpoint.id && a.name === body.name && a.status === "loaded"))
+    deny("already_exists", "An adapter with this name is loaded on the endpoint", 409);
+  const a = insert("inference_lora_adapters", { id: uuid(), organisation_id: project.organisation_id, project_id: project.id, endpoint_id: endpoint.id,
+    model_version_id: version.id, name: body.name, model_name: `${endpoint.model_name}:${body.name}`, status: "loaded", created_by: u.email, created_at: stamp() });
+  try { A.loadAdapter(endpoint.external_id, body.name, version.artifact_uri); } catch (e) {
+    if (e instanceof A.LoraLimitError) deny("max_loras_reached", e.message, 409);
+    throw e;
+  }
+  dp().adapters[a.model_name] = { adapter_id: a.id, endpoint_id: endpoint.id, organisation_id: project.organisation_id, project_id: project.id };
+  if (auto) P.audit(u, "model_version.stage", version.id, { before: "candidate", after: "approved", reason: "require_eval_gate is off" });
+  P.audit(u, "inference.adapter.load", a.id, { after: adapterOut(a) });
+  return adapterOut(a);
+}
+
 export function registerControl(R: Router) {
   const B = "/v1/inference";
   R.get(`${B}/policies`, (r) => {
@@ -1096,27 +1124,7 @@ export function registerControl(R: Router) {
   });
   R.post(`${B}/adapters`, (r) => {
     const u = P.currentUser(r); const pid = pq(r); const body = r.body(AdapterIn); r.check();
-    const [project, endpoint] = loadEndpoint(u, pid, body.endpoint_id, "create");
-    const version = Sv.getVersion(project, body.model_version_id);
-    if (!version) deny("not_found", "Model version not found", 404);
-    if (version.kind !== "lora") deny("not_an_adapter", "Only LoRA versions can be loaded as adapters", 422);
-    const routes = Sv.routesOf(endpoint);
-    if (!routes.length) deny("not_deployed", "Deploy the base model to this endpoint first", 409);
-    const base = byId("models", byId("model_versions", routes[0].model_version_id)!.model_id)!;
-    const model = byId("models", version.model_id)!;
-    if (!model.base_model || model.base_model !== base.base_model)
-      deny("base_model_mismatch", `The adapter is for ${model.base_model}; the endpoint serves ${base.base_model}`, 409);
-    let auto = false;
-    try { checkDeployable(model); auto = Sv.checkDeployableStage(version, Sv.settingsFor(project)); } catch (e) { Sv.raise(e); }
-    if (find("inference_lora_adapters", (a) => a.endpoint_id === endpoint.id && a.name === body.name && a.status === "loaded"))
-      deny("already_exists", "An adapter with this name is loaded on the endpoint", 409);
-    const a = insert("inference_lora_adapters", { id: uuid(), organisation_id: project.organisation_id, project_id: project.id, endpoint_id: endpoint.id,
-      model_version_id: version.id, name: body.name, model_name: `${endpoint.model_name}:${body.name}`, status: "loaded", created_by: u.email, created_at: stamp() });
-    A.loadAdapter(endpoint.external_id, body.name, version.artifact_uri);
-    dp().adapters[a.model_name] = { adapter_id: a.id, endpoint_id: endpoint.id, organisation_id: project.organisation_id, project_id: project.id };
-    if (auto) P.audit(u, "model_version.stage", version.id, { before: "candidate", after: "approved", reason: "require_eval_gate is off" });
-    P.audit(u, "inference.adapter.load", a.id, { after: adapterOut(a) });
-    return adapterOut(a);
+    return loadAdapterFor(u, pid, body);
   }, 201);
   R.del(`${B}/adapters/{adapter_id}`, (r) => {
     const u = P.currentUser(r); const pid = pq(r); r.check();
