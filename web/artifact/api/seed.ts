@@ -219,6 +219,10 @@ export async function seedD2(handle: Handle, opts: { supportAssistant?: string |
   if (opts.supportAssistant) await call("PUT", `/v1/projects/${opts.supportAssistant}/services`, { json: { services: ALL_SERVICES } });
   await call("POST", "/v1/internal/bare-metal/reconcile", { operator: true, json: {} });
   await call("POST", "/v1/internal/platform/reconcile", { operator: true, json: {} });
+  // Managed clusters in platform-lab, so the Clusters screen has a Kubernetes and a Slurm cluster to manage.
+  const lq = { project_id: lab.id };
+  await call("POST", "/v1/platform/clusters", { params: lq, json: { name: "lab-k8s", shape: "k8s-h200-small" } });
+  await call("POST", "/v1/platform/clusters", { params: lq, json: { name: "lab-slurm", shape: "slurm-h100-small" } });
   let myLab = null;
   if (opts.myLab !== false)
     myLab = await call("POST", "/v1/projects", { json: { name: "my-lab", cluster_id: cluster.id, gpu_quota: 8, services: ALL_SERVICES } });

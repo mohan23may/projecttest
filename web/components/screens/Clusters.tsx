@@ -15,6 +15,10 @@ export default function Clusters() {
   const list = useLoad(() => api<{ items: PlatformCluster[] }>(`/v1/platform/clusters${q}`), [q]);
   const cat = useLoad(() => api<Catalogue>("/v1/platform/catalogue"), []);
   const regions = useLoad(() => api<Regions>("/v1/platform/regions"), []);
+  // The organisation's shared clusters this project is placed on (a namespace each), as well as the managed ones it created.
+  const shared = useLoad(() => api<{ id: string; name: string; type: string; gpu_type: string; gpu_count: number; status: string }[]>("/v1/clusters"), []);
+  const managedNames = new Set((list.data?.items ?? []).map((c) => c.name));
+  const placed = (project.clusters ?? []).filter((pc) => !managedNames.has(pc.name)).map((pc) => ({ ...pc, info: shared.data?.find((c) => c.id === pc.id) }));
   const act = useAction(list.reload);
   const canFor = (type: string) => can(type === "slurm" ? "slurm" : "k8s", "create");
   const shapes = (cat.data?.cluster_shapes ?? []).filter((s) => canFor(s.type));
@@ -41,12 +45,20 @@ export default function Clusters() {
       <PageHeader title="Clusters" subtitle="Managed Kubernetes and Slurm clusters from the catalogue's shapes. Upgrades keep the previous version for rollback."
         actions={shapes.length > 0 && <Button icon="plus" onClick={() => setCreating(true)}>New cluster</Button>} />
       <ErrorBox error={list.error || cat.error || (creating || manage ? null : act.error)} />
-      <Section title="Clusters in this project">
-        {list.loading ? <Loading /> : <Table rows={list.data?.items ?? []} caption="Clusters" onRowClick={setManage}
-          empty={<EmptyState icon="cluster" title="No clusters yet" text="Create managed Kubernetes or Slurm from a catalogue shape; scale, upgrade and fail over from here."
+      {!list.loading && placed.length > 0 && <Section title="Shared cluster this project runs on" description="The organisation's cluster where this project's deployments and jobs run, in their own namespace.">
+        <Table rows={placed} caption="Shared clusters" columns={[
+          { label: "Cluster", render: (c) => <><p className="font-medium text-ink">{c.name}</p><p className="text-xs text-muted">{c.info?.type ?? "kubernetes"} · shared</p></> },
+          { label: "GPUs", render: (c) => c.info ? `${c.info.gpu_count} × ${c.info.gpu_type}` : "—" },
+          { label: "Namespace", render: (c) => <code className="text-xs">{c.namespace}</code> },
+          { label: "Status", render: (c) => c.info ? <Badge value={c.info.status} /> : "—" },
+        ]} />
+      </Section>}
+      <Section title="Managed clusters in this project">
+        {list.loading ? <Loading /> : <Table rows={list.data?.items ?? []} caption="Managed clusters" onRowClick={setManage}
+          empty={<EmptyState icon="cluster" title="No managed clusters yet" text="Create managed Kubernetes or Slurm from a catalogue shape; scale, upgrade and fail over from here."
             action={shapes.length ? <Button icon="plus" onClick={() => setCreating(true)}>New cluster</Button> : undefined} />} columns={[
           { label: "Cluster", render: (c) => <><p className="font-medium text-ink">{c.name}</p><p className="text-xs text-muted">{c.shape} · {c.type}</p></> },
-          { label: "Size", render: (c) => `${c.nodes} nodes · ${c.gpus} × ${c.gpu_type}` },
+          { label: "Size", render: (c) => `${c.nodes} ${c.nodes === 1 ? "node" : "nodes"} · ${c.gpus} × ${c.gpu_type}` },
           { label: "Version", render: (c) => <>{c.version}{c.previous_version && <p className="text-xs text-muted">previous {c.previous_version}</p>}</> },
           { label: "Region", render: (c) => <>{c.region}<p className="text-xs text-muted">control plane {c.control_plane_region}</p></> },
           { label: "Status", render: (c) => <Badge value={c.status} /> },
@@ -79,7 +91,7 @@ export default function Clusters() {
       {manage && (() => { const c = list.data?.items.find((x) => x.id === manage.id) ?? manage; return (
         <SideSheet title={c.name} subtitle={`${c.shape} · ${c.type} · created ${when(c.created_at)}`} onClose={() => setManage(null)}>
           <ErrorBox error={act.error} />
-          <KeyValue items={[["Status", <Badge key="s" value={c.status} />], ["Size", `${c.nodes} nodes · ${c.gpus} × ${c.gpu_type}`],
+          <KeyValue items={[["Status", <Badge key="s" value={c.status} />], ["Size", `${c.nodes} ${c.nodes === 1 ? "node" : "nodes"} · ${c.gpus} × ${c.gpu_type}`],
             ["Version", `${c.version}${c.previous_version ? ` (previous ${c.previous_version})` : ""}`], ["Region", `${c.region} · control plane ${c.control_plane_region}`], ["Created by", c.created_by]]} />
           {canFor(c.type) && c.status !== "deleted" && <div className="mt-6"><h3 className="mb-3 text-[13px] font-semibold">Change</h3>
             <ClusterActions c={c} busy={act.busy} newer={newer(c.version)}
