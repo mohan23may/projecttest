@@ -60,6 +60,13 @@ when none is known). With 89 or more days of history a trend is added: half the 
 oldest 30-day bucket, per month; with 60 to 89 days, the change between the newest two. With less, the baseline is
 held flat and `data_gaps` says so (`trend`).
 
+**Ordered capacity.** A managed cluster still provisioning (the ClusterAdapter's status) and a bare-metal allocation
+awaiting acceptance count in full in the run rate (nodes × GPUs per node) from the moment they are ordered, because they
+are committed spend; their metered lines are left out until then so nothing counts twice. The forecast therefore does
+not move when they start to be metered. The response lists them in `provisioning` (resource, kind, GPU type, GPUs,
+region, status, project), an assumption names them, and the console shows "Includes N GPUs still provisioning" under
+the callout, with the detail in a tooltip.
+
 **Pipeline.** An item counts in month *k* when *k* is between its start and its end (ongoing items never end;
 repeating items count for their duration every N months).
 

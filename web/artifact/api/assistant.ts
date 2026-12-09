@@ -927,10 +927,17 @@ function stateOf(sid: string, ctx: Ctx): State {
       const items = tb.demand();
       if (items === null) return [false, "", "The pipeline is not visible to you."];
       tb.cite("pipeline");
-      if (items.length) {
-        const stages = ["idea", "proposed", "approved", "committed"].filter((st) => items.some((i: Row) => i.stage === st))
-          .map((st) => `${items.filter((i: Row) => i.stage === st).length} ${st}`).join(", ");
-        return [true, `${plural(items.length, "demand item")} in this project (${stages}).`, ""];
+      // The forecast this workflow runs covers every project for an organisation admin: say so, with this project's share.
+      const f = tb.isAdmin ? tb.forecast() : null;
+      const scope: Row[] | null = f !== null && f.scope === "organisation" ? f.items : null;
+      const every: Row[] = scope ?? items;
+      if (every.length) {
+        const stages = ["idea", "proposed", "approved", "committed"].filter((st) => every.some((i: Row) => i.stage === st))
+          .map((st) => `${every.filter((i: Row) => i.stage === st).length} ${st}`).join(", ");
+        if (scope === null) return [true, `${plural(items.length, "demand item")} in this project (${stages}).`, ""];
+        const projects = new Set(scope.map((i: Row) => i.project_id)).size;
+        return [true, `${plural(scope.length, "demand item")} across ${plural(projects, "project")} (${items.length} in this project; ${stages}). ` +
+          "The forecast covers all of them.", ""];
       }
       return [false, "", "This project has no demand items yet."];
     }

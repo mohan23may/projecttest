@@ -290,3 +290,71 @@ def test_assistant_capacity_forecast_workflow(client, clock):
     dev = client.post("/v1/assistant/plan", json={"project_id": a["id"], "intent": "We need to plan GPUs for next quarter"}, headers=DEV).json()
     st = {s["id"]: s for s in dev["steps"]}
     assert st["forecast"]["status"] == "blocked" and st["pipeline"]["status"] == "done"
+
+
+# ------------------------------------------------------------------ capacity still provisioning
+
+def _forecast_at(t: float, **kw) -> dict:
+    """The forecast as an organisation admin sees it, with the clock at `t` (the mock clusters and metering share it)."""
+    from app import models
+    from app.db import SessionLocal
+    with SessionLocal() as s:
+        user = s.query(models.User).filter_by(email="admin@harbourbank.test").one()
+        return fc.build(s, user, now=datetime.fromtimestamp(t, timezone.utc), **kw)
+
+
+def test_provisioning_cluster_counts_in_the_run_rate_and_does_not_move_when_ready(client, clock):
+    _, a, b = setup_bank(client, {"H200": 16, "H100": 16})
+    clock.t = datetime.now(timezone.utc).timestamp()
+    r = client.post("/v1/platform/clusters", params=q(a), json={"name": "alpha-k8s", "shape": "k8s-h200-small"}, headers=ADMIN)
+    assert r.status_code == 201 and r.json()["status"] == "provisioning"
+    add(client, b, name="retrain", stage="proposed", gpu_count=16, start_month=month(2), duration_months=1)
+    at_load = _forecast_at(clock.t)
+    # Nothing is metered yet, but the 8 GPUs ordered are committed spend: they are the run rate.
+    assert [(p["name"], p["gpus"], p["status"], p["project"]) for p in at_load["provisioning"]] == [("alpha-k8s", 8.0, "provisioning", "alpha")]
+    alpha = next(p for p in at_load["projects"] if p["project"] == "alpha")
+    assert alpha["baseline"] == {"H200": 8}
+    assert any("includes 8 GPUs still provisioning" in x and "alpha-k8s" in x for x in at_load["assumptions"])
+    assert "still provisioning" in at_load["method"]["baseline"]
+    # 30 minutes on, the cluster is ready and metered: the same forecast, without the provisioning note.
+    clock.t += 1800
+    assert client.get(f"/v1/platform/clusters/{r.json()['id']}", params=q(a), headers=ADMIN).json()["status"] == "ready"
+    later = _forecast_at(clock.t)
+    assert later["provisioning"] == [] and not any("still provisioning" in x for x in later["assumptions"])
+    pick = lambda f: ([(s["gpu_type"], [(m["demand"]["p50"], m["demand"]["p90"], m["status"]) for m in s["months"]]) for s in f["series"]],
+                      [(s["gpu_type"], s["first_month"], s["peak_gap"], s["gpus_needed"]) for s in f["shortfalls"]],
+                      [(x["id"], x["title"], x["cost"]["amount"]) for x in f["recommendations"]])
+    assert pick(at_load) == pick(later)
+    h200 = next(x for x in at_load["series"] if x["gpu_type"] == "H200")["months"]
+    assert [m["demand"]["baseline"] for m in h200[:3]] == [8.0, 8.0, 8.0]
+    assert h200[2]["demand"]["p90"] == 24.0           # 8 provisioning + the retraining range, against a quota of 16
+
+
+def test_provisioning_capacity_is_tenant_isolated(client, clock):
+    from .platform_util import order
+    setup_bank(client, {"H200": 32})
+    clock.t = datetime.now(timezone.utc).timestamp()
+    _, nw = order(client, skus=("k8s-h200-node",), services=("k8s",))
+    p = new_project(client, nw, name="nw-lab", services=("k8s",), quota=8)
+    assert client.post("/v1/platform/clusters", params=q(p), json={"name": "nw-k8s", "shape": "k8s-h200-small"}, headers=nw).status_code == 201
+    mine = fc_get(client).json()
+    assert mine["provisioning"] == [] and all("nw-k8s" not in x for x in mine["assumptions"])
+    theirs = fc_get(client, headers=nw).json()
+    assert [x["name"] for x in theirs["provisioning"]] == ["nw-k8s"]
+
+
+def test_assistant_pipeline_step_counts_every_project_the_forecast_covers(client):
+    """The capacity workflow runs the organisation forecast for an admin: its pipeline step says so, with this project's share."""
+    _, a, b = setup_bank(client, {"H200": 32})
+    add(client, a, name="a1", stage="approved")
+    add(client, b, name="b1", stage="proposed")
+    add(client, b, name="b2", stage="idea")
+    r = client.post("/v1/assistant/plan", json={"project_id": a["id"], "intent": "We need to plan GPUs for next quarter"}, headers=ADMIN)
+    assert r.status_code == 200, r.text
+    pipe = next(s for s in r.json()["steps"] if s["id"] == "pipeline")
+    assert pipe["reason"] == ("3 demand items across 2 projects (1 in this project; 1 idea, 1 proposed, 1 approved). "
+                              "The forecast covers all of them.")
+    # A developer's forecast is the project's own: the step counts only that.
+    r = client.post("/v1/assistant/plan", json={"project_id": a["id"], "intent": "We need to plan GPUs for next quarter"}, headers=DEV)
+    pipe = next(s for s in r.json()["steps"] if s["id"] == "pipeline")
+    assert "across" not in pipe["reason"]

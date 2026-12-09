@@ -46,8 +46,11 @@ export default function ForecastPage() {
       {f.loading && !data ? <Loading rows={6} /> : data && <>
         {data.scope === "project" && <Note>You see this project&apos;s share of the forecast: its run rate and its pipeline. Supply, quotas,
           reservations and the organisation&apos;s totals are for organisation admins.</Note>}
-        {data.shortfalls.map((s) => <ShortfallNote key={s.gpu_type} s={s} />)}
-        {admin && !data.shortfalls.length && <Note>Supply covers the P50 demand in every month of the forecast.</Note>}
+        {current && short.get(current.gpu_type) ? <ShortfallNote s={short.get(current.gpu_type)!} />
+          : admin && current && <div role="status" data-testid="forecast-no-shortfall"><Note>No shortfall for {current.gpu_type} in this horizon.</Note></div>}
+        {(data.provisioning ?? []).length > 0 && <p className="mb-4 text-xs text-muted" data-testid="forecast-provisioning"
+          title={`${data.provisioning.map((p) => `${p.name}: ${p.gpus} × ${p.gpu_type}, ${p.project}`).join("; ")}. Ordered capacity counts as committed spend.`}>
+          Includes {n1(data.provisioning.reduce((n, p) => n + p.gpus, 0))} GPUs still provisioning ({data.provisioning.map((p) => p.name).join(", ")}).</p>}
         {current && <Panel className="mb-6" title={`${current.gpu_type} demand against supply`}
           description={admin ? `Quota ${current.quota}${current.quota_scope === "all" ? " (shared by every GPU type)" : ""} · pools in ${current.regions.join(", ")}: ${current.pool} GPUs`
             : "This project's demand"}>

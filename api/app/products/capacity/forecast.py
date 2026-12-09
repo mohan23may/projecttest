@@ -3,7 +3,9 @@
 Demand = baseline + pipeline.
 - Baseline: each project's run rate today, from the MeteringAdapter's GPU-hours (compute usage) over the last 30 days,
   divided by the hours it covers (up to 720). With 60 or more days of history a trend is added (the change between
-  30-day buckets, per month); with less, the baseline is held flat and the response says so.
+  30-day buckets, per month); with less, the baseline is held flat and the response says so. Capacity that is ordered
+  but not metered yet (a managed cluster still provisioning, bare-metal servers awaiting acceptance) is committed spend:
+  it counts at its full GPU count, so the forecast does not change when it finishes provisioning.
 - Pipeline: the projects' demand items active in the month, each weighted by its likelihood (P50), or by the rule of
   the P90 below. The scenario says which stages count: `committed`, `likely` (committed, approved, proposed) or `all`.
 - P50 = baseline + sum(likelihood x GPUs). P90 = baseline + every approved and committed item in full + the expected
@@ -54,7 +56,9 @@ METHOD = {
                "supply is reservations held plus on-demand headroom within the GPU quota, capped by the region pools.",
     "baseline": "Each project's GPU-hours in the last 30 days (MeteringAdapter compute usage; node-hours of bare-metal "
                 "servers count 8 GPUs) divided by the hours they cover, up to 720. With 60 or more days of history a "
-                "trend is added: the change per month between 30-day buckets. With less the baseline is held flat.",
+                "trend is added: the change per month between 30-day buckets. With less the baseline is held flat. "
+                "Capacity that is ordered or still provisioning (not metered yet) counts at its full GPU count: it is "
+                "committed spend.",
     "pipeline": "An item counts in a month when the month is between its start and its end (ongoing items never end; "
                 "repeating items count for their duration every N months). The scenario sets which stages count.",
     "p50": "Baseline + sum over the items of likelihood x GPUs.",
@@ -153,12 +157,42 @@ def _no_cost(basis: str, missing: str | None = None) -> dict:
 
 # ------------------------------------------------------------------ inputs
 
-def baselines(db: Session, org_id: str, now: datetime, default_region: str) -> tuple[dict, None, str | None]:
-    """Run rate per (project, GPU type, region) from the MeteringAdapter, with the history behind it.
-    Returns ({key: {"rate", "slope", "history_days"}}, {project: first usage}, data as of)."""
+def committed_unmetered(db: Session, org_id: str, regions: dict, default_region: str) -> list[dict]:
+    """Capacity the organisation has ordered that the metering system does not report yet: managed clusters still
+    provisioning (their state read from the ClusterAdapter, nothing written) and bare-metal allocations awaiting their
+    signed acceptance (billing starts there, B.5). Sorted by project, kind and name."""
+    from ..platform.adapters import get_clusters
+    out = []
+    adapter = get_clusters()
+    for d in db.scalars(select(pm.PlatformCluster).where(pm.PlatformCluster.organisation_id == org_id, pm.PlatformCluster.deleted_at.is_(None))):
+        c = db.get(core.Cluster, d.cluster_id)
+        if c is None or c.organisation_id != org_id or c.status == "deleted":
+            continue
+        try:
+            status = adapter.status(d.external_id)["status"] if d.external_id else c.status
+        except Exception:                         # the orchestration system is unreachable: the stored state
+            status = c.status
+        if status == "provisioning":
+            out.append({"project_id": d.project_id, "resource_id": c.id, "name": c.name, "kind": "cluster", "gpu_type": c.gpu_type,
+                        "gpus": float(d.node_count * d.gpus_per_node), "region": d.region, "status": "provisioning"})
+    for a in db.scalars(select(core.BareMetalAllocation).where(core.BareMetalAllocation.organisation_id == org_id,
+                                                               core.BareMetalAllocation.status == "allocated",
+                                                               core.BareMetalAllocation.accepted_at.is_(None))):
+        out.append({"project_id": a.project_id, "resource_id": a.id, "name": a.name, "kind": "bare_metal", "gpu_type": a.gpu_type,
+                    "gpus": float(a.nodes * a.gpus_per_node), "region": regions.get(a.id, default_region), "status": "awaiting_acceptance"})
+    out.sort(key=lambda x: (x["project_id"], x["kind"], x["name"]))
+    return out
+
+
+def baselines(db: Session, org_id: str, now: datetime, default_region: str) -> tuple[dict, list, str | None]:
+    """Run rate per (project, GPU type, region) from the MeteringAdapter, with the history behind it, plus capacity
+    that is ordered but not metered yet at its full GPU count.
+    Returns ({key: {"rate", "slope", "history_days"}}, [ordered capacity not metered yet], data as of)."""
     rep = get_metering().compute_usage(org_id, now - timedelta(days=90), now)
     regions = {a.resource_id: a.region for a in db.scalars(select(pm.Allocation).where(pm.Allocation.organisation_id == org_id)
                                                            .order_by(pm.Allocation.started_at))}
+    pending = committed_unmetered(db, org_id, regions, default_region)
+    pending_ids = {p["resource_id"] for p in pending}
     now_ts = now.timestamp()
     # Per resource first: its GPU-hours in three 30-day buckets and its first metered second in the window.
     acc: dict[tuple, dict] = {}
@@ -171,6 +205,8 @@ def baselines(db: Session, org_id: str, now: datetime, default_region: str) -> t
             continue
         parts = line.sku.split(".")
         if len(parts) < 2 or parts[0] not in ("gpu", "node"):
+            continue
+        if line.resource_id in pending_ids:     # counted below at its full size, whatever it has metered so far
             continue
         key = (line.project_id, parts[1], regions.get(line.resource_id, default_region), line.resource_id)
         a = acc.setdefault(key, {"b": [0.0, 0.0, 0.0], "first": now_ts})
@@ -189,6 +225,9 @@ def baselines(db: Session, org_id: str, now: datetime, default_region: str) -> t
         o["prev"] += a["b"][1] / 720
         o["old"] += a["b"][2] / 720
         o["history"] = max(o["history"], history)
+    for p in pending:
+        o = out.setdefault((p["project_id"], p["gpu_type"], p["region"]), {"rate": 0.0, "prev": 0.0, "old": 0.0, "history": 0.0})
+        o["rate"] += p["gpus"]
     for key, o in list(out.items()):
         slope = None
         if o["history"] >= 89 * DAY:
@@ -199,7 +238,7 @@ def baselines(db: Session, org_id: str, now: datetime, default_region: str) -> t
             del out[key]
             continue
         out[key] = {"rate": r2(o["rate"]), "slope": None if slope is None else r2(slope), "history_days": int(o["history"] // DAY)}
-    return out, None, rep.as_of.isoformat() if rep.as_of else None
+    return out, pending, rep.as_of.isoformat() if rep.as_of else None
 
 
 def utilisation_flags(db: Session, user, project_ids: list[str]) -> list[dict]:
@@ -247,9 +286,10 @@ def build(db: Session, user, *, horizon: int = 6, scenario: str = "likely", regi
     visible = set(projects) if admin else {project_id}
 
     # Demand inputs
-    base, _, as_of = baselines(db, org.id, now, cat.default_region)
+    base, pending, as_of = baselines(db, org.id, now, cat.default_region)
     cite("metering")
     base = {k: v for k, v in base.items() if k[0] in visible}
+    pending = [p for p in pending if p["project_id"] in visible and (gpu_type is None or p["gpu_type"] == gpu_type)]
     rows = list(db.scalars(select(DemandItem).where(DemandItem.organisation_id == org.id)))
     rows = [i for i in rows if i.project_id in visible]
     rows.sort(key=lambda i: (i.start_month, i.name, _utc(i.created_at).timestamp()))
@@ -398,17 +438,31 @@ def build(db: Session, user, *, horizon: int = 6, scenario: str = "likely", regi
     for s in series:
         for m in s["months"]:
             m.pop("_firm", None)
+    assumptions = list(ASSUMPTIONS)
+    if pending:
+        assumptions.append(pending_text(pending, names))
     return {"organisation_id": org.id, "scope": scope, "project_id": project_id if not admin else None,
             "generated_at": now.isoformat(), "data_as_of": as_of, "horizon": horizon, "scenario": scenario,
             "filters": {"region": region, "gpu_type": gpu_type}, "billing_mode": org.billing_mode,
             "currency": None if contract else "USD",
             "months": [{"month": month_key(k), "label": month_label(k)} for k in months],
-            "method": METHOD, "assumptions": ASSUMPTIONS + ([f"The quota of {org.gpu_quota_total} GPUs is shared by every GPU type without a quota of its own."]
+            "method": METHOD, "assumptions": assumptions + ([f"The quota of {org.gpu_quota_total} GPUs is shared by every GPU type without a quota of its own."]
                                                           if admin and any(s["quota_scope"] == "all" for s in series) else []),
             "series": series, "shortfalls": shortfalls, "projects": proj_out, "items": items_out,
+            "provisioning": [{**p, "project": names.get(p["project_id"])} for p in pending],
             "recommendations": recs,
             "data_gaps": [{"source": k, "reason": v} for k, v in sorted(gaps.items())],
             "citations": [{"id": k, "label": CITATIONS[k][0], "resource": CITATIONS[k][1], "page": CITATIONS[k][2]} for k in used]}
+
+
+def pending_text(pending: list[dict], names: dict) -> str:
+    """'The run rate includes 8 GPUs still provisioning: lab-k8s (8 x H200, platform-lab, provisioning). ...'"""
+    total = sum(p["gpus"] for p in pending)
+    what = "; ".join(f"{p['name']} ({num(p['gpus'])} x {p['gpu_type']}, {names.get(p['project_id'])}, "
+                     f"{p['status'].replace('_', ' ')})" for p in pending)
+    return (f"The run rate includes {plural(int(total) if total == int(total) else total, 'GPU')} still provisioning or "
+            f"awaiting acceptance: {what}. Ordered capacity counts in full from the day it is ordered, because it is "
+            "committed spend; the forecast does not change when it starts to be metered.")
 
 
 def item_out(i: DemandItem, names: dict | None = None) -> dict:

@@ -911,10 +911,18 @@ def state_of(sid: str, ctx: Ctx) -> tuple[bool, str, str]:
         if items is None:
             return False, "", "The pipeline is not visible to you."
         tb.cite("pipeline")
-        if items:
-            stages = ", ".join(f"{sum(i['stage'] == st for i in items)} {st}" for st in ("idea", "proposed", "approved", "committed")
-                               if any(i["stage"] == st for i in items))
-            return True, f"{_plural(len(items), 'demand item')} in this project ({stages}).", ""
+        # The forecast this workflow runs covers every project for an organisation admin: say so, with this project's share.
+        f = tb.forecast() if tb.is_admin else None
+        scope = f["items"] if f is not None and f["scope"] == "organisation" else None
+        every = scope if scope is not None else items
+        if every:
+            stages = ", ".join(f"{sum(i['stage'] == st for i in every)} {st}" for st in ("idea", "proposed", "approved", "committed")
+                               if any(i["stage"] == st for i in every))
+            if scope is None:
+                return True, f"{_plural(len(items), 'demand item')} in this project ({stages}).", ""
+            projects = len({i["project_id"] for i in scope})
+            return True, (f"{_plural(len(scope), 'demand item')} across {_plural(projects, 'project')} ({len(items)} in this "
+                          f"project; {stages}). The forecast covers all of them."), ""
         return False, "", "This project has no demand items yet."
     if sid == "pipeline-confirm":
         items = tb.demand()

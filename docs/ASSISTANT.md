@@ -175,7 +175,9 @@ are in a live region, and Escape (outside the text box) or Alt+Shift+A closes th
 ## Demo data
 
 The capacity pipeline (docs/FORECAST.md) makes "Will we have enough H200s for the projects in the pipeline?" plan the
-`capacity-forecast` workflow with H200 short in the forecast; the action step offers raising the H200 quota and
+`capacity-forecast` workflow with H200 short in the forecast. For an organisation admin the pipeline step counts
+every project's items, because the forecast it runs does ("4 demand items across 3 projects (1 in this project; …)");
+a developer's counts the project's own; the action step offers raising the H200 quota and
 reserving 8 x H200 (both recommended by the forecast; the first is marked) and releasing idle H200. Its **Use this**
 opens the reservation form with region, GPU type, GPUs, months and start month filled in.
 

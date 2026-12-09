@@ -5,7 +5,7 @@ import * as A from "./adapters";
 import { bool, deny, HttpError, int, iso, num as numQ, obj, opt, Req, Router, Row, str, uuid, VError, wall } from "./core";
 import { utilisationOf } from "./fleet";
 import * as P from "./perm";
-import { catalogue, catRegion, tenantQuota } from "./platform";
+import { catalogue, catRegion, cStatus, tenantQuota } from "./platform";
 import { byId, insert, remove, where } from "./state";
 import { stamp } from "./time";
 
@@ -56,7 +56,9 @@ const METHOD = {
     "supply is reservations held plus on-demand headroom within the GPU quota, capped by the region pools.",
   baseline: "Each project's GPU-hours in the last 30 days (MeteringAdapter compute usage; node-hours of bare-metal " +
     "servers count 8 GPUs) divided by the hours they cover, up to 720. With 60 or more days of history a " +
-    "trend is added: the change per month between 30-day buckets. With less the baseline is held flat.",
+    "trend is added: the change per month between 30-day buckets. With less the baseline is held flat. " +
+    "Capacity that is ordered or still provisioning (not metered yet) counts at its full GPU count: it is " +
+    "committed spend.",
   pipeline: "An item counts in a month when the month is between its start and its end (ongoing items never end; " +
     "repeating items count for their duration every N months). The scenario sets which stages count.",
   p50: "Baseline + sum over the items of likelihood x GPUs.",
@@ -113,12 +115,33 @@ const noCost = (basis: string, missing: string | null = null) => ({ amount: null
 
 type Base = { rate: number; slope: number | null; history_days: number };
 
-// Run rate per (project, GPU type, region) from the MeteringAdapter, keyed "project|gpu|region".
-function baselines(orgId: string, now: number, defaultRegion: string): [Map<string, Base>, string | null] {
+// Capacity the organisation has ordered that metering does not report yet (forecast.py committed_unmetered): managed
+// clusters still provisioning, and bare-metal allocations awaiting their signed acceptance.
+function committedUnmetered(orgId: string, regions: Record<string, string>, defaultRegion: string): Row[] {
+  const out: Row[] = [];
+  for (const d of where("platform_clusters", (x) => x.organisation_id === orgId && x.deleted_at == null)) {
+    const c = byId("clusters", d.cluster_id);
+    if (!c || c.organisation_id !== orgId || c.status === "deleted") continue;
+    const status = d.external_id ? cStatus(d.external_id).status : c.status;
+    if (status === "provisioning")
+      out.push({ project_id: d.project_id, resource_id: c.id, name: c.name, kind: "cluster", gpu_type: c.gpu_type,
+        gpus: d.node_count * d.gpus_per_node, region: d.region, status: "provisioning" });
+  }
+  for (const a of where("bare_metal_allocations", (x) => x.organisation_id === orgId && x.status === "allocated" && x.accepted_at == null))
+    out.push({ project_id: a.project_id, resource_id: a.id, name: a.name, kind: "bare_metal", gpu_type: a.gpu_type,
+      gpus: a.nodes * a.gpus_per_node, region: regions[a.id] ?? defaultRegion, status: "awaiting_acceptance" });
+  return out.sort((x, y) => cmpTuple([x.project_id, x.kind, x.name], [y.project_id, y.kind, y.name]));
+}
+
+// Run rate per (project, GPU type, region) from the MeteringAdapter, keyed "project|gpu|region", plus capacity that is
+// ordered but not metered yet at its full GPU count.
+function baselines(orgId: string, now: number, defaultRegion: string): [Map<string, Base>, Row[], string | null] {
   const rep = A.computeUsage(orgId, now - 90 * DAY, now);
   const regions: Record<string, string> = {};
   for (const a of where("platform_allocations", (x) => x.organisation_id === orgId).sort((x, y) => x.started_at - y.started_at))
     regions[a.resource_id] = a.region;
+  const pending = committedUnmetered(orgId, regions, defaultRegion);
+  const pendingIds = new Set(pending.map((p) => p.resource_id));
   const acc = new Map<string, { key: string[]; b: number[]; first: number }>();
   for (const line of rep.lines) {
     let gpuS: number;
@@ -127,6 +150,7 @@ function baselines(orgId: string, now: number, defaultRegion: string): [Map<stri
     else continue;
     const parts = line.sku.split(".");
     if (parts.length < 2 || !["gpu", "node"].includes(parts[0])) continue;
+    if (pendingIds.has(line.resource_id)) continue;     // counted below at its full size
     const key = [line.project_id, parts[1], regions[line.resource_id] ?? defaultRegion, line.resource_id];
     const k = JSON.stringify(key);
     let a = acc.get(k);
@@ -146,6 +170,12 @@ function baselines(orgId: string, now: number, defaultRegion: string): [Map<stri
     o.old += a.b[2] / 720;
     o.history = Math.max(o.history, history);
   }
+  for (const p of pending) {
+    const k3 = [p.project_id, p.gpu_type, p.region].join("|");
+    let o = sums.get(k3);
+    if (!o) { o = { rate: 0, prev: 0, old: 0, history: 0 }; sums.set(k3, o); }
+    o.rate += p.gpus;
+  }
   const out = new Map<string, Base>();
   for (const [k, o] of sums) {
     let slope: number | null = null;
@@ -154,7 +184,7 @@ function baselines(orgId: string, now: number, defaultRegion: string): [Map<stri
     if (o.rate <= 0 && !slope) continue;
     out.set(k, { rate: r2(o.rate), slope: slope === null ? null : r2(slope), history_days: Math.floor(o.history / DAY) });
   }
-  return [out, rep.as_of ? A.pyIso(rep.as_of) : null];
+  return [out, pending, rep.as_of ? A.pyIso(rep.as_of) : null];
 }
 
 function utilisationFlags(user: Row, projectIds: string[]): Row[] {
@@ -202,9 +232,10 @@ export function build(user: Row, o: Opts, now = wall()): Row {
   const names: Record<string, string> = Object.fromEntries(projects.map((p) => [p.id, p.name]));
   const visible = new Set(admin ? projects.map((p) => p.id) : [o.project_id]);
 
-  const [base0, asOf] = baselines(org.id, now, cat.default_region);
+  const [base0, pending0, asOf] = baselines(org.id, now, cat.default_region);
   cite("metering");
   const base = new Map([...base0].filter(([k]) => visible.has(k.split("|")[0])));
+  const pending = pending0.filter((p) => visible.has(p.project_id) && (!o.gpu_type || p.gpu_type === o.gpu_type));
   const baseRows = [...base].map(([k, v]) => { const [pid, g, reg] = k.split("|"); return { pid, g, reg, v }; });
   const rows = where("capacity_demand", (i) => i.organisation_id === org.id && visible.has(i.project_id))
     .sort((a, b) => cmpTuple([a.start_month, a.name, a.created_at], [b.start_month, b.name, b.created_at]));
@@ -337,11 +368,19 @@ export function build(user: Row, o: Opts, now = wall()): Row {
   return { organisation_id: org.id, scope, project_id: !admin ? o.project_id : null, generated_at: A.pyIso(now), data_as_of: asOf,
     horizon: o.horizon, scenario: o.scenario, filters: { region: o.region, gpu_type: o.gpu_type }, billing_mode: org.billing_mode,
     currency: contract ? null : "USD", months: months.map((k) => ({ month: monthKey(k), label: monthLabel(k) })), method: METHOD,
-    assumptions: [...ASSUMPTIONS, ...(admin && series.some((s) => s.quota_scope === "all")
+    assumptions: [...ASSUMPTIONS, ...(pending.length ? [pendingText(pending, names)] : []), ...(admin && series.some((s) => s.quota_scope === "all")
       ? [`The quota of ${org.gpu_quota_total} GPUs is shared by every GPU type without a quota of its own.`] : [])],
-    series, shortfalls, projects: projOut, items: itemsOut, recommendations: recs,
+    series, shortfalls, projects: projOut, items: itemsOut, provisioning: pending.map((p) => ({ ...p, project: names[p.project_id] ?? null })),
+    recommendations: recs,
     data_gaps: Object.keys(gaps).sort(cmp).map((k) => ({ source: k, reason: gaps[k] })),
     citations: used.map((k) => ({ id: k, label: CITATIONS[k][0], resource: CITATIONS[k][1], page: CITATIONS[k][2] })) };
+}
+
+function pendingText(pending: Row[], names: Record<string, string>): string {
+  const total = pending.reduce((n, p) => n + p.gpus, 0);
+  const what = pending.map((p) => `${p.name} (${num(p.gpus)} x ${p.gpu_type}, ${names[p.project_id] ?? null}, ${p.status.replace(/_/g, " ")})`).join("; ");
+  return `The run rate includes ${plural(total, "GPU")} still provisioning or awaiting acceptance: ${what}. Ordered capacity counts in ` +
+    "full from the day it is ordered, because it is committed spend; the forecast does not change when it starts to be metered.";
 }
 
 // ------------------------------------------------------------------ recommendations

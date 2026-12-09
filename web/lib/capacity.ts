@@ -31,6 +31,8 @@ export type Forecast = { organisation_id: string; scope: "organisation" | "proje
   shortfalls: Shortfall[]; projects: { project_id: string; project: string | null; baseline: Record<string, number>; trend: Record<string, number>;
     history_days: number | null; items: number }[];
   items: (DemandItem & { included: boolean; by_month: number[] })[]; recommendations: Recommendation[];
+  provisioning: { project_id: string; project: string | null; resource_id: string; name: string; kind: "cluster" | "bare_metal"; gpu_type: string;
+    gpus: number; region: string; status: "provisioning" | "awaiting_acceptance" }[];
   data_gaps: { source: string; reason: string }[]; citations: { id: string; label: string; resource: string; page: string }[] };
 
 // "Dec 2026" for "2026-12".
