@@ -268,6 +268,22 @@ export function StatTile({ label, value, note, icon }: { label: string; value: R
 
 export const inputCls = "mt-1.5 block h-9 w-full rounded-lg border border-line bg-white px-3 text-[13px] text-ink shadow-sm placeholder:text-slate-400 focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/20 disabled:bg-slate-50";
 
+// A whole-number field. Empty is allowed while typing (the caller gets ""), leading zeros are dropped ("04" reads 4)
+// and anything but digits is ignored. It keeps its own text, so clearing it and typing does not show a stale value.
+export function NumberInput({ value, onChange, ...rest }: { value: number | ""; onChange: (v: number | "") => void } &
+  Omit<React.InputHTMLAttributes<HTMLInputElement>, "value" | "onChange" | "type">) {
+  const [text, setText] = useState(value === "" ? "" : String(value));
+  useEffect(() => {
+    if ((text === "" ? "" : Number(text)) !== value) setText(value === "" ? "" : String(value));
+  }, [value]); // eslint-disable-line react-hooks/exhaustive-deps
+  return <input {...rest} type="text" inputMode="numeric" pattern="[0-9]*" value={text}
+    onChange={(e) => {
+      const t = e.target.value.replace(/\D/g, "").replace(/^0+(?=\d)/, "");
+      setText(t);
+      onChange(t === "" ? "" : Number(t));
+    }} />;
+}
+
 // `suggested`: the value came from the assistant's draft (docs/ASSISTANT.md). It is only a suggestion: the page's own
 // button still commits it.
 export function Field({ label, htmlFor, hint, children, suggested }: { label: string; htmlFor: string; hint?: React.ReactNode; children: React.ReactNode;

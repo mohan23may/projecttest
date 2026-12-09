@@ -5,7 +5,7 @@ import { useState } from "react";
 import { api, Project, signOut } from "@/lib/api";
 import { useUser } from "@/lib/useUser";
 import { useLoad } from "@/lib/useLoad";
-import { Badge, Button, Card, ErrorBox, Field, inputCls, Loading, PageHeader, Table, Tag } from "@/components/ui";
+import { Badge, Button, Card, ErrorBox, Field, inputCls, Loading, NumberInput, PageHeader, Table, Tag } from "@/components/ui";
 import { Icon, Logo } from "@/components/icons";
 import { requestAssistant } from "@/components/Assistant";
 import type { Workflows } from "@/lib/assistant";
@@ -20,7 +20,7 @@ function NewProject({ onCreated }: { onCreated: (p: Project) => void }) {
   const groups = useLoad(() => api<{ id: string; name: string }[]>("/v1/groups"), []);
   const plan = useLoad(() => api<Entitlement[]>("/v1/organisation/entitlements"), []);
   const [name, setName] = useState("my-lab");
-  const [quota, setQuota] = useState(8);
+  const [quota, setQuota] = useState<number | "">(8);
   // Every entitled service starts ticked; the admin unticks what the project does not need.
   const [unticked, setUnticked] = useState<string[]>([]);
   // The cluster the project runs on: the shared serving cluster unless the admin picks another.
@@ -49,10 +49,10 @@ function NewProject({ onCreated }: { onCreated: (p: Project) => void }) {
       <ErrorBox error={err || clusters.error || groups.error || plan.error} />
       <div className="grid gap-4 sm:grid-cols-[2fr_1fr_1.5fr_auto] sm:items-end">
         <Field label="Name" htmlFor="pname"><input id="pname" className={inputCls} value={name} onChange={(e) => setName(e.target.value)} /></Field>
-        <Field label="GPU quota" htmlFor="pquota"><input id="pquota" type="number" min={1} className={inputCls} value={quota} onChange={(e) => setQuota(Number(e.target.value))} /></Field>
+        <Field label="GPU quota" htmlFor="pquota"><NumberInput id="pquota" className={inputCls} value={quota} onChange={setQuota} /></Field>
         <Field label="Cluster" htmlFor="pcluster"><select id="pcluster" className={inputCls} value={clusterId} onChange={(e) => setPicked(e.target.value)}>
           {(clusters.data ?? []).map((c) => <option key={c.id} value={c.id}>{c.name} · {c.gpu_type}</option>)}</select></Field>
-        <Button onClick={create} disabled={name.length < 2 || !clusterId || !plan.data}>Create</Button>
+        <Button onClick={create} disabled={name.length < 2 || !clusterId || !plan.data || quota === "" || quota < 1}>Create</Button>
       </div>
       <fieldset className="mt-5">
         <legend className="text-[13px] font-medium">Services <span className="font-normal text-muted">· {services.length} of {entitled.length} in your plan</span></legend>
