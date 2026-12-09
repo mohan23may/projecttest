@@ -1,0 +1,29 @@
+# Envoy AI Gateway (ai-gateway-helm v1.3.0). Request tracing is prompt-safe (CLAUDE.md rule 7, docs/SERVING.md, Tracing):
+# the external processor exports spans over OTLP to the OpenTelemetry collector (which drops prompt attributes and
+# forwards to Jaeger), uses the OpenTelemetry GenAI semantic conventions, and records no message content.
+# Env names from site/docs/capabilities/observability/tracing.md and the chart's extProc.extraEnvVars at tag v1.3.0.
+# tests/test_tracing_prompt_safety.py fails if any of these is removed or turned around.
+extProc:
+  extraEnvVars:
+    - name: OTEL_EXPORTER_OTLP_ENDPOINT
+      value: http://opentelemetry-collector.monitoring.svc:4317   # the collector Service (service.enabled, node-local)
+    - name: OTEL_SERVICE_NAME
+      value: ai-gateway
+    - name: OTEL_METRICS_EXPORTER
+      value: none               # gateway metrics are scraped by Prometheus, not pushed
+    # GenAI semantic conventions (gen_ai.*) instead of the default OpenInference attributes.
+    - name: AI_GATEWAY_TRACING_SEMCONV
+      value: gen_ai
+    # Under gen_ai, message content is opt-in: keep it off explicitly.
+    - name: OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT
+      value: "false"
+    # The OpenInference switches apply only to the openinference convention; set as well, in case the convention is
+    # ever changed back, so inputs and outputs stay hidden.
+    - name: OPENINFERENCE_HIDE_INPUTS
+      value: "true"
+    - name: OPENINFERENCE_HIDE_OUTPUTS
+      value: "true"
+    - name: OPENINFERENCE_HIDE_EMBEDDINGS_TEXT
+      value: "true"
+  # Debug logs can print request bodies: redact them if anyone turns logLevel to debug.
+  enableRedaction: true

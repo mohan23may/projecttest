@@ -396,6 +396,16 @@
           "source": {
             "$ref": "#/components/schemas/SourceIn"
           },
+          "speculative": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SpeculativeIn"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "tier": {
             "pattern": "^(serverless|dedicated|shared|bare_metal)$",
             "title": "Tier",
@@ -1850,6 +1860,12 @@
             "title": "Billing Mode",
             "type": "string"
           },
+          "connectivity": {
+            "default": "connected",
+            "pattern": "^(connected|airgapped)$",
+            "title": "Connectivity",
+            "type": "string"
+          },
           "customer_name": {
             "maxLength": 120,
             "minLength": 2,
@@ -1888,6 +1904,12 @@
             "default": false,
             "title": "Sovereign",
             "type": "boolean"
+          },
+          "tenancy": {
+            "default": "shared",
+            "pattern": "^(shared|dedicated)$",
+            "title": "Tenancy",
+            "type": "string"
           }
         },
         "required": [
@@ -2029,6 +2051,16 @@
           },
           "source": {
             "$ref": "#/components/schemas/SourceIn"
+          },
+          "speculative": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SpeculativeIn"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "tier": {
             "pattern": "^(serverless|dedicated|shared|bare_metal)$",
@@ -2938,6 +2970,43 @@
           }
         },
         "title": "SovereigntyIn",
+        "type": "object"
+      },
+      "SpeculativeIn": {
+        "additionalProperties": false,
+        "description": "Speculative decoding on a dedicated vLLM deployment (chart engine.speculative, vLLM --speculative-config).",
+        "properties": {
+          "draft_model": {
+            "anyOf": [
+              {
+                "maxLength": 300,
+                "minLength": 3,
+                "pattern": "^[A-Za-z0-9][\\w./:-]*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Draft Model"
+          },
+          "method": {
+            "pattern": "^(ngram|eagle3|mtp)$",
+            "title": "Method",
+            "type": "string"
+          },
+          "num_speculative_tokens": {
+            "default": 3,
+            "maximum": 8.0,
+            "minimum": 1.0,
+            "title": "Num Speculative Tokens",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "method"
+        ],
+        "title": "SpeculativeIn",
         "type": "object"
       },
       "TelemetryIn": {

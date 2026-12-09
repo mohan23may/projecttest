@@ -1,7 +1,7 @@
 {{- if .Values.autoscaling.enabled }}
 {{- $a := .Values.autoscaling }}
 {{- $sel := printf "namespace=%q,model_name=%q" .Release.Namespace (include "vllm.servedName" .) }}
-# A1.2 / A1.16: scale on vLLM queue depth and p95 time to first token read from Prometheus. With scaleToZero the
+# A1.2 / A1.16: scale on the engine's queue depth and p95 time to first token read from Prometheus. With scaleToZero the
 # endpoint idles at zero replicas and wakes on gateway traffic; P6 (perf/k6/p6-step-load-cold-start.js) measures the
 # cold start and scale-out time.
 apiVersion: keda.sh/v1alpha1
@@ -35,7 +35,7 @@ spec:
       metricType: AverageValue
       metadata:
         serverAddress: {{ $a.prometheusAddress }}
-        query: sum(vllm:num_requests_waiting{ {{- $sel -}} }) or vector(0)
+        query: sum({{ include "vllm.queueMetric" . }}{ {{- $sel -}} }) or vector(0)
         threshold: {{ $a.waitingRequestsPerReplica | quote }}
         activationThreshold: "0"
     - type: prometheus
@@ -43,7 +43,7 @@ spec:
       metricType: Value
       metadata:
         serverAddress: {{ $a.prometheusAddress }}
-        query: histogram_quantile(0.95, sum by (le) (rate(vllm:time_to_first_token_seconds_bucket{ {{- $sel -}} }[2m]))) or vector(0)
+        query: histogram_quantile(0.95, sum by (le) (rate({{ include "vllm.ttftMetric" . }}{ {{- $sel -}} }[2m]))) or vector(0)
         threshold: {{ $a.ttftP95Seconds | quote }}
         activationThreshold: {{ $a.ttftP95Seconds | quote }}
     {{- if $a.scaleToZero }}

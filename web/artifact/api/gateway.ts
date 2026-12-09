@@ -10,6 +10,7 @@ import { guardrailsFor, setGuardrails } from "./inference";
 import * as P from "./perm";
 import { find, insert, remove, where } from "./state";
 import { stamp } from "./time";
+import { sha256 } from "./hash";
 
 const SERVICES = ["inference", "serverless"];
 const TIERS = ["standard", "priority", "background"];
@@ -200,7 +201,9 @@ export function register(R: Router) {
     const user = P.currentUser(r); const pid = r.q("project_id"); r.check();
     const [project] = P.requireAny(user, pid, "read", SERVICES);
     const row = rowOf(user, project);
-    return { config_yml: renderConfig(Rails.merged(row ? row.config : {})) };
+    const cfg = Rails.merged(row ? row.config : {}), yml = renderConfig(cfg);
+    // config_id: the directory the NeMo Guardrails server loads this config from (adapters/guardrails.py config_id).
+    return { config_yml: yml, config_id: "rails-" + sha256(yml).slice(0, 16) };
   });
 
   // ---- analytics and overview ----

@@ -10,6 +10,7 @@ that the image and chart versions match app/config.py, and compares `render` wit
 api/tests/fixtures/serving/ (scripts/check-serving-parity.sh regenerates and compares them where Helm is installed).
 """
 import copy
+import json
 from decimal import Decimal
 
 from ... import config
@@ -25,9 +26,15 @@ DEFAULTS: dict = {
     "gpu": {"product": "NVIDIA-H100-80GB-HBM3", "count": 1},
     "resources": {"limits": {"memory": "64Gi"}, "requests": {"cpu": "8", "memory": "48Gi"}},
     "shmSize": "16Gi",
-    "engine": {"port": 8000, "tensorParallelSize": 1, "pipelineParallelSize": 1, "maxModelLen": 8192,
+    "engine": {"runtime": "vllm", "port": 8000, "tensorParallelSize": 1, "pipelineParallelSize": 1, "maxModelLen": 8192,
                "gpuMemoryUtilization": 0.90, "maxNumSeqs": 256, "dtype": "auto", "quantization": "", "kvCacheDtype": "auto",
-               "prefixCaching": True, "chunkedPrefill": True, "extraArgs": []},
+               "prefixCaching": True, "chunkedPrefill": True, "extraArgs": [],
+               "speculative": {"method": "", "numSpeculativeTokens": 3, "draftModel": "", "promptLookupMin": 2, "promptLookupMax": 4},
+               "expertParallel": {"enabled": False, "dataParallelSize": 1}},
+    "sglang": {"image": {"repository": config.SGLANG_IMAGE_REPOSITORY, "tag": config.SGLANG_VERSION}},
+    "tracing": {"enabled": False, "otlpEndpoint": "http://$(HOST_IP):4317", "detailedTraces": []},
+    "disaggregation": {"enabled": False, "role": "prefill", "kvConnector": "NixlConnector", "sideChannelPort": 5600,
+                       "lwsVersion": "v1.1.0", "rdma": {"enabled": False, "resourceName": "rdma/rdma_shared_device_a"}},
     "lora": {"enabled": False, "maxLoras": 4, "maxLoraRank": 16, "maxCpuLoras": 32, "adapters": [], "runtimeUpdates": False},
     "streamer": {"enabled": False, "concurrency": 16, "s3Endpoint": "https://s3.storage.platform.example",
                  "credentialsSecret": "model-store-s3"},
@@ -105,6 +112,31 @@ def go(v) -> str:
     return "" if v is None else str(v)
 
 
+def _gojson(v) -> str:
+    """Sprig's toJson (Go encoding/json): keys sorted, no spaces, float64 numbers, <, > and & escaped."""
+    def norm(x):
+        if isinstance(x, bool) or x is None or isinstance(x, str):
+            return x
+        if isinstance(x, (int, float)):
+            f = float(x)
+            return int(f) if f.is_integer() and abs(f) < 1e21 else f
+        if isinstance(x, dict):
+            return {k: norm(val) for k, val in x.items()}
+        return [norm(i) for i in x]
+    out = json.dumps(norm(v), sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    return out.replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")
+
+
+def _semver_at_least(version: str, minimum: tuple[int, int, int]) -> bool:
+    """semverCompare ">=x.y.z" for plain release versions (a leading v is allowed)."""
+    parts = str(version).lstrip("v").split("-")[0].split(".")
+    try:
+        nums = tuple(int(x) for x in (parts + ["0", "0"])[:3])
+    except ValueError:
+        raise ChartError(f"disaggregation.lwsVersion {version!r} is not a version")
+    return nums >= minimum
+
+
 def _gostr(s: str) -> str:
     """printf "%q" for the plain strings used in label selectors."""
     return '"' + s.replace("\\", "\\\\").replace('"', '\\"') + '"'
@@ -134,7 +166,72 @@ class _Ctx:
     def hostname(self) -> str:
         return self.v["gateway"]["hostname"] or f"{self.fullname}.inference.platform.example"
 
+    def runtime(self) -> str:
+        r = self.v["engine"].get("runtime") or "vllm"
+        if r not in ("vllm", "sglang"):
+            raise ChartError("engine.runtime must be vllm or sglang")
+        return r
+
+    def queue_metric(self) -> str:
+        return "sglang:num_queue_reqs" if self.runtime() == "sglang" else "vllm:num_requests_waiting"
+
+    def ttft_metric(self) -> str:
+        return f"{self.runtime()}:time_to_first_token_seconds_bucket"
+
+    def validate(self) -> None:
+        v, e, d = self.v, self.v["engine"], self.v["disaggregation"]
+        if self.runtime() == "sglang" and (v["lora"]["enabled"] or v["streamer"]["enabled"] or v["multiNode"]["enabled"]
+                                           or e["speculative"]["method"] or e["expertParallel"]["enabled"] or d["enabled"]
+                                           or v["tracing"]["enabled"]):
+            raise ChartError("engine.runtime sglang maps only the core engine settings: LoRA, the model streamer, multi-node, "
+                             "speculative decoding, expert parallel, P/D disaggregation and tracing need engine.runtime vllm")
+        sp = e["speculative"]
+        if sp["method"]:
+            if sp["method"] not in ("ngram", "eagle3", "mtp"):
+                raise ChartError("engine.speculative.method must be ngram, eagle3 or mtp")
+            if sp["method"] == "eagle3" and not sp["draftModel"]:
+                raise ChartError("engine.speculative.draftModel is required for eagle3")
+        for t in v["tracing"]["detailedTraces"] or []:
+            if t not in ("model", "worker", "all"):
+                raise ChartError("tracing.detailedTraces takes model, worker or all")
+        if d["enabled"]:
+            if d["role"] not in ("prefill", "decode"):
+                raise ChartError("disaggregation.role must be prefill or decode")
+            if d["kvConnector"] != "NixlConnector":
+                raise ChartError("disaggregation.kvConnector: only NixlConnector is supported")
+            if not d["rdma"]["enabled"]:
+                raise ChartError("disaggregation needs RDMA between prefill and decode nodes: set disaggregation.rdma.enabled on "
+                                 "clusters with the network operator's RDMA device plugin")
+            if not _semver_at_least(d["lwsVersion"], (0, 11, 1)):
+                raise ChartError("disaggregation needs LeaderWorkerSet 0.11.1 or later on the cluster (disaggregation.lwsVersion)")
+            if v["rollout"]["enabled"]:
+                raise ChartError("rollout.enabled does not apply to a P/D disaggregated endpoint")
+
     def args(self) -> list[str]:
+        return self.sglang_args() if self.runtime() == "sglang" else self.vllm_args()
+
+    def sglang_args(self) -> list[str]:
+        v, e = self.v, self.v["engine"]
+        if not v["model"].get("uri"):
+            raise ChartError("model.uri is required")
+        a = [f"--model-path={v['model']['uri']}", f"--served-model-name={self.served}", "--host=0.0.0.0", f"--port={go(e['port'])}",
+             f"--tp-size={go(e['tensorParallelSize'])}", f"--pp-size={go(e['pipelineParallelSize'])}",
+             f"--context-length={go(e['maxModelLen'])}", f"--mem-fraction-static={go(e['gpuMemoryUtilization'])}",
+             f"--max-running-requests={go(e['maxNumSeqs'])}", f"--dtype={go(e['dtype'])}",
+             f"--kv-cache-dtype={'fp8_e4m3' if e['kvCacheDtype'] == 'fp8' else go(e['kvCacheDtype'])}"]
+        if e["quantization"]:
+            a.append(f"--quantization={go(e['quantization'])}")
+        if not e["prefixCaching"]:
+            a.append("--disable-radix-cache")
+        if not e["chunkedPrefill"]:
+            a.append("--chunked-prefill-size=-1")
+        a.append("--enable-metrics")
+        extra = e["extraArgs"] or []
+        if "--log-requests" in extra or "--enable-log-requests" in extra:
+            raise ChartError("engine.extraArgs must not turn on request logging: prompts are never logged")
+        return a + [go(x) for x in extra]
+
+    def vllm_args(self) -> list[str]:
         v, e = self.v, self.v["engine"]
         if not v["model"].get("uri"):
             raise ChartError("model.uri is required")
@@ -153,6 +250,27 @@ class _Ctx:
             a += [f"--lora-modules={go(ad['name'])}={go(ad['uri'])}" for ad in lora["adapters"] or []]
         if v["streamer"]["enabled"]:
             a += ["--load-format=runai_streamer", '--model-loader-extra-config={"concurrency":' + go(v["streamer"]["concurrency"]) + "}"]
+        sp = e["speculative"]
+        if sp["method"]:
+            sc = {"method": sp["method"], "num_speculative_tokens": sp["numSpeculativeTokens"]}
+            if sp["method"] == "eagle3" or (sp["method"] == "mtp" and sp["draftModel"]):
+                sc["model"] = sp["draftModel"]
+            if sp["method"] == "ngram":
+                sc |= {"prompt_lookup_min": sp["promptLookupMin"], "prompt_lookup_max": sp["promptLookupMax"]}
+            a.append("--speculative-config=" + _gojson(sc))
+        if e["expertParallel"]["enabled"]:
+            a += ["--enable-expert-parallel", f"--data-parallel-size={go(e['expertParallel']['dataParallelSize'])}"]
+        d = v["disaggregation"]
+        if d["enabled"]:
+            a.append("--kv-transfer-config=" + _gojson({"kv_connector": d["kvConnector"],
+                                                        "kv_role": "kv_producer" if d["role"] == "prefill" else "kv_consumer"}))
+        t = v["tracing"]
+        if t["enabled"]:
+            if not t["otlpEndpoint"]:
+                raise ChartError("tracing.otlpEndpoint is required")
+            a.append(f"--otlp-traces-endpoint={go(t['otlpEndpoint'])}")
+            if t["detailedTraces"]:
+                a += ["--collect-detailed-traces", *[go(x) for x in t["detailedTraces"]]]
         if "--enable-log-requests" in (e["extraArgs"] or []):
             raise ChartError("engine.extraArgs must not turn on --enable-log-requests: prompts are never logged")
         a += [go(x) for x in e["extraArgs"] or []]
@@ -160,14 +278,33 @@ class _Ctx:
 
     def env(self) -> list[dict]:
         v = self.v
-        out = [{"name": "VLLM_NO_USAGE_STATS", "value": "1"}, {"name": "HF_HUB_OFFLINE", "value": "1"}]
+        out = [{"name": "HF_HUB_OFFLINE", "value": "1"}]
+        if self.runtime() == "vllm":
+            out.append({"name": "VLLM_NO_USAGE_STATS", "value": "1"})
         if v["lora"]["enabled"] and v["lora"]["runtimeUpdates"]:
             out.append({"name": "VLLM_ALLOW_RUNTIME_LORA_UPDATING", "value": "True"})
         if v["streamer"]["enabled"]:
             out += [{"name": "AWS_ENDPOINT_URL", "value": str(v["streamer"]["s3Endpoint"])},
                     {"name": "RUNAI_STREAMER_S3_USE_VIRTUAL_ADDRESSING", "value": "0"},
                     {"name": "AWS_EC2_METADATA_DISABLED", "value": "true"}]
+        if v["tracing"]["enabled"]:
+            out += [{"name": "HOST_IP", "valueFrom": {"fieldRef": {"fieldPath": "status.hostIP"}}},
+                    {"name": "OTEL_SERVICE_NAME", "value": self.fullname},
+                    {"name": "OTEL_EXPORTER_OTLP_TRACES_PROTOCOL", "value": "grpc"}]
+        if v["disaggregation"]["enabled"]:
+            out += [{"name": "VLLM_NIXL_SIDE_CHANNEL_HOST", "valueFrom": {"fieldRef": {"fieldPath": "status.podIP"}}},
+                    {"name": "VLLM_NIXL_SIDE_CHANNEL_PORT", "value": go(v["disaggregation"]["sideChannelPort"])}]
         return out
+
+    def ports(self) -> list[dict]:
+        p = [{"name": "http", "containerPort": self.v["engine"]["port"]}]
+        if self.v["disaggregation"]["enabled"]:
+            p.append({"name": "nixl", "containerPort": self.v["disaggregation"]["sideChannelPort"]})
+        return p
+
+    def role_labels(self) -> dict:
+        d = self.v["disaggregation"]
+        return {"llm-d.ai/role": str(d["role"])} if d["enabled"] else {}
 
     def container_common(self) -> dict:
         v = self.v
@@ -178,12 +315,15 @@ class _Ctx:
 
     def resources(self) -> dict:
         n = go(self.v["gpu"]["count"])
-        return {"limits": {**copy.deepcopy(self.v["resources"]["limits"] or {}), "nvidia.com/gpu": n},
-                "requests": {**copy.deepcopy(self.v["resources"]["requests"] or {}), "nvidia.com/gpu": n}}
+        rdma = {self.v["disaggregation"]["rdma"]["resourceName"]: "1"} if self.v["disaggregation"]["enabled"] else {}
+        return {"limits": {**copy.deepcopy(self.v["resources"]["limits"] or {}), "nvidia.com/gpu": n, **rdma},
+                "requests": {**copy.deepcopy(self.v["resources"]["requests"] or {}), "nvidia.com/gpu": n, **rdma}}
 
-    @staticmethod
-    def security() -> dict:
-        return {"allowPrivilegeEscalation": False, "capabilities": {"drop": ["ALL"]}}
+    def security(self) -> dict:
+        caps: dict = {"drop": ["ALL"]}
+        if self.v["disaggregation"]["enabled"]:
+            caps["add"] = ["IPC_LOCK"]
+        return {"allowPrivilegeEscalation": False, "capabilities": caps}
 
     def volume_mounts(self) -> list[dict]:
         m = [{"name": "dshm", "mountPath": "/dev/shm"}]
@@ -210,16 +350,20 @@ class _Ctx:
                 "livenessProbe": {"httpGet": {"path": "/health", "port": "http"}, "periodSeconds": 15, "failureThreshold": 4}}
 
     def image(self) -> str:
-        return f"{self.v['image']['repository']}:{self.v['image']['tag']}"
+        img = self.v["sglang"]["image"] if self.runtime() == "sglang" else self.v["image"]
+        return f"{img['repository']}:{img['tag']}"
+
+    def command(self) -> list[str]:
+        return [self.runtime(), "serve"]
 
     def pod_template(self) -> dict:
         v = self.v
-        meta: dict = {"labels": {**self.labels(), **copy.deepcopy(v["podLabels"] or {})}}
+        meta: dict = {"labels": {**self.labels(), **copy.deepcopy(v["podLabels"] or {}), **self.role_labels()}}
         if v["podAnnotations"]:
             meta["annotations"] = copy.deepcopy(v["podAnnotations"])
-        container = {"name": "vllm", "image": self.image(), "imagePullPolicy": v["image"]["pullPolicy"],
-                     "command": ["vllm", "serve"], "args": self.args(), **self.container_common(),
-                     "ports": [{"name": "http", "containerPort": v["engine"]["port"]}], **self.probes(),
+        container = {"name": self.runtime(), "image": self.image(), "imagePullPolicy": v["image"]["pullPolicy"],
+                     "command": self.command(), "args": self.args(), **self.container_common(),
+                     "ports": self.ports(), **self.probes(),
                      "resources": self.resources(), "securityContext": self.security(), "volumeMounts": self.volume_mounts()}
         return {"metadata": meta, "spec": {**self.scheduling(), "terminationGracePeriodSeconds": 120,
                                            "containers": [container], "volumes": self.volumes()}}
@@ -241,12 +385,19 @@ class _Ctx:
 
 def _workload(c: _Ctx) -> dict:
     v = c.v
+    c.validate()
+    e = v["engine"]
+    dp = float(e["expertParallel"]["dataParallelSize"]) if e["expertParallel"]["enabled"] else 1.0
+    tp_pp_dp = float(int(e["tensorParallelSize"])) * float(int(e["pipelineParallelSize"])) * float(int(dp))
     if v["multiNode"]["enabled"] and v["rollout"]["enabled"]:
         raise ChartError("rollout.enabled works with single-node endpoints only; multi-node endpoints use LeaderWorkerSet rolling updates")
     spec: dict = {}
     if not v["autoscaling"]["enabled"]:
         spec["replicas"] = v["replicas"]
     if not v["multiNode"]["enabled"]:
+        if e["expertParallel"]["enabled"] and tp_pp_dp != float(int(v["gpu"]["count"])):
+            raise ChartError("expert parallel: engine.tensorParallelSize x engine.pipelineParallelSize x "
+                             "engine.expertParallel.dataParallelSize must equal gpu.count")
         rollout = v["rollout"]["enabled"]
         spec |= {"revisionHistoryLimit": 5, "selector": {"matchLabels": c.selector_labels()}}
         if rollout:
@@ -259,13 +410,13 @@ def _workload(c: _Ctx) -> dict:
         spec["template"] = c.pod_template()
         return {"apiVersion": "argoproj.io/v1alpha1" if rollout else "apps/v1", "kind": "Rollout" if rollout else "Deployment",
                 "metadata": {"name": c.fullname, "labels": c.labels()}, "spec": spec}
-    e = v["engine"]
-    if float(e["tensorParallelSize"]) * float(e["pipelineParallelSize"]) != float(v["gpu"]["count"]) * float(v["multiNode"]["size"]):
-        raise ChartError("multi-node: engine.tensorParallelSize x engine.pipelineParallelSize must equal gpu.count x multiNode.size")
+    if tp_pp_dp != float(int(v["gpu"]["count"])) * float(int(v["multiNode"]["size"])):
+        raise ChartError("multi-node: engine.tensorParallelSize x engine.pipelineParallelSize (x engine.expertParallel.dataParallelSize) "
+                         "must equal gpu.count x multiNode.size")
     launch = ["--nnodes=$(LWS_GROUP_SIZE)", "--node-rank=$(LWS_WORKER_INDEX)", "--master-addr=$(LWS_LEADER_ADDRESS)"]
-    common = {"image": c.image(), "imagePullPolicy": v["image"]["pullPolicy"], "command": ["vllm", "serve"]}
+    common = {"image": c.image(), "imagePullPolicy": v["image"]["pullPolicy"], "command": c.command()}
     leader = {"name": "vllm-leader", **common, "args": c.args() + launch, **c.container_common(),
-              "ports": [{"name": "http", "containerPort": e["port"]}], **c.probes(), "resources": c.resources(),
+              "ports": c.ports(), **c.probes(), "resources": c.resources(),
               "securityContext": c.security(), "volumeMounts": c.volume_mounts()}
     worker = {"name": "vllm-worker", **common, "args": c.args() + launch + ["--headless"], **c.container_common(),
               "resources": c.resources(), "securityContext": c.security(), "volumeMounts": c.volume_mounts()}
@@ -275,9 +426,10 @@ def _workload(c: _Ctx) -> dict:
         "rolloutStrategy": {"type": "RollingUpdate", "rollingUpdateConfiguration": {"maxUnavailable": 0, "maxSurge": 1}},
         "leaderWorkerTemplate": {
             "size": v["multiNode"]["size"], "restartPolicy": "RecreateGroupOnPodRestart",
-            "leaderTemplate": {"metadata": {"labels": {**c.labels(), **copy.deepcopy(v["podLabels"] or {}), "role": "leader"}},
+            "leaderTemplate": {"metadata": {"labels": {**c.labels(), **copy.deepcopy(v["podLabels"] or {}), **c.role_labels(),
+                                                       "role": "leader"}},
                                "spec": pod_spec(leader)},
-            "workerTemplate": {"metadata": {"labels": {**c.labels(), "role": "worker"}}, "spec": pod_spec(worker)},
+            "workerTemplate": {"metadata": {"labels": {**c.labels(), **c.role_labels(), "role": "worker"}}, "spec": pod_spec(worker)},
         }}
     return {"apiVersion": "leaderworkerset.x-k8s.io/v1", "kind": "LeaderWorkerSet",
             "metadata": {"name": c.fullname, "labels": c.labels()}, "spec": spec}
@@ -298,11 +450,11 @@ def _scaled_object(c: _Ctx) -> dict | None:
     sel, prom = c.selector(), a["prometheusAddress"]
     triggers = [
         {"type": "prometheus", "name": "waiting-requests", "metricType": "AverageValue", "metadata": {
-            "serverAddress": prom, "query": f"sum(vllm:num_requests_waiting{{{sel}}}) or vector(0)",
+            "serverAddress": prom, "query": f"sum({c.queue_metric()}{{{sel}}}) or vector(0)",
             "threshold": go(a["waitingRequestsPerReplica"]), "activationThreshold": "0"}},
         {"type": "prometheus", "name": "ttft-p95", "metricType": "Value", "metadata": {
             "serverAddress": prom,
-            "query": f"histogram_quantile(0.95, sum by (le) (rate(vllm:time_to_first_token_seconds_bucket{{{sel}}}[2m]))) or vector(0)",
+            "query": f"histogram_quantile(0.95, sum by (le) (rate({c.ttft_metric()}{{{sel}}}[2m]))) or vector(0)",
             "threshold": go(a["ttftP95Seconds"]), "activationThreshold": go(a["ttftP95Seconds"])}},
     ]
     if a["scaleToZero"]:
@@ -367,7 +519,7 @@ def _analysis_template(c: _Ctx) -> dict | None:
                 {"name": "ttft-p95", "interval": "1m", "count": 5, "failureLimit": 1,
                  "successCondition": f"result[0] <= {go(r['analysis']['maxTtftP95Seconds'])}",
                  "provider": {"prometheus": {"address": prom, "query":
-                     f"histogram_quantile(0.95, sum by (le) (rate(vllm:time_to_first_token_seconds_bucket{{{sel},"
+                     f"histogram_quantile(0.95, sum by (le) (rate({c.ttft_metric()}{{{sel},"
                      f'rollouts_pod_template_hash="{{{{args.canary-hash}}}}"}}[2m])))'}}},
                 {"name": "error-rate", "interval": "1m", "count": 5, "failureLimit": 1,
                  "successCondition": f"result[0] <= {go(r['analysis']['maxErrorRate'])}",

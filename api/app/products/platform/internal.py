@@ -55,7 +55,8 @@ def create_order(body: OrderIn, db: Session = Depends(get_db), orch: Orchestrati
         db.add(org)
         db.flush()
         order = pm.Order(organisation_id=org.id, order_ref=body.order_ref, kind="tenant", status="in_progress",
-                         created_by=OPERATOR, detail={"skus": body.skus, "catalogue_version": cat.version})
+                         created_by=OPERATOR, detail={"skus": body.skus, "catalogue_version": cat.version,
+                                                      "tenancy": body.tenancy, "connectivity": body.connectivity})
         db.add(order)
         db.commit()                                   # recorded before calling out, so a retry finds it
     tenant_id = org.id
@@ -70,7 +71,9 @@ def create_order(body: OrderIn, db: Session = Depends(get_db), orch: Orchestrati
         set_policy(db, org.id, None, SovereigntyIn(sovereign=True), OPERATOR)
     order.status = "completed"
     order.detail = {**order.detail, "tenant_id": tenant_id, "rafay_org_id": org.rafay_org_id,
-                    "billing_account_id": account["account_id"], "services": sorted(services), "sovereign": body.sovereign}
+                    "billing_account_id": account["account_id"], "services": sorted(services), "sovereign": body.sovereign,
+                    "tenancy": body.tenancy, "connectivity": body.connectivity,
+                    "deployment_profile": "airgapped" if body.connectivity == "airgapped" else body.tenancy}
     _audit(db, org.id, "order.complete", order.id, {"order_ref": body.order_ref})
     db.commit()
     return order_out(order)

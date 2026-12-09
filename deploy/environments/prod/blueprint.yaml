@@ -20,6 +20,7 @@ enabled:
   - kube-prometheus-stack
   - loki
   - opentelemetry-collector
+  - jaeger
   - platform-dashboards
   - envoy-gateway
   - harbor

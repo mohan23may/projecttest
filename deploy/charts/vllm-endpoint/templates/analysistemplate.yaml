@@ -20,7 +20,7 @@ spec:
       provider:
         prometheus:
           address: {{ .Values.autoscaling.prometheusAddress }}
-          query: histogram_quantile(0.95, sum by (le) (rate(vllm:time_to_first_token_seconds_bucket{ {{- $sel -}} ,rollouts_pod_template_hash="{{`{{args.canary-hash}}`}}"}[2m])))
+          query: histogram_quantile(0.95, sum by (le) (rate({{ include "vllm.ttftMetric" . }}{ {{- $sel -}} ,rollouts_pod_template_hash="{{`{{args.canary-hash}}`}}"}[2m])))
     - name: error-rate
       interval: 1m
       count: 5

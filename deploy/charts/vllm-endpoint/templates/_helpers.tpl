@@ -23,9 +23,67 @@ platform.example/model: {{ include "vllm.servedName" . | quote }}
 {{- default (printf "%s.inference.platform.example" (include "vllm.fullname" .)) .Values.gateway.hostname -}}
 {{- end -}}
 
-{{/* Arguments to `vllm serve` (vLLM v0.35), one per line, shared by the Deployment, Rollout and both LeaderWorkerSet
-templates. Flags checked against vllm/engine/arg_utils.py and vllm/entrypoints/common/cli_args.py of the pinned release. */}}
+{{/* The serving engine: vllm (default) or sglang. */}}
+{{- define "vllm.runtime" -}}
+{{- $r := .Values.engine.runtime | default "vllm" -}}
+{{- if not (has $r (list "vllm" "sglang")) }}{{ fail "engine.runtime must be vllm or sglang" }}{{ end -}}
+{{- $r -}}
+{{- end -}}
+
+{{/* Prometheus metric names the autoscaler and the canary analysis read, per engine (vLLM v0.35.0
+vllm/v1/metrics/loggers.py; SGLang v1.0.0 sglang/srt/observability/metrics_collector.py). Both carry model_name. */}}
+{{- define "vllm.queueMetric" -}}
+{{- if eq (include "vllm.runtime" .) "sglang" }}sglang:num_queue_reqs{{ else }}vllm:num_requests_waiting{{ end -}}
+{{- end -}}
+{{- define "vllm.ttftMetric" -}}
+{{- if eq (include "vllm.runtime" .) "sglang" }}sglang:time_to_first_token_seconds_bucket{{ else }}vllm:time_to_first_token_seconds_bucket{{ end -}}
+{{- end -}}
+
+{{/* Settings that do not combine, checked once for every workload kind. */}}
+{{- define "vllm.validate" -}}
+{{- $e := .Values.engine -}}
+{{- $d := .Values.disaggregation -}}
+{{- if eq (include "vllm.runtime" .) "sglang" }}
+{{- if or .Values.lora.enabled .Values.streamer.enabled .Values.multiNode.enabled $e.speculative.method $e.expertParallel.enabled $d.enabled .Values.tracing.enabled }}
+{{- fail "engine.runtime sglang maps only the core engine settings: LoRA, the model streamer, multi-node, speculative decoding, expert parallel, P/D disaggregation and tracing need engine.runtime vllm" }}
+{{- end }}
+{{- end }}
+{{- if $e.speculative.method }}
+{{- if not (has $e.speculative.method (list "ngram" "eagle3" "mtp")) }}
+{{- fail "engine.speculative.method must be ngram, eagle3 or mtp" }}
+{{- end }}
+{{- if and (eq $e.speculative.method "eagle3") (not $e.speculative.draftModel) }}
+{{- fail "engine.speculative.draftModel is required for eagle3" }}
+{{- end }}
+{{- end }}
+{{- range .Values.tracing.detailedTraces }}
+{{- if not (has . (list "model" "worker" "all")) }}{{ fail "tracing.detailedTraces takes model, worker or all" }}{{ end }}
+{{- end }}
+{{- if $d.enabled }}
+{{- if not (has $d.role (list "prefill" "decode")) }}{{ fail "disaggregation.role must be prefill or decode" }}{{ end }}
+{{- if ne $d.kvConnector "NixlConnector" }}{{ fail "disaggregation.kvConnector: only NixlConnector is supported" }}{{ end }}
+{{- if not $d.rdma.enabled }}
+{{- fail "disaggregation needs RDMA between prefill and decode nodes: set disaggregation.rdma.enabled on clusters with the network operator's RDMA device plugin" }}
+{{- end }}
+{{- if not (semverCompare ">=0.11.1" $d.lwsVersion) }}
+{{- fail "disaggregation needs LeaderWorkerSet 0.11.1 or later on the cluster (disaggregation.lwsVersion)" }}
+{{- end }}
+{{- if .Values.rollout.enabled }}{{ fail "rollout.enabled does not apply to a P/D disaggregated endpoint" }}{{ end }}
+{{- end }}
+{{- end -}}
+
+{{/* Arguments to the engine, one per line, shared by the Deployment, Rollout and both LeaderWorkerSet templates. */}}
 {{- define "vllm.args" -}}
+{{- if eq (include "vllm.runtime" .) "sglang" -}}
+{{ include "vllm.sglangArgs" . }}
+{{- else -}}
+{{ include "vllm.vllmArgs" . }}
+{{- end -}}
+{{- end -}}
+
+{{/* `vllm serve` (vLLM v0.35). Flags checked against vllm/engine/arg_utils.py, vllm/config/speculative.py,
+vllm/config/kv_transfer.py, vllm/config/observability.py and vllm/entrypoints/common/cli_args.py of the pinned release. */}}
+{{- define "vllm.vllmArgs" -}}
 {{- $e := .Values.engine -}}
 - {{ required "model.uri is required" .Values.model.uri | quote }}
 - --served-model-name={{ include "vllm.servedName" . }}
@@ -64,6 +122,30 @@ templates. Flags checked against vllm/engine/arg_utils.py and vllm/entrypoints/c
 - --load-format=runai_streamer
 - '--model-loader-extra-config={"concurrency":{{ .Values.streamer.concurrency }}}'
 {{- end }}
+{{- with $e.speculative }}
+{{- if .method }}
+{{- $sc := dict "method" .method "num_speculative_tokens" .numSpeculativeTokens }}
+{{- if or (eq .method "eagle3") (and (eq .method "mtp") .draftModel) }}{{ $_ := set $sc "model" .draftModel }}{{ end }}
+{{- if eq .method "ngram" }}{{ $_ := set $sc "prompt_lookup_min" .promptLookupMin }}{{ $_ := set $sc "prompt_lookup_max" .promptLookupMax }}{{ end }}
+- {{ printf "--speculative-config=%s" (toJson $sc) | quote }}
+{{- end }}
+{{- end }}
+{{- if $e.expertParallel.enabled }}
+- --enable-expert-parallel
+- --data-parallel-size={{ $e.expertParallel.dataParallelSize }}
+{{- end }}
+{{- if .Values.disaggregation.enabled }}
+- {{ printf "--kv-transfer-config=%s" (toJson (dict "kv_connector" .Values.disaggregation.kvConnector "kv_role" (ternary "kv_producer" "kv_consumer" (eq .Values.disaggregation.role "prefill")))) | quote }}
+{{- end }}
+{{- if .Values.tracing.enabled }}
+- --otlp-traces-endpoint={{ required "tracing.otlpEndpoint is required" .Values.tracing.otlpEndpoint }}
+{{- with .Values.tracing.detailedTraces }}
+- --collect-detailed-traces
+{{- range . }}
+- {{ . }}
+{{- end }}
+{{- end }}
+{{- end }}
 {{- if has "--enable-log-requests" $e.extraArgs }}
 {{- fail "engine.extraArgs must not turn on --enable-log-requests: prompts are never logged" }}
 {{- end }}
@@ -72,11 +154,59 @@ templates. Flags checked against vllm/engine/arg_utils.py and vllm/entrypoints/c
 {{- end }}
 {{- end -}}
 
+{{/* `sglang serve` (SGLang v1.0.0, OpenAI-compatible server). Flags checked against sglang/srt/arg_groups/fields/
+(parallel, schedule, memory, model, serving, observability) of the pinned release: tensor and pipeline parallel,
+running-request limit, RadixAttention prefix cache, chunked prefill, Prometheus metrics. */}}
+{{- define "vllm.sglangArgs" -}}
+{{- $e := .Values.engine -}}
+- {{ printf "--model-path=%s" (required "model.uri is required" .Values.model.uri) | quote }}
+- --served-model-name={{ include "vllm.servedName" . }}
+- --host=0.0.0.0
+- --port={{ $e.port }}
+- --tp-size={{ $e.tensorParallelSize }}
+- --pp-size={{ $e.pipelineParallelSize }}
+- --context-length={{ $e.maxModelLen }}
+- --mem-fraction-static={{ $e.gpuMemoryUtilization }}
+- --max-running-requests={{ $e.maxNumSeqs }}
+- --dtype={{ $e.dtype }}
+- --kv-cache-dtype={{ ternary "fp8_e4m3" $e.kvCacheDtype (eq $e.kvCacheDtype "fp8") }}
+{{- if $e.quantization }}
+- --quantization={{ $e.quantization }}
+{{- end }}
+{{- if not $e.prefixCaching }}
+- --disable-radix-cache
+{{- end }}
+{{- if not $e.chunkedPrefill }}
+- --chunked-prefill-size=-1
+{{- end }}
+- --enable-metrics
+{{- if or (has "--log-requests" $e.extraArgs) (has "--enable-log-requests" $e.extraArgs) }}
+{{- fail "engine.extraArgs must not turn on request logging: prompts are never logged" }}
+{{- end }}
+{{- range $e.extraArgs }}
+- {{ . | quote }}
+{{- end }}
+{{- end -}}
+
+{{- define "vllm.command" -}}
+{{- if eq (include "vllm.runtime" .) "sglang" }}[sglang, serve]{{ else }}[vllm, serve]{{ end -}}
+{{- end -}}
+
+{{- define "vllm.image" -}}
+{{- if eq (include "vllm.runtime" .) "sglang" -}}
+"{{ .Values.sglang.image.repository }}:{{ .Values.sglang.image.tag }}"
+{{- else -}}
+"{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+{{- end -}}
+{{- end -}}
+
 {{- define "vllm.env" -}}
-- name: VLLM_NO_USAGE_STATS
-  value: "1"
 - name: HF_HUB_OFFLINE
   value: "1"
+{{- if eq (include "vllm.runtime" .) "vllm" }}
+- name: VLLM_NO_USAGE_STATS
+  value: "1"
+{{- end }}
 {{- if and .Values.lora.enabled .Values.lora.runtimeUpdates }}
 - name: VLLM_ALLOW_RUNTIME_LORA_UPDATING
   value: "True"
@@ -89,6 +219,31 @@ templates. Flags checked against vllm/engine/arg_utils.py and vllm/entrypoints/c
 - name: AWS_EC2_METADATA_DISABLED
   value: "true"
 {{- end }}
+{{- if .Values.tracing.enabled }}
+# Spans go to the node-local OpenTelemetry Collector agent (hostPort 4317): timings and token counts, no text.
+- name: HOST_IP
+  valueFrom:
+    fieldRef: {fieldPath: status.hostIP}
+- name: OTEL_SERVICE_NAME
+  value: {{ include "vllm.fullname" . | quote }}
+- name: OTEL_EXPORTER_OTLP_TRACES_PROTOCOL
+  value: grpc
+{{- end }}
+{{- if .Values.disaggregation.enabled }}
+- name: VLLM_NIXL_SIDE_CHANNEL_HOST
+  valueFrom:
+    fieldRef: {fieldPath: status.podIP}
+- name: VLLM_NIXL_SIDE_CHANNEL_PORT
+  value: {{ .Values.disaggregation.sideChannelPort | quote }}
+{{- end }}
+{{- end -}}
+
+{{- define "vllm.ports" -}}
+ports:
+  - {name: http, containerPort: {{ .Values.engine.port }}}
+  {{- if .Values.disaggregation.enabled }}
+  - {name: nixl, containerPort: {{ .Values.disaggregation.sideChannelPort }}}
+  {{- end }}
 {{- end -}}
 
 {{- define "vllm.envFrom" -}}
@@ -104,9 +259,15 @@ resources:
   limits:
     {{- toYaml .Values.resources.limits | nindent 4 }}
     nvidia.com/gpu: {{ .Values.gpu.count | quote }}
+    {{- if .Values.disaggregation.enabled }}
+    {{ .Values.disaggregation.rdma.resourceName }}: "1"
+    {{- end }}
   requests:
     {{- toYaml .Values.resources.requests | nindent 4 }}
     nvidia.com/gpu: {{ .Values.gpu.count | quote }}
+    {{- if .Values.disaggregation.enabled }}
+    {{ .Values.disaggregation.rdma.resourceName }}: "1"
+    {{- end }}
 {{- end -}}
 
 {{- define "vllm.securityContext" -}}
@@ -114,6 +275,10 @@ securityContext:
   allowPrivilegeEscalation: false
   capabilities:
     drop: [ALL]
+    {{- if .Values.disaggregation.enabled }}
+    # NIXL/UCX registers KV-cache memory with the RDMA NIC, which needs locked memory.
+    add: [IPC_LOCK]
+    {{- end }}
 {{- end -}}
 
 {{- define "vllm.volumeMounts" -}}
@@ -176,6 +341,9 @@ metadata:
     {{- with .Values.podLabels }}
     {{- toYaml . | nindent 4 }}
     {{- end }}
+    {{- if .Values.disaggregation.enabled }}
+    llm-d.ai/role: {{ .Values.disaggregation.role }}
+    {{- end }}
   {{- with .Values.podAnnotations }}
   annotations:
     {{- toYaml . | nindent 4 }}
@@ -184,17 +352,16 @@ spec:
   {{- include "vllm.scheduling" . | nindent 2 }}
   terminationGracePeriodSeconds: 120
   containers:
-    - name: vllm
-      image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+    - name: {{ include "vllm.runtime" . }}
+      image: {{ include "vllm.image" . }}
       imagePullPolicy: {{ .Values.image.pullPolicy }}
-      command: [vllm, serve]
+      command: {{ include "vllm.command" . }}
       args:
         {{- include "vllm.args" . | nindent 8 }}
       env:
         {{- include "vllm.env" . | nindent 8 }}
       {{- include "vllm.envFrom" . | nindent 6 }}
-      ports:
-        - {name: http, containerPort: {{ .Values.engine.port }}}
+      {{- include "vllm.ports" . | nindent 6 }}
       {{- include "vllm.probes" . | nindent 6 }}
       {{- include "vllm.resources" . | nindent 6 }}
       {{- include "vllm.securityContext" . | nindent 6 }}

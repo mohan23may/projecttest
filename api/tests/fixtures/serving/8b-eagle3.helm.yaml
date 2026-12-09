@@ -1,0 +1,199 @@
+---
+# Source: vllm-endpoint/templates/service.yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: fast-8b
+  labels:
+    app.kubernetes.io/name: vllm
+    app.kubernetes.io/instance: fast-8b
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: vllm-endpoint-0.3.0
+    platform.example/tenant: "org-parity"
+    platform.example/model: "fast-8b"
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: vllm
+    app.kubernetes.io/instance: fast-8b
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+---
+# Source: vllm-endpoint/templates/workload.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: fast-8b
+  labels:
+    app.kubernetes.io/name: vllm
+    app.kubernetes.io/instance: fast-8b
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: vllm-endpoint-0.3.0
+    platform.example/tenant: "org-parity"
+    platform.example/model: "fast-8b"
+spec:
+  replicas: 1
+  revisionHistoryLimit: 5
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: vllm
+      app.kubernetes.io/instance: fast-8b
+  # One new GPU replica at a time; never drop below the current capacity during an upgrade.
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: vllm
+        app.kubernetes.io/instance: fast-8b
+        app.kubernetes.io/managed-by: Helm
+        helm.sh/chart: vllm-endpoint-0.3.0
+        platform.example/tenant: "org-parity"
+        platform.example/model: "fast-8b"
+    spec:
+      nodeSelector:
+        nvidia.com/gpu.product: NVIDIA-H100-80GB-HBM3
+      tolerations:
+        - effect: NoSchedule
+          key: nvidia.com/gpu
+          operator: Exists
+      terminationGracePeriodSeconds: 120
+      containers:
+        - name: vllm
+          image: "harbor.platform.example/inference/vllm-openai:v0.35.0"
+          imagePullPolicy: IfNotPresent
+          command: [vllm, serve]
+          args:
+            - "s3://models/meta-llama/Llama-3.1-8B-Instruct"
+            - --served-model-name=fast-8b
+            - --host=0.0.0.0
+            - --port=8000
+            - --tensor-parallel-size=1
+            - --pipeline-parallel-size=1
+            - --max-model-len=32768
+            - --gpu-memory-utilization=0.9
+            - --max-num-seqs=256
+            - --dtype=auto
+            - --kv-cache-dtype=fp8
+            - --enable-prefix-caching
+            - --enable-chunked-prefill
+            - --enable-lora
+            - --max-loras=8
+            - --max-lora-rank=64
+            - --max-cpu-loras=32
+            - --load-format=runai_streamer
+            - '--model-loader-extra-config={"concurrency":16}'
+            - "--speculative-config={\"method\":\"eagle3\",\"model\":\"s3://models/drafts/llama-3.1-8b-instruct-eagle3\",\"num_speculative_tokens\":3}"
+          env:
+            - name: HF_HUB_OFFLINE
+              value: "1"
+            - name: VLLM_NO_USAGE_STATS
+              value: "1"
+            - name: VLLM_ALLOW_RUNTIME_LORA_UPDATING
+              value: "True"
+            - name: AWS_ENDPOINT_URL
+              value: "https://s3.storage.platform.example"
+            - name: RUNAI_STREAMER_S3_USE_VIRTUAL_ADDRESSING
+              value: "0"
+            - name: AWS_EC2_METADATA_DISABLED
+              value: "true"
+          
+          envFrom:
+            - secretRef:
+                name: model-store-s3
+          ports:
+            - {name: http, containerPort: 8000}
+          startupProbe:
+            httpGet: {path: /health, port: http}
+            periodSeconds: 10
+            failureThreshold: 180
+          readinessProbe:
+            httpGet: {path: /health, port: http}
+            periodSeconds: 5
+          livenessProbe:
+            httpGet: {path: /health, port: http}
+            periodSeconds: 15
+            failureThreshold: 4
+          resources:
+            limits:
+              memory: 64Gi
+              nvidia.com/gpu: "1"
+            requests:
+              cpu: "8"
+              memory: 48Gi
+              nvidia.com/gpu: "1"
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: dshm
+              mountPath: /dev/shm
+      volumes:
+        - name: dshm
+          emptyDir:
+            medium: Memory
+            sizeLimit: 16Gi
+---
+# Source: vllm-endpoint/templates/httproute.yaml
+# OpenAI-compatible API on the platform gateway. In production the gateway policy layer (Token Router, A1.3) sits in
+# front and checks API keys, budgets and approved models; this route is what it forwards to.
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: fast-8b
+  labels:
+    app.kubernetes.io/name: vllm
+    app.kubernetes.io/instance: fast-8b
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: vllm-endpoint-0.3.0
+    platform.example/tenant: "org-parity"
+    platform.example/model: "fast-8b"
+spec:
+  parentRefs:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: platform-gateway
+      namespace: platform-system
+      sectionName: https-inference
+  hostnames:
+    - "fast-8b.inference.platform.example"
+  rules:
+    - matches:
+        - path: {type: PathPrefix, value: /v1}
+      timeouts:
+        request: 600s
+      backendRefs:
+        - name: fast-8b
+          port: 80
+---
+# Source: vllm-endpoint/templates/podmonitor.yaml
+# vLLM's Prometheus metrics (queue depth, time to first token, tokens, KV and prefix cache) feed the tenant
+# dashboard (F.6), the autoscaler (A1.16) and the canary analysis (A1.22).
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: fast-8b
+  labels:
+    app.kubernetes.io/name: vllm
+    app.kubernetes.io/instance: fast-8b
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: vllm-endpoint-0.3.0
+    platform.example/tenant: "org-parity"
+    platform.example/model: "fast-8b"
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: vllm
+      app.kubernetes.io/instance: fast-8b
+  podMetricsEndpoints:
+    - port: http
+      path: /metrics
+      interval: 15s
+  # rollouts-pod-template-hash lets the canary analysis read the canary's own metrics.
+  podTargetLabels: [platform.example/tenant, rollouts-pod-template-hash]

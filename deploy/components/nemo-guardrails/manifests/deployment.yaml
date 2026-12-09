@@ -1,0 +1,69 @@
+# NeMo Guardrails server (`nemoguardrails server`, 0.25.0) behind the AI gateway's guardrail checks: the console API's
+# `nemo` GuardrailsAdapter (api/app/adapters/guardrails.py, GUARDRAILS_ADAPTER=nemo) calls POST /v1/checks here.
+# There is no upstream OSS Helm chart, so this is a plain Deployment and Service; the image is built from the pinned
+# PyPI release by CI (image/Dockerfile). The rails call the self-hosted NemoGuard NIMs named in each config.yml.
+#
+# Configs: the server loads /config/<config_id>/config.yml. The console renders each project's config.yml
+# (GET /v1/gateway/config returns config_yml and config_id) and the ConfigMap in configs.yaml holds them; config_id
+# is a hash of the file, so projects with the same switches share one directory and no tenant id reaches the server.
+#
+# Never --verbose (it logs prompts); usage statistics and the chat UI are off.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: nemo-guardrails
+  labels: {app.kubernetes.io/name: nemo-guardrails, platform.example/tenant: platform}
+spec:
+  replicas: 2
+  selector:
+    matchLabels: {app.kubernetes.io/name: nemo-guardrails}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: nemo-guardrails, platform.example/tenant: platform}
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: nemo-guardrails
+          image: harbor.platform.example/inference/nemo-guardrails:0.25.0
+          imagePullPolicy: IfNotPresent
+          command: [nemoguardrails]
+          args: [server, --config=/config, --port=8000, --disable-chat-ui]
+          env:
+            - {name: NEMO_GUARDRAILS_NO_USAGE_STATS, value: "1"}
+            - {name: NEMO_GUARDRAILS_DISABLE_CHAT_UI, value: "true"}
+          ports:
+            - {name: http, containerPort: 8000}
+          readinessProbe:
+            httpGet: {path: /v1/health, port: http}
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: {path: /v1/health, port: http}
+            periodSeconds: 30
+            failureThreshold: 4
+          resources:
+            limits: {memory: 2Gi}
+            requests: {cpu: 250m, memory: 512Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: configs, mountPath: /config, readOnly: true}
+      volumes:
+        - name: configs
+          configMap:
+            name: nemo-guardrails-configs
+            items:
+              - {key: rails-0114cfb086e7a987.config.yml, path: rails-0114cfb086e7a987/config.yml}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: nemo-guardrails
+  labels: {app.kubernetes.io/name: nemo-guardrails}
+spec:
+  selector: {app.kubernetes.io/name: nemo-guardrails}
+  ports:
+    - {name: http, port: 8000, targetPort: http}

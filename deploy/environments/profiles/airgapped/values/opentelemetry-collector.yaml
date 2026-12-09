@@ -1,0 +1,3 @@
+# Air-gapped: the collector image from Harbor (zarf package mirror-resources --no-img-checksum keeps the path).
+image:
+  repository: harbor.platform.example/otel/opentelemetry-collector-k8s

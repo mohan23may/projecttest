@@ -32,6 +32,10 @@ resources:
 shmSize: 16Gi
 
 engine:
+  # vllm (default) or sglang. SGLang maps the core settings only (tensor and pipeline parallel, context length,
+  # memory fraction, max running requests, dtype, FP8, RadixAttention prefix cache, chunked prefill, metrics);
+  # the chart refuses the vLLM-only features below with it.
+  runtime: vllm
   port: 8000
   tensorParallelSize: 1
   pipelineParallelSize: 1
@@ -48,6 +52,49 @@ engine:
   # Prompts and outputs are never logged (CLAUDE.md rule 7): vLLM v0.35 logs no requests unless --enable-log-requests
   # is passed (the old --disable-log-requests flag no longer exists), and the chart refuses that flag in extraArgs.
   extraArgs: []
+  # Speculative decoding (--speculative-config, vLLM v0.35 vllm/config/speculative.py). method "" is off; ngram
+  # drafts from the prompt (prompt_lookup_min/max), eagle3 needs a draft head (draftModel), mtp uses the model's own
+  # multi-token-prediction layers (draftModel optional, e.g. a separate assistant checkpoint).
+  speculative:
+    method: ""
+    numSpeculativeTokens: 3
+    draftModel: ""
+    promptLookupMin: 2
+    promptLookupMax: 4
+  # Expert parallel for mixture-of-experts models: --enable-expert-parallel with --data-parallel-size. tensor parallel
+  # x pipeline parallel x data parallel must equal the GPUs of the replica (gpu.count, x multiNode.size).
+  expertParallel:
+    enabled: false
+    dataParallelSize: 1
+
+# SGLang image (engine.runtime: sglang), mirrored into Harbor from docker.io/lmsysorg/sglang.
+sglang:
+  image:
+    repository: harbor.platform.example/inference/sglang
+    tag: v1.0.0
+
+# Request tracing to the OpenTelemetry Collector (--otlp-traces-endpoint), off by default. vLLM's spans carry
+# timings, token counts, sampling parameters and the request id; never prompt or output text (vLLM v0.35.0
+# vllm/v1/engine/output_processor.py). $(HOST_IP) is the node, where the collector agent listens on 4317.
+tracing:
+  enabled: false
+  otlpEndpoint: http://$(HOST_IP):4317
+  # --collect-detailed-traces: model, worker or all (per-step timings; costs throughput).
+  detailedTraces: []
+
+# Prefill/decode disaggregation (untested on hardware): one release per role, KV cache moved from prefill to decode
+# with NIXL (--kv-transfer-config NixlConnector, kv_producer on prefill, kv_consumer on decode) over RDMA. Pods carry
+# llm-d.ai/role for the llm-d Router; its decode-side routing sidecar is installed with the llm-d Router, not here.
+disaggregation:
+  enabled: false
+  role: prefill               # prefill | decode
+  kvConnector: NixlConnector
+  sideChannelPort: 5600       # VLLM_NIXL_SIDE_CHANNEL_PORT
+  # LeaderWorkerSet on the cluster: P/D needs 0.11.1 or later. The platform pins v1.1.0 (deploy/argocd/platform-apps).
+  lwsVersion: v1.1.0
+  rdma:
+    enabled: false            # must be true: the cluster's nodes have RDMA NICs exposed by the network operator
+    resourceName: rdma/rdma_shared_device_a
 
 # A1.21: many LoRA adapters share one base deployment.
 lora:

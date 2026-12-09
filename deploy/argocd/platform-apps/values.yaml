@@ -8,6 +8,10 @@ repoURL: https://git.platform.example/platform/console.git
 revision: main
 environment: dev
 argocdNamespace: argocd
+# Deployment profile (deploy/environments/profiles/<profile>/profile.yaml, given as a second values file after the
+# blueprint): shared (multi-tenant, the default), dedicated (single tenant) or airgapped (no internet; Harbor mirror).
+# Its values/<component>.yaml files apply between a component's shared values and the environment's override.
+profile: shared
 
 # Tenant endpoints (templates/appproject-endpoints.yaml): the OCI repository the deploy workflow pushes the vllm-endpoint
 # chart to. The console API's VLLM_CHART_REPOSITORY (api/app/config.py) names the same repository.
@@ -35,15 +39,17 @@ components:
   cilium:
     namespace: kube-system
     chart: {repoURL: https://helm.cilium.io, name: cilium, version: 1.17.4}
+  # gpu-operator stays at v25.3.0: the v26.7.3 Git tag exists but its Chart.yaml reads v1.0.0-devel and the NGC
+  # chart repository could not be checked from here; bump once `helm show chart` against NGC confirms v26.7.3.
   gpu-operator:
     namespace: gpu-operator
     chart: {repoURL: https://helm.ngc.nvidia.com/nvidia, name: gpu-operator, version: v25.3.0}
   network-operator:
     namespace: nvidia-network-operator
-    chart: {repoURL: https://helm.ngc.nvidia.com/nvidia, name: network-operator, version: 25.4.0}
+    chart: {repoURL: https://helm.ngc.nvidia.com/nvidia, name: network-operator, version: 26.10.0}
   dcgm-exporter:
     namespace: gpu-operator
-    chart: {repoURL: https://nvidia.github.io/dcgm-exporter/helm-charts, name: dcgm-exporter, version: 4.1.3}
+    chart: {repoURL: https://nvidia.github.io/dcgm-exporter/helm-charts, name: dcgm-exporter, version: 4.10.0}
   node-problem-detector:
     namespace: kube-system
     chart: {repoURL: https://charts.deliveryhero.io, name: node-problem-detector, version: 2.4.2}
@@ -66,13 +72,20 @@ components:
   # --- F.6 observability -------------------------------------------------------------------------------------
   kube-prometheus-stack:
     namespace: monitoring
-    chart: {repoURL: https://prometheus-community.github.io/helm-charts, name: kube-prometheus-stack, version: 72.6.2}
+    chart: {repoURL: https://prometheus-community.github.io/helm-charts, name: kube-prometheus-stack, version: 94.6.0}
+  # The Loki chart moved to grafana-community/helm-charts (OCI on ghcr.io; Argo CD needs an enableOCI repository
+  # secret for ghcr.io, as for kserve). 21.6.6 ships Loki 3.7.11.
   loki:
     namespace: monitoring
-    chart: {repoURL: https://grafana.github.io/helm-charts, name: loki, version: 6.30.1}
+    chart: {repoURL: ghcr.io/grafana-community/helm-charts, name: loki, version: 21.6.6}
   opentelemetry-collector:
     namespace: monitoring
-    chart: {repoURL: https://open-telemetry.github.io/opentelemetry-helm-charts, name: opentelemetry-collector, version: 0.125.0}
+    chart: {repoURL: https://open-telemetry.github.io/opentelemetry-helm-charts, name: opentelemetry-collector, version: 0.184.3}
+  # Prompt-safe request tracing (docs/SERVING.md, Tracing): the trace store and UI behind the collector's traces
+  # pipeline. Apache-2.0; chart jaeger 4.21.0 ships Jaeger v2.23.0.
+  jaeger:
+    namespace: monitoring
+    chart: {repoURL: https://jaegertracing.github.io/helm-charts, name: jaeger, version: 4.21.0}
   platform-dashboards:
     namespace: monitoring
     path: deploy/components/platform-dashboards/manifests
@@ -81,13 +94,13 @@ components:
   envoy-gateway:
     namespace: envoy-gateway-system
     # OCI chart: Argo CD needs a repository secret for docker.io with enableOCI: "true".
-    chart: {repoURL: docker.io/envoyproxy, name: gateway-helm, version: v1.6.0}
+    chart: {repoURL: docker.io/envoyproxy, name: gateway-helm, version: v1.10.0}
   harbor:
     namespace: harbor
     chart: {repoURL: https://helm.goharbor.io, name: harbor, version: 1.17.1}
   keycloak:
     namespace: keycloak
-    chart: {repoURL: https://codecentric.github.io/helm-charts, name: keycloakx, version: 7.0.1}
+    chart: {repoURL: https://codecentric.github.io/helm-charts, name: keycloakx, version: 7.4.0}
   # Console sign-in (docs/SECURITY.md): oauth2-proxy as the console's backend-for-frontend against the Keycloak
   # customer realm, and a second release for operators against the operator realm. Chart oauth2-proxy 10.7.4 ships
   # oauth2-proxy v7.15.6 (github.com/oauth2-proxy/manifests, helm/oauth2-proxy/Chart.yaml at tag oauth2-proxy-10.7.4).
@@ -103,9 +116,13 @@ components:
     path: deploy/components/console/manifests
 
   # --- AI workload orchestration (section 3.5) -----------------------------------------------------------------
+  # kueue stays at 0.12.2: from 0.21.0 the chart's CRDs serve kueue.x-k8s.io/v1beta2 only, and the console's
+  # workload templates, kueue adapter and platform-config queues still write v1beta1. Bump with that migration.
   kueue:
     namespace: kueue-system
     chart: {repoURL: registry.k8s.io/kueue/charts, name: kueue, version: 0.12.2}
+  # slurm-operator stays at 0.3.0: 1.3.0 needs Slurm 25.11 or later and leaves its CRDs to a separate release
+  # (crds.enabled false); the Slurm adapter's slurmrestd API version (v0.0.40) has not been checked against 25.11.
   slurm-operator:
     namespace: slinky
     chart: {repoURL: ghcr.io/slinkyproject/charts, name: slurm-operator, version: 0.3.0}
@@ -114,32 +131,39 @@ components:
     chart: {repoURL: https://hub.jupyter.org/helm-chart/, name: jupyterhub, version: 4.2.0}
   mlflow:
     namespace: mlflow
-    chart: {repoURL: https://community-charts.github.io/helm-charts, name: mlflow, version: 1.3.0}
+    chart: {repoURL: https://community-charts.github.io/helm-charts, name: mlflow, version: 1.11.7}
 
   # --- Inference (section 3.6, A1.1, A1.2, A1.10, A1.16, A1.22) ----------------------------------------------
   keda:
     namespace: keda
-    chart: {repoURL: https://kedacore.github.io/charts, name: keda, version: 2.17.1}
+    chart: {repoURL: https://kedacore.github.io/charts, name: keda, version: 2.21.1}
   lws:
     namespace: lws-system
-    chart: {repoURL: registry.k8s.io/lws/charts, name: lws, version: 0.6.2}
+    chart: {repoURL: registry.k8s.io/lws/charts, name: lws, version: v1.1.0}
   argo-rollouts:
     namespace: argo-rollouts
     chart: {repoURL: https://argoproj.github.io/argo-helm, name: argo-rollouts, version: 2.39.6}
   kserve-crd:
     namespace: kserve
-    chart: {repoURL: ghcr.io/kserve/charts, name: kserve-crd, version: v0.15.2}
+    chart: {repoURL: ghcr.io/kserve/charts, name: kserve-crd, version: v0.21.0}
+  # From v0.21 the controller chart is published as kserve-resources (the `kserve` chart name has no v0.21.0).
   kserve:
     namespace: kserve
-    chart: {repoURL: ghcr.io/kserve/charts, name: kserve, version: v0.15.2}
+    chart: {repoURL: ghcr.io/kserve/charts, name: kserve-resources, version: v0.21.0}
   # Envoy AI Gateway: the Gateway API Inference Extension integration for Envoy Gateway (InferencePool backends)
   # and the open-source fallback for the token gateway policy layer (A1.3, section 3.6).
   ai-gateway-crds:
     namespace: envoy-ai-gateway-system
-    chart: {repoURL: docker.io/envoyproxy, name: ai-gateway-crds-helm, version: v0.4.0}
+    chart: {repoURL: docker.io/envoyproxy, name: ai-gateway-crds-helm, version: v1.3.0}
+  # Request tracing settings (prompt-safe, GenAI conventions) in deploy/components/ai-gateway/values.yaml.
   ai-gateway:
     namespace: envoy-ai-gateway-system
-    chart: {repoURL: docker.io/envoyproxy, name: ai-gateway-helm, version: v0.4.0}
+    chart: {repoURL: docker.io/envoyproxy, name: ai-gateway-helm, version: v1.3.0}
+  # NeMo Guardrails server for the gateway's guardrail checks (GUARDRAILS_ADAPTER=nemo in the console API). Plain
+  # manifests: NVIDIA publishes no OSS chart; CI builds the image from nemoguardrails 0.25.0 on PyPI.
+  nemo-guardrails:
+    namespace: envoy-ai-gateway-system
+    path: deploy/components/nemo-guardrails/manifests
   # A1.10 portability reference: vLLM pool behind the Gateway API Inference Extension with the llm-d scheduler,
   # plus the same model as a KServe InferenceService. Staging only.
   inference-reference:
@@ -149,6 +173,14 @@ components:
     namespace: inference-reference
     path: deploy/charts/vllm-endpoint
     valueFiles: [values/reference-pool-llama-3.1-8b-h100.yaml]
+
+  # --- Tenancy (deployment profile `dedicated`) -------------------------------------------------------------------
+  # vCluster OSS (Apache-2.0): a virtual control plane per dedicated tenant on shared hosts. Release v0.38.0 (Go
+  # module tag; image ghcr.io/loft-sh/vcluster-oss:0.38.0 exists); the release pipeline gives the chart the same
+  # version. Enabled only by a dedicated profile's blueprint.
+  vcluster:
+    namespace: vcluster-tenant
+    chart: {repoURL: https://charts.loft.sh, name: vcluster, version: 0.38.0}
 
   # --- Test tooling (P11), staging only --------------------------------------------------------------------------
   chaos-mesh:

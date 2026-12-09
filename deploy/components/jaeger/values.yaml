@@ -1,0 +1,21 @@
+# Jaeger v2 (Apache-2.0; chart jaeger 4.21.0, appVersion 2.23.0, jaegertracing/helm-charts tag jaeger-4.21.0): the trace
+# store and UI for prompt-safe request tracing (docs/SERVING.md, Tracing). The OpenTelemetry collector daemonset sends
+# it the traces of vLLM (--otlp-traces-endpoint) and the Envoy AI Gateway after its attributes/no-prompts processor;
+# nothing sends Jaeger spans directly. The release name `jaeger` gives the Service jaeger.monitoring.svc (OTLP gRPC 4317,
+# query UI 16686).
+#
+# Storage: with `userconfig` unset the chart runs Jaeger's built-in all-in-one configuration, an in-memory store
+# (bounded number of traces, lost on restart). That is enough for request debugging in dev and staging; for longer
+# retention give `userconfig` an Elasticsearch or OpenSearch backend in deploy/environments/<env>/values/jaeger.yaml.
+jaeger:
+  replicas: 1                 # the in-memory store cannot be shared between replicas
+  resources:
+    limits: {memory: 2Gi}
+    requests: {cpu: 100m, memory: 512Mi}
+  podSecurityContext:
+    runAsUser: 10001
+    runAsGroup: 10001
+    fsGroup: 10001
+  securityContext:
+    allowPrivilegeEscalation: false
+    capabilities: {drop: [ALL]}

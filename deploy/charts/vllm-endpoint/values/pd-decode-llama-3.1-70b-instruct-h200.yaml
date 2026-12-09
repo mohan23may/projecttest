@@ -1,0 +1,33 @@
+# Prefill/decode disaggregation, decode side (untested on hardware): pairs with pd-prefill-llama-3.1-70b-instruct-h200.yaml.
+# The decode pods pull the KV cache the prefill pods computed (NixlConnector, kv_consumer). The llm-d Router's
+# routing sidecar on decode pods comes with the llm-d Router install, not with this chart.
+model:
+  servedName: llama-3.1-70b-instruct
+  uri: s3://models/meta-llama/Llama-3.1-70B-Instruct
+gpu:
+  product: NVIDIA-H200
+  count: 2
+resources:
+  limits: {memory: 96Gi}
+  requests: {cpu: "16", memory: 64Gi}
+engine:
+  tensorParallelSize: 2
+  maxModelLen: 32768
+  gpuMemoryUtilization: 0.92
+  quantization: fp8
+  kvCacheDtype: fp8
+streamer:
+  enabled: true
+autoscaling:
+  minReplicas: 1
+  maxReplicas: 8
+gateway:
+  backend: inferencePool
+  inferencePoolName: reference-llama-70b-pd
+podLabels:
+  llm-d.ai/inference-pool: reference-llama-70b-pd
+disaggregation:
+  enabled: true
+  role: decode
+  rdma:
+    enabled: true

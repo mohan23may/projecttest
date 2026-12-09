@@ -6,5 +6,5 @@ replicaCount: 2
 image:
   manager:
     repository: registry.k8s.io/lws/lws
-    tag: v0.6.2
+    tag: v1.1.0
     pullPolicy: IfNotPresent

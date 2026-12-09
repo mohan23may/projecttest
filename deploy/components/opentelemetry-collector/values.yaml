@@ -1,5 +1,12 @@
-# OpenTelemetry Collector (F.6): one agent per node collects container logs (to Loki) and OTLP traces and metrics
-# from platform services, enriched with Kubernetes attributes so every signal carries the tenant namespace.
+# OpenTelemetry Collector (F.6; chart 0.184.3, collector 0.166.0): one agent per node collects container logs (to Loki)
+# and OTLP traces and metrics from platform services, enriched with Kubernetes attributes so every signal carries the
+# tenant namespace. Component names use the current spellings (k8s_attributes, otlp_grpc, otlp_http); the chart's
+# rewriteDeprecatedComponentNames (default true) also rewrites the old ones.
+#
+# Traces (docs/SERVING.md, Tracing): vLLM endpoints export to the agent on their node (hostPort 4317, the chart
+# value tracing.otlpEndpoint http://$(HOST_IP):4317) and the Envoy AI Gateway to the node-local Service below. The
+# attributes/no-prompts processor drops every attribute that can carry prompt or completion text before Jaeger
+# (deploy/components/jaeger) stores the span. tests/test_tracing_prompt_safety.py checks this pipeline.
 mode: daemonset
 image:
   repository: otel/opentelemetry-collector-k8s
@@ -10,6 +17,9 @@ presets:
     enabled: true
   hostMetrics:
     enabled: false        # node metrics come from node-exporter in kube-prometheus-stack
+# A Service in daemonset mode is node-local (internalTrafficPolicy Local): the gateway's spans stay on their node's agent.
+service:
+  enabled: true
 resources:
   limits: {memory: 512Mi}
   requests: {cpu: 100m, memory: 256Mi}
@@ -17,25 +27,38 @@ tolerations:
   - operator: Exists
 config:
   exporters:
-    otlphttp/loki:
+    otlp_http/loki:
       endpoint: http://loki-gateway.monitoring.svc/otlp
+    otlp_grpc/jaeger:
+      endpoint: jaeger.monitoring.svc:4317
+      tls:
+        insecure: true    # plain gRPC to the in-cluster jaeger Service
     prometheusremotewrite:
       endpoint: http://kube-prometheus-stack-prometheus.monitoring.svc:9090/api/v1/write
   processors:
-    # Drop any attribute that might carry prompt text before export (never store prompts, CLAUDE.md rule 7).
+    # Drop any attribute that might carry prompt or completion text before export (never store prompts, CLAUDE.md
+    # rule 7). vLLM's llm_request span carries none (latencies, token counts, sampling parameters, request id); the
+    # gateway records no message content (deploy/components/ai-gateway). This is the backstop for both.
     attributes/no-prompts:
       actions:
         - {key: gen_ai.prompt, action: delete}
         - {key: gen_ai.completion, action: delete}
+        - {key: gen_ai.input.messages, action: delete}
+        - {key: gen_ai.output.messages, action: delete}
+        - {key: gen_ai.system_instructions, action: delete}
         - {key: llm.prompts, action: delete}
+        - {key: input.value, action: delete}
+        - {key: output.value, action: delete}
+        - {pattern: ^llm\.input_messages\..*, action: delete}
+        - {pattern: ^llm\.output_messages\..*, action: delete}
   service:
     pipelines:
       logs:
-        exporters: [otlphttp/loki]
-        processors: [k8sattributes, memory_limiter, attributes/no-prompts, batch]
+        exporters: [otlp_http/loki]
+        processors: [k8s_attributes, memory_limiter, attributes/no-prompts, batch]
       traces:
-        exporters: [debug]
-        processors: [k8sattributes, memory_limiter, attributes/no-prompts, batch]
+        exporters: [otlp_grpc/jaeger]
+        processors: [k8s_attributes, memory_limiter, attributes/no-prompts, batch]
       metrics:
         exporters: [prometheusremotewrite]
-        processors: [k8sattributes, memory_limiter, batch]
+        processors: [k8s_attributes, memory_limiter, batch]

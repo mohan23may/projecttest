@@ -8,7 +8,9 @@ export const VLLM_VERSION = "v0.35.0";
 export const VLLM_IMAGE_REPOSITORY = "harbor.platform.example/inference/vllm-openai";
 export const VLLM_IMAGE = `${VLLM_IMAGE_REPOSITORY}:${VLLM_VERSION}`;
 export const VLLM_PUBLIC_IMAGE = `docker.io/vllm/vllm-openai:${VLLM_VERSION}`;
-export const VLLM_CHART_VERSION = "0.2.0";
+export const VLLM_CHART_VERSION = "0.3.0";
+export const SGLANG_VERSION = "v1.0.0";
+export const SGLANG_IMAGE_REPOSITORY = "harbor.platform.example/inference/sglang";
 export const VLLM_CHART_REPOSITORY = "harbor.platform.example/charts";
 export const ARGOCD_NAMESPACE = "argocd";
 export const ARGOCD_ENDPOINT_PROJECT = "tenant-endpoints-dev";
@@ -27,8 +29,14 @@ export const DEFAULTS: Row = {
   gpu: { product: "NVIDIA-H100-80GB-HBM3", count: 1 },
   resources: { limits: { memory: "64Gi" }, requests: { cpu: "8", memory: "48Gi" } },
   shmSize: "16Gi",
-  engine: { port: 8000, tensorParallelSize: 1, pipelineParallelSize: 1, maxModelLen: 8192, gpuMemoryUtilization: 0.9, maxNumSeqs: 256,
-    dtype: "auto", quantization: "", kvCacheDtype: "auto", prefixCaching: true, chunkedPrefill: true, extraArgs: [] },
+  engine: { runtime: "vllm", port: 8000, tensorParallelSize: 1, pipelineParallelSize: 1, maxModelLen: 8192, gpuMemoryUtilization: 0.9, maxNumSeqs: 256,
+    dtype: "auto", quantization: "", kvCacheDtype: "auto", prefixCaching: true, chunkedPrefill: true, extraArgs: [],
+    speculative: { method: "", numSpeculativeTokens: 3, draftModel: "", promptLookupMin: 2, promptLookupMax: 4 },
+    expertParallel: { enabled: false, dataParallelSize: 1 } },
+  sglang: { image: { repository: SGLANG_IMAGE_REPOSITORY, tag: SGLANG_VERSION } },
+  tracing: { enabled: false, otlpEndpoint: "http://$(HOST_IP):4317", detailedTraces: [] },
+  disaggregation: { enabled: false, role: "prefill", kvConnector: "NixlConnector", sideChannelPort: 5600, lwsVersion: "v1.1.0",
+    rdma: { enabled: false, resourceName: "rdma/rdma_shared_device_a" } },
   lora: { enabled: false, maxLoras: 4, maxLoraRank: 16, maxCpuLoras: 32, adapters: [], runtimeUpdates: false },
   streamer: { enabled: false, concurrency: 16, s3Endpoint: "https://s3.storage.platform.example", credentialsSecret: "model-store-s3" },
   storage: { pvc: "" },
@@ -76,6 +84,17 @@ export function go(v: any): string {
   }
   return v === null || v === undefined ? "" : String(v);
 }
+// Sprig's toJson (Go encoding/json): keys sorted, no spaces, <, > and & escaped.
+export function goJson(v: any): string {
+  const sort = (x: any): any => isMap(x) ? Object.fromEntries(Object.keys(x).sort().map((k) => [k, sort(x[k])])) : Array.isArray(x) ? x.map(sort) : x;
+  return JSON.stringify(sort(v)).replace(/</g, "\\u003c").replace(/>/g, "\\u003e").replace(/&/g, "\\u0026");
+}
+function semverAtLeast(version: string, min: number[]): boolean {
+  const parts = String(version).replace(/^v/, "").split("-")[0].split(".");
+  const nums = [...parts, "0", "0"].slice(0, 3).map((x) => { if (!/^\d+$/.test(x)) throw new ChartError(`disaggregation.lwsVersion '${version}' is not a version`); return Number(x); });
+  for (let i = 0; i < 3; i++) if (nums[i] !== min[i]) return nums[i] > min[i];
+  return true;
+}
 const goStr = (s: string) => `"${s.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
 
 class Ctx {
@@ -92,7 +111,51 @@ class Ctx {
     return { ...this.selectorLabels(), "app.kubernetes.io/managed-by": "Helm", "helm.sh/chart": this.chart,
       "platform.example/tenant": String(this.v.tenant), "platform.example/model": this.served };
   }
-  args(): string[] {
+  runtime(): string {
+    const r = this.v.engine.runtime || "vllm";
+    if (r !== "vllm" && r !== "sglang") throw new ChartError("engine.runtime must be vllm or sglang");
+    return r;
+  }
+  queueMetric(): string { return this.runtime() === "sglang" ? "sglang:num_queue_reqs" : "vllm:num_requests_waiting"; }
+  ttftMetric(): string { return `${this.runtime()}:time_to_first_token_seconds_bucket`; }
+  validate(): void {
+    const v = this.v, e = v.engine, d = v.disaggregation;
+    if (this.runtime() === "sglang" && (v.lora.enabled || v.streamer.enabled || v.multiNode.enabled || e.speculative.method
+      || e.expertParallel.enabled || d.enabled || v.tracing.enabled))
+      throw new ChartError("engine.runtime sglang maps only the core engine settings: LoRA, the model streamer, multi-node, " +
+        "speculative decoding, expert parallel, P/D disaggregation and tracing need engine.runtime vllm");
+    const sp = e.speculative;
+    if (sp.method) {
+      if (!["ngram", "eagle3", "mtp"].includes(sp.method)) throw new ChartError("engine.speculative.method must be ngram, eagle3 or mtp");
+      if (sp.method === "eagle3" && !sp.draftModel) throw new ChartError("engine.speculative.draftModel is required for eagle3");
+    }
+    for (const t of v.tracing.detailedTraces || []) if (!["model", "worker", "all"].includes(t)) throw new ChartError("tracing.detailedTraces takes model, worker or all");
+    if (d.enabled) {
+      if (!["prefill", "decode"].includes(d.role)) throw new ChartError("disaggregation.role must be prefill or decode");
+      if (d.kvConnector !== "NixlConnector") throw new ChartError("disaggregation.kvConnector: only NixlConnector is supported");
+      if (!d.rdma.enabled) throw new ChartError("disaggregation needs RDMA between prefill and decode nodes: set disaggregation.rdma.enabled on " +
+        "clusters with the network operator's RDMA device plugin");
+      if (!semverAtLeast(d.lwsVersion, [0, 11, 1])) throw new ChartError("disaggregation needs LeaderWorkerSet 0.11.1 or later on the cluster (disaggregation.lwsVersion)");
+      if (v.rollout.enabled) throw new ChartError("rollout.enabled does not apply to a P/D disaggregated endpoint");
+    }
+  }
+  args(): string[] { return this.runtime() === "sglang" ? this.sglangArgs() : this.vllmArgs(); }
+  sglangArgs(): string[] {
+    const v = this.v, e = v.engine;
+    if (!v.model.uri) throw new ChartError("model.uri is required");
+    const a = [`--model-path=${v.model.uri}`, `--served-model-name=${this.served}`, "--host=0.0.0.0", `--port=${go(e.port)}`,
+      `--tp-size=${go(e.tensorParallelSize)}`, `--pp-size=${go(e.pipelineParallelSize)}`, `--context-length=${go(e.maxModelLen)}`,
+      `--mem-fraction-static=${go(e.gpuMemoryUtilization)}`, `--max-running-requests=${go(e.maxNumSeqs)}`, `--dtype=${go(e.dtype)}`,
+      `--kv-cache-dtype=${e.kvCacheDtype === "fp8" ? "fp8_e4m3" : go(e.kvCacheDtype)}`];
+    if (e.quantization) a.push(`--quantization=${go(e.quantization)}`);
+    if (!e.prefixCaching) a.push("--disable-radix-cache");
+    if (!e.chunkedPrefill) a.push("--chunked-prefill-size=-1");
+    a.push("--enable-metrics");
+    const extra = e.extraArgs || [];
+    if (extra.includes("--log-requests") || extra.includes("--enable-log-requests")) throw new ChartError("engine.extraArgs must not turn on request logging: prompts are never logged");
+    return [...a, ...extra.map(go)];
+  }
+  vllmArgs(): string[] {
     const v = this.v, e = v.engine;
     if (!v.model.uri) throw new ChartError("model.uri is required");
     const a = [String(v.model.uri), `--served-model-name=${this.served}`, "--host=0.0.0.0", `--port=${go(e.port)}`,
@@ -108,18 +171,45 @@ class Ctx {
       for (const ad of l.adapters || []) a.push(`--lora-modules=${go(ad.name)}=${go(ad.uri)}`);
     }
     if (v.streamer.enabled) a.push("--load-format=runai_streamer", `--model-loader-extra-config={"concurrency":${go(v.streamer.concurrency)}}`);
+    const sp = e.speculative;
+    if (sp.method) {
+      const sc: Row = { method: sp.method, num_speculative_tokens: sp.numSpeculativeTokens };
+      if (sp.method === "eagle3" || (sp.method === "mtp" && sp.draftModel)) sc.model = sp.draftModel;
+      if (sp.method === "ngram") Object.assign(sc, { prompt_lookup_min: sp.promptLookupMin, prompt_lookup_max: sp.promptLookupMax });
+      a.push("--speculative-config=" + goJson(sc));
+    }
+    if (e.expertParallel.enabled) a.push("--enable-expert-parallel", `--data-parallel-size=${go(e.expertParallel.dataParallelSize)}`);
+    const d = v.disaggregation;
+    if (d.enabled) a.push("--kv-transfer-config=" + goJson({ kv_connector: d.kvConnector, kv_role: d.role === "prefill" ? "kv_producer" : "kv_consumer" }));
+    const t = v.tracing;
+    if (t.enabled) {
+      if (!t.otlpEndpoint) throw new ChartError("tracing.otlpEndpoint is required");
+      a.push(`--otlp-traces-endpoint=${go(t.otlpEndpoint)}`);
+      if ((t.detailedTraces || []).length) a.push("--collect-detailed-traces", ...t.detailedTraces.map(go));
+    }
     if ((e.extraArgs || []).includes("--enable-log-requests")) throw new ChartError("engine.extraArgs must not turn on --enable-log-requests: prompts are never logged");
     for (const x of e.extraArgs || []) a.push(go(x));
     return a;
   }
   env(): Row[] {
     const v = this.v;
-    const out: Row[] = [{ name: "VLLM_NO_USAGE_STATS", value: "1" }, { name: "HF_HUB_OFFLINE", value: "1" }];
+    const out: Row[] = [{ name: "HF_HUB_OFFLINE", value: "1" }];
+    if (this.runtime() === "vllm") out.push({ name: "VLLM_NO_USAGE_STATS", value: "1" });
     if (v.lora.enabled && v.lora.runtimeUpdates) out.push({ name: "VLLM_ALLOW_RUNTIME_LORA_UPDATING", value: "True" });
     if (v.streamer.enabled) out.push({ name: "AWS_ENDPOINT_URL", value: String(v.streamer.s3Endpoint) },
       { name: "RUNAI_STREAMER_S3_USE_VIRTUAL_ADDRESSING", value: "0" }, { name: "AWS_EC2_METADATA_DISABLED", value: "true" });
+    if (v.tracing.enabled) out.push({ name: "HOST_IP", valueFrom: { fieldRef: { fieldPath: "status.hostIP" } } },
+      { name: "OTEL_SERVICE_NAME", value: this.fullname }, { name: "OTEL_EXPORTER_OTLP_TRACES_PROTOCOL", value: "grpc" });
+    if (v.disaggregation.enabled) out.push({ name: "VLLM_NIXL_SIDE_CHANNEL_HOST", valueFrom: { fieldRef: { fieldPath: "status.podIP" } } },
+      { name: "VLLM_NIXL_SIDE_CHANNEL_PORT", value: go(v.disaggregation.sideChannelPort) });
     return out;
   }
+  ports(): Row[] {
+    const p: Row[] = [{ name: "http", containerPort: this.v.engine.port }];
+    if (this.v.disaggregation.enabled) p.push({ name: "nixl", containerPort: this.v.disaggregation.sideChannelPort });
+    return p;
+  }
+  roleLabels(): Row { const d = this.v.disaggregation; return d.enabled ? { "llm-d.ai/role": String(d.role) } : {}; }
   common(): Row {
     const c: Row = { env: this.env() };
     if (this.v.streamer.enabled) c.envFrom = [{ secretRef: { name: this.v.streamer.credentialsSecret } }];
@@ -127,9 +217,15 @@ class Ctx {
   }
   resources(): Row {
     const n = go(this.v.gpu.count);
-    return { limits: { ...clone(this.v.resources.limits || {}), "nvidia.com/gpu": n }, requests: { ...clone(this.v.resources.requests || {}), "nvidia.com/gpu": n } };
+    const rdma: Row = this.v.disaggregation.enabled ? { [this.v.disaggregation.rdma.resourceName]: "1" } : {};
+    return { limits: { ...clone(this.v.resources.limits || {}), "nvidia.com/gpu": n, ...rdma },
+      requests: { ...clone(this.v.resources.requests || {}), "nvidia.com/gpu": n, ...rdma } };
   }
-  security(): Row { return { allowPrivilegeEscalation: false, capabilities: { drop: ["ALL"] } }; }
+  security(): Row {
+    const caps: Row = { drop: ["ALL"] };
+    if (this.v.disaggregation.enabled) caps.add = ["IPC_LOCK"];
+    return { allowPrivilegeEscalation: false, capabilities: caps };
+  }
   mounts(): Row[] {
     const m: Row[] = [{ name: "dshm", mountPath: "/dev/shm" }];
     if (this.v.storage.pvc) m.push({ name: "models", mountPath: "/models", readOnly: true });
@@ -150,13 +246,14 @@ class Ctx {
       readinessProbe: { httpGet: { path: "/health", port: "http" }, periodSeconds: 5 },
       livenessProbe: { httpGet: { path: "/health", port: "http" }, periodSeconds: 15, failureThreshold: 4 } };
   }
-  image(): string { return `${this.v.image.repository}:${this.v.image.tag}`; }
+  image(): string { const img = this.runtime() === "sglang" ? this.v.sglang.image : this.v.image; return `${img.repository}:${img.tag}`; }
+  command(): string[] { return [this.runtime(), "serve"]; }
   podTemplate(): Row {
     const v = this.v;
-    const meta: Row = { labels: { ...this.labels(), ...clone(v.podLabels || {}) } };
+    const meta: Row = { labels: { ...this.labels(), ...clone(v.podLabels || {}), ...this.roleLabels() } };
     if (Object.keys(v.podAnnotations || {}).length) meta.annotations = clone(v.podAnnotations);
-    const container = { name: "vllm", image: this.image(), imagePullPolicy: v.image.pullPolicy, command: ["vllm", "serve"], args: this.args(),
-      ...this.common(), ports: [{ name: "http", containerPort: v.engine.port }], ...this.probes(), resources: this.resources(),
+    const container = { name: this.runtime(), image: this.image(), imagePullPolicy: v.image.pullPolicy, command: this.command(), args: this.args(),
+      ...this.common(), ports: this.ports(), ...this.probes(), resources: this.resources(),
       securityContext: this.security(), volumeMounts: this.mounts() };
     return { metadata: meta, spec: { ...this.scheduling(), terminationGracePeriodSeconds: 120, containers: [container], volumes: this.volumes() } };
   }
@@ -170,11 +267,17 @@ class Ctx {
 
 function workload(c: Ctx): Row {
   const v = c.v;
+  c.validate();
+  const e = v.engine;
+  const dp = e.expertParallel.enabled ? Math.trunc(Number(e.expertParallel.dataParallelSize)) : 1;
+  const tpPpDp = Math.trunc(Number(e.tensorParallelSize)) * Math.trunc(Number(e.pipelineParallelSize)) * dp;
   if (v.multiNode.enabled && v.rollout.enabled)
     throw new ChartError("rollout.enabled works with single-node endpoints only; multi-node endpoints use LeaderWorkerSet rolling updates");
   const spec: Row = {};
   if (!v.autoscaling.enabled) spec.replicas = v.replicas;
   if (!v.multiNode.enabled) {
+    if (e.expertParallel.enabled && tpPpDp !== Math.trunc(Number(v.gpu.count)))
+      throw new ChartError("expert parallel: engine.tensorParallelSize x engine.pipelineParallelSize x engine.expertParallel.dataParallelSize must equal gpu.count");
     const rollout = v.rollout.enabled;
     spec.revisionHistoryLimit = 5; spec.selector = { matchLabels: c.selectorLabels() };
     spec.strategy = rollout ? { canary: { stableService: `${c.fullname}-stable`, canaryService: `${c.fullname}-canary`,
@@ -184,12 +287,12 @@ function workload(c: Ctx): Row {
     return { apiVersion: rollout ? "argoproj.io/v1alpha1" : "apps/v1", kind: rollout ? "Rollout" : "Deployment",
       metadata: { name: c.fullname, labels: c.labels() }, spec };
   }
-  const e = v.engine;
-  if (e.tensorParallelSize * e.pipelineParallelSize !== v.gpu.count * v.multiNode.size)
-    throw new ChartError("multi-node: engine.tensorParallelSize x engine.pipelineParallelSize must equal gpu.count x multiNode.size");
+  if (tpPpDp !== Math.trunc(Number(v.gpu.count)) * Math.trunc(Number(v.multiNode.size)))
+    throw new ChartError("multi-node: engine.tensorParallelSize x engine.pipelineParallelSize (x engine.expertParallel.dataParallelSize) " +
+      "must equal gpu.count x multiNode.size");
   const launch = ["--nnodes=$(LWS_GROUP_SIZE)", "--node-rank=$(LWS_WORKER_INDEX)", "--master-addr=$(LWS_LEADER_ADDRESS)"];
-  const common = { image: c.image(), imagePullPolicy: v.image.pullPolicy, command: ["vllm", "serve"] };
-  const leader = { name: "vllm-leader", ...common, args: [...c.args(), ...launch], ...c.common(), ports: [{ name: "http", containerPort: e.port }],
+  const common = { image: c.image(), imagePullPolicy: v.image.pullPolicy, command: c.command() };
+  const leader = { name: "vllm-leader", ...common, args: [...c.args(), ...launch], ...c.common(), ports: c.ports(),
     ...c.probes(), resources: c.resources(), securityContext: c.security(), volumeMounts: c.mounts() };
   const worker = { name: "vllm-worker", ...common, args: [...c.args(), ...launch, "--headless"], ...c.common(), resources: c.resources(),
     securityContext: c.security(), volumeMounts: c.mounts() };
@@ -198,8 +301,8 @@ function workload(c: Ctx): Row {
     startupPolicy: "LeaderCreated",
     rolloutStrategy: { type: "RollingUpdate", rollingUpdateConfiguration: { maxUnavailable: 0, maxSurge: 1 } },
     leaderWorkerTemplate: { size: v.multiNode.size, restartPolicy: "RecreateGroupOnPodRestart",
-      leaderTemplate: { metadata: { labels: { ...c.labels(), ...clone(v.podLabels || {}), role: "leader" } }, spec: podSpec(leader) },
-      workerTemplate: { metadata: { labels: { ...c.labels(), role: "worker" } }, spec: podSpec(worker) } },
+      leaderTemplate: { metadata: { labels: { ...c.labels(), ...clone(v.podLabels || {}), ...c.roleLabels(), role: "leader" } }, spec: podSpec(leader) },
+      workerTemplate: { metadata: { labels: { ...c.labels(), ...c.roleLabels(), role: "worker" } }, spec: podSpec(worker) } },
   });
   return { apiVersion: "leaderworkerset.x-k8s.io/v1", kind: "LeaderWorkerSet", metadata: { name: c.fullname, labels: c.labels() }, spec };
 }
@@ -217,9 +320,9 @@ function scaledObject(c: Ctx): Row | null {
   const sel = c.selector(), prom = a.prometheusAddress;
   const triggers: Row[] = [
     { type: "prometheus", name: "waiting-requests", metricType: "AverageValue", metadata: { serverAddress: prom,
-      query: `sum(vllm:num_requests_waiting{${sel}}) or vector(0)`, threshold: go(a.waitingRequestsPerReplica), activationThreshold: "0" } },
+      query: `sum(${c.queueMetric()}{${sel}}) or vector(0)`, threshold: go(a.waitingRequestsPerReplica), activationThreshold: "0" } },
     { type: "prometheus", name: "ttft-p95", metricType: "Value", metadata: { serverAddress: prom,
-      query: `histogram_quantile(0.95, sum by (le) (rate(vllm:time_to_first_token_seconds_bucket{${sel}}[2m]))) or vector(0)`,
+      query: `histogram_quantile(0.95, sum by (le) (rate(${c.ttftMetric()}{${sel}}[2m]))) or vector(0)`,
       threshold: go(a.ttftP95Seconds), activationThreshold: go(a.ttftP95Seconds) } },
   ];
   if (a.scaleToZero) {
@@ -271,7 +374,7 @@ function analysisTemplate(c: Ctx): Row | null {
     spec: { args: [{ name: "canary-hash" }], metrics: [
       { name: "ttft-p95", interval: "1m", count: 5, failureLimit: 1, successCondition: `result[0] <= ${go(r.analysis.maxTtftP95Seconds)}`,
         provider: { prometheus: { address: prom,
-          query: `histogram_quantile(0.95, sum by (le) (rate(vllm:time_to_first_token_seconds_bucket{${sel},rollouts_pod_template_hash="{{args.canary-hash}}"}[2m])))` } } },
+          query: `histogram_quantile(0.95, sum by (le) (rate(${c.ttftMetric()}{${sel},rollouts_pod_template_hash="{{args.canary-hash}}"}[2m])))` } } },
       { name: "error-rate", interval: "1m", count: 5, failureLimit: 1, successCondition: `result[0] <= ${go(r.analysis.maxErrorRate)}`,
         provider: { prometheus: { address: prom,
           query: `sum(rate(envoy_cluster_upstream_rq_xx{envoy_response_code_class="5",${be}}[2m])) / clamp_min(sum(rate(envoy_cluster_upstream_rq_total{${be}}[2m])), 1)` } } },

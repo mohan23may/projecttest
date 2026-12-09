@@ -44,12 +44,19 @@ SCENARIOS = {
     # Autoscaling 0..2: idles at zero replicas and wakes on gateway traffic.
     "scale-to-zero": ("burst-8b", _src("llama-3-1-8b-v1", 8, "s3://models/meta-llama/Llama-3.1-8B-Instruct"), "dedicated",
                       {"requests_per_minute": 2000, "output_tokens": 400}, "H100", None, 0),
+    # Speculative decoding with an EAGLE-3 draft head on a dedicated deployment (chart engine.speculative).
+    "8b-eagle3": ("fast-8b", _src("llama-3-1-8b-v1", 8, "s3://models/meta-llama/Llama-3.1-8B-Instruct"), "dedicated",
+                  {"requests_per_minute": 60}, "H100", None, None),
 }
+# Wizard options per scenario, as POST /v1/deployments/plan takes them.
+SPECULATIVE = {"8b-eagle3": {"method": "eagle3", "num_speculative_tokens": 3,
+                             "draft_model": "s3://models/drafts/llama-3.1-8b-instruct-eagle3"}}
 
 
 def plan_for(name: str) -> tuple[dict, dict]:
     dep, source, tier, load, gpu, prec, lo = SCENARIOS[name]
-    p = planner.plan(source=source, tier=tier, load=load, org_id=TENANT, gpu_type=gpu, precision=prec)
+    p = planner.plan(source=source, tier=tier, load=load, org_id=TENANT, gpu_type=gpu, precision=prec,
+                     speculative=SPECULATIVE.get(name))
     if lo is not None:
         p["min_replicas"] = lo
     return p, manifests.serving(tier=tier, name=dep, namespace=NAMESPACE, tenant=TENANT, cluster=CLUSTER, source=source, plan=p)

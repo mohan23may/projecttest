@@ -8,7 +8,7 @@ metadata:
     app.kubernetes.io/name: vllm
     app.kubernetes.io/instance: chat-405b
     app.kubernetes.io/managed-by: Helm
-    helm.sh/chart: vllm-endpoint-0.2.0
+    helm.sh/chart: vllm-endpoint-0.3.0
     platform.example/tenant: "org-parity"
     platform.example/model: "chat-405b"
 spec:
@@ -34,7 +34,7 @@ metadata:
     app.kubernetes.io/name: vllm
     app.kubernetes.io/instance: chat-405b
     app.kubernetes.io/managed-by: Helm
-    helm.sh/chart: vllm-endpoint-0.2.0
+    helm.sh/chart: vllm-endpoint-0.3.0
     platform.example/tenant: "org-parity"
     platform.example/model: "chat-405b"
 spec:
@@ -67,7 +67,7 @@ metadata:
     app.kubernetes.io/name: vllm
     app.kubernetes.io/instance: chat-405b
     app.kubernetes.io/managed-by: Helm
-    helm.sh/chart: vllm-endpoint-0.2.0
+    helm.sh/chart: vllm-endpoint-0.3.0
     platform.example/tenant: "org-parity"
     platform.example/model: "chat-405b"
 spec:
@@ -87,7 +87,7 @@ spec:
           app.kubernetes.io/name: vllm
           app.kubernetes.io/instance: chat-405b
           app.kubernetes.io/managed-by: Helm
-          helm.sh/chart: vllm-endpoint-0.2.0
+          helm.sh/chart: vllm-endpoint-0.3.0
           platform.example/tenant: "org-parity"
           platform.example/model: "chat-405b"
           role: leader
@@ -128,9 +128,9 @@ spec:
               - --node-rank=$(LWS_WORKER_INDEX)
               - --master-addr=$(LWS_LEADER_ADDRESS)
             env:
-              - name: VLLM_NO_USAGE_STATS
-                value: "1"
               - name: HF_HUB_OFFLINE
+                value: "1"
+              - name: VLLM_NO_USAGE_STATS
                 value: "1"
               - name: VLLM_ALLOW_RUNTIME_LORA_UPDATING
                 value: "True"
@@ -183,7 +183,7 @@ spec:
           app.kubernetes.io/name: vllm
           app.kubernetes.io/instance: chat-405b
           app.kubernetes.io/managed-by: Helm
-          helm.sh/chart: vllm-endpoint-0.2.0
+          helm.sh/chart: vllm-endpoint-0.3.0
           platform.example/tenant: "org-parity"
           platform.example/model: "chat-405b"
           role: worker
@@ -225,9 +225,9 @@ spec:
               - --master-addr=$(LWS_LEADER_ADDRESS)
               - --headless
             env:
-              - name: VLLM_NO_USAGE_STATS
-                value: "1"
               - name: HF_HUB_OFFLINE
+                value: "1"
+              - name: VLLM_NO_USAGE_STATS
                 value: "1"
               - name: VLLM_ALLOW_RUNTIME_LORA_UPDATING
                 value: "True"
@@ -273,7 +273,7 @@ metadata:
     app.kubernetes.io/name: vllm
     app.kubernetes.io/instance: chat-405b
     app.kubernetes.io/managed-by: Helm
-    helm.sh/chart: vllm-endpoint-0.2.0
+    helm.sh/chart: vllm-endpoint-0.3.0
     platform.example/tenant: "org-parity"
     platform.example/model: "chat-405b"
 spec:

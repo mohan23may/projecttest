@@ -1,0 +1,5 @@
+# Air-gapped: the LeaderWorkerSet controller image from Harbor (zarf package mirror-resources --no-img-checksum
+# keeps the path).
+image:
+  manager:
+    repository: harbor.platform.example/lws/lws

@@ -1,0 +1,29 @@
+# Expert parallel (untested on hardware): a mixture-of-experts model, Qwen3 30B-A3B Instruct, on 8 H200 in one node
+# as data parallel 8 x tensor parallel 1 with the experts spread over all eight GPUs (--enable-expert-parallel
+# --data-parallel-size 8). Request tracing to the OpenTelemetry Collector is on, with timings only.
+model:
+  servedName: qwen3-30b-a3b-instruct
+  uri: s3://models/Qwen/Qwen3-30B-A3B-Instruct-2507
+gpu:
+  product: NVIDIA-H200
+  count: 8
+resources:
+  limits: {memory: 1600Gi}
+  requests: {cpu: "96", memory: 1200Gi}
+shmSize: 128Gi
+engine:
+  tensorParallelSize: 1
+  maxModelLen: 32768
+  gpuMemoryUtilization: 0.92
+  kvCacheDtype: fp8
+  expertParallel:
+    enabled: true
+    dataParallelSize: 8
+streamer:
+  enabled: true
+  concurrency: 64
+autoscaling:
+  minReplicas: 1
+  maxReplicas: 2
+tracing:
+  enabled: true

@@ -11,6 +11,7 @@ import { byId, find, insert, where } from "./state";
 import { stamp } from "./time";
 import * as Chart from "./servingchart";
 import { toYaml } from "./workloads";
+import { sha256 } from "./hash";
 
 const SERVICES = ["inference", "serverless"];
 
@@ -65,8 +66,16 @@ export const replicaTps = (active: number, gpu: string, tp: number) =>
 
 class PlanError extends Error {}
 
-function plan(o: { source: Row; tier: string; load: Row; orgId: string; gpuType: string | null; precision: string | null }): Row {
+const SPECULATIVE_HOW: Record<string, (s: Row) => string> = { ngram: () => "n-gram lookup in the prompt (no draft model)",
+  eagle3: (s) => `an EAGLE-3 draft head (${s.draft_model})`, mtp: () => "the model's own multi-token-prediction layers" };
+const speculativeNote = (s: Row) => `Speculative decoding: ${SPECULATIVE_HOW[s.method](s)}, ${s.num_speculative_tokens} tokens proposed per step. ` +
+  "It lowers time per output token when drafts are accepted and costs some throughput when they are not; the GPU count and price do not " +
+  "change. Measure the acceptance rate (vllm:spec_decode_* metrics) before go-live.";
+
+function plan(o: { source: Row; tier: string; load: Row; orgId: string; gpuType: string | null; precision: string | null; speculative?: Row | null }): Row {
   const { source, tier, load } = o;
+  if (o.speculative && (tier !== "dedicated" || (source.engine ?? "vllm") !== "vllm"))
+    throw new PlanError("Speculative decoding is offered on the dedicated tier with vLLM only");
   const params = source.params_b, active = source.active_params_b || source.params_b;
   const rpm = load.requests_per_minute ?? 60, pTok = load.prompt_tokens ?? 500, oTok = load.output_tokens ?? 200;
   const notes: string[] = [];
@@ -126,7 +135,14 @@ function plan(o: { source: Row; tier: string; load: Row; orgId: string; gpuType:
   const layout = `tensor parallel ${tp}` + (nodes > 1 ? ` x pipeline parallel ${nodes}` : "");
   notes.push(`Weights at ${prec.toUpperCase()}: about ${(params * BYTES[prec]).toFixed(0)} GB, so ${layout} on ${gpu} ` +
     `(${GPU_MEMORY_GB[gpu]} GB each). Estimate: confirm with the engine's profile list before go-live.`);
-  return { tier, engine: source.engine ?? "vllm", gpu_type: gpu, gpu_count: gpus, tensor_parallel: tp, pipeline_parallel: nodes,
+  let outSpec: Row | null = null;
+  if (o.speculative) {
+    const sp = o.speculative;
+    outSpec = { method: sp.method, num_speculative_tokens: sp.num_speculative_tokens || 3, draft_model: sp.method !== "ngram" ? sp.draft_model ?? null : null };
+    notes.push(speculativeNote(outSpec));
+  }
+  return { tier, engine: source.engine ?? "vllm", gpu_type: gpu, gpu_count: gpus, tensor_parallel: tp, ...(outSpec ? { speculative: outSpec } : {}),
+    pipeline_parallel: nodes,
     nodes_per_replica: nodes, gpus_per_replica: tp * nodes, replicas, precision: prec,
     monthly_cost: cents(cost), currency: price.currency, price_basis: basis, throughput_tokens_per_second: Math.round(perReplica * replicas), notes };
 }
@@ -229,6 +245,8 @@ function endpointValues(o: { tier: string; release: string; tenant: string; sour
   Object.assign(v.lora, { enabled: true, maxLoras: A.VLLM_MAX_LORAS, maxLoraRank: A.VLLM_MAX_LORA_RANK, adapters, runtimeUpdates: true });
   if (String(uri).startsWith("s3://")) Object.assign(v.streamer, { enabled: true, concurrency: STREAMER_CONCURRENCY[tp] ?? 16 });
   if (nodes > 1) v.multiNode = { enabled: true, size: nodes };
+  const spec = p.speculative;
+  if (spec) Object.assign(v.engine.speculative, { method: spec.method, numSpeculativeTokens: spec.num_speculative_tokens, draftModel: spec.draft_model || "" });
   const [lo, hi] = autoscalingOf(o.tier, p);
   if (lo === hi && lo > 0) { v.autoscaling.enabled = false; v.replicas = hi; }
   else {
@@ -486,6 +504,12 @@ const LoadIn = obj({
   prompt_tokens: def(int({ ge: 1, le: 1_000_000 }), 500),
   output_tokens: def(int({ ge: 1, le: 100_000 }), 200),
 });
+// Speculative decoding on a dedicated vLLM deployment (chart engine.speculative, vLLM --speculative-config).
+const SpeculativeIn = obj({
+  method: str({ pattern: "^(ngram|eagle3|mtp)$" }),
+  num_speculative_tokens: def(int({ ge: 1, le: 8 }), 3),
+  draft_model: opt(str({ min: 3, max: 300, pattern: "^[A-Za-z0-9][\\w./:-]*$" })),
+}, { forbid: true });
 const planFields = {
   project_id: opt(str()),
   source: SourceIn,
@@ -493,6 +517,7 @@ const planFields = {
   load: { s: LoadIn, factory: () => ({ requests_per_minute: 60, prompt_tokens: 500, output_tokens: 200 }) },
   gpu_type: opt(str({ pattern: "^(H100|H200|B200)$" })),
   precision: opt(str({ pattern: "^(bf16|fp8|nvfp4|mxfp4)$" })),
+  speculative: opt(SpeculativeIn),
 };
 const PlanIn = obj(planFields);
 const CreateIn = obj({ ...planFields, name: str({ min: 2, max: 40, pattern: "^[a-z0-9][a-z0-9-]*$" }) });
@@ -566,9 +591,16 @@ function makePlan(project: Row, body: Row, name: string): [Row, Row, Row | undef
     deny("tier_not_available", `${source.name} ${why[body.tier] ?? "cannot run on this tier"}`, 422);
   }
   const gpu = body.gpu_type || projectGpu(project);
+  const spec = body.speculative || null;
+  if (spec) {
+    if (body.tier !== "dedicated" || (source.engine ?? "vllm") !== "vllm")
+      deny("speculative_not_available", "Speculative decoding is offered on the dedicated tier with vLLM only", 422);
+    if (spec.method === "eagle3" && !spec.draft_model) deny("invalid_request", "EAGLE-3 speculative decoding needs a draft model", 422);
+    if (spec.method === "ngram" && spec.draft_model) deny("invalid_request", "N-gram speculative decoding uses no draft model", 422);
+  }
   let p: Row;
   try {
-    p = plan({ source, tier: body.tier, load: body.load, orgId: project.organisation_id, gpuType: gpu, precision: body.precision });
+    p = plan({ source, tier: body.tier, load: body.load, orgId: project.organisation_id, gpuType: gpu, precision: body.precision, speculative: spec });
   } catch (e) {
     if (e instanceof PlanError) deny("too_large", e.message, 422);
     throw e;
@@ -696,6 +728,13 @@ export function register(R: Router) {
 
 // ---- metrics and autoscaling ----
 
+// MockTelemetry.token_latency: a fixed inter-token latency per endpoint, p50 12 to 30 ms, p95 1.7 times that.
+const pyRound = (x: number) => { const f = Math.floor(x); return x - f === 0.5 ? (f % 2 === 0 ? f : f + 1) : Math.round(x); };
+function tokenLatency(namespace: string, model: string): Row {
+  const p50 = pyRound(12 + 18 * (parseInt(sha256(["itl", namespace, model].join("|")).slice(0, 8), 16) / 0xffffffff));
+  return { itl_p50_ms: p50, itl_p95_ms: pyRound(p50 * 1.7) };
+}
+
 const ScaleIn = obj({ min_replicas: int({ ge: 0, le: 64 }), max_replicas: int({ ge: 1, le: 64 }) }, { forbid: true });
 
 function registerScaling(R: Router) {
@@ -713,6 +752,9 @@ function registerScaling(R: Router) {
     const tokens = out.totals.output_tokens;
     const gpuHours = endpoint ? endpoint.max_replicas * endpoint.gpus_per_replica * hours : 0;
     out.efficiency = { output_tokens_per_gpu_hour: gpuHours ? round(tokens / gpuHours, 1) : null, gpu_hours_in_window: gpuHours };
+    // Time per output token from the engine's histogram (adapters/telemetry.py MockTelemetry.token_latency).
+    const [, s] = renderAll(project, d.tier, d.name, d.source, d.plan);
+    out.engine_latency = s ? { metric: "vllm:inter_token_latency_seconds", ...tokenLatency(s.namespace, s.release) } : null;
     return { days, deployment_id: d.id, ...out };
   });
 

@@ -36,8 +36,6 @@ backend:
   replicas: 2
   extraEnvFrom:
     - secretRef: {name: loki-s3}
-minio:
-  enabled: false
 lokiCanary:
   enabled: false
 test:

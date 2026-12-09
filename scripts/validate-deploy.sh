@@ -38,6 +38,14 @@ if have "$HELM"; then
     run "helm template platform-apps ($env)" bash -c \
       "'$HELM' template platform-$env '$ROOT/deploy/argocd/platform-apps' -f '$ROOT/deploy/environments/$env/blueprint.yaml' > '$OUT/rendered/platform-apps-$env.yaml'"
   done
+  # Deployment profiles (deploy/environments/profiles): each renders; the air-gapped one names no public source.
+  for profile in shared dedicated airgapped; do
+    run "helm template platform-apps (staging, profile $profile)" bash -c \
+      "'$HELM' template platform-staging '$ROOT/deploy/argocd/platform-apps' -f '$ROOT/deploy/environments/staging/blueprint.yaml' \
+       -f '$ROOT/deploy/environments/profiles/$profile/profile.yaml' > '$OUT/profile-$profile.yaml'"
+  done
+  run "air-gapped profile references no public registry or chart repository" \
+    "$PYTHON" "$ROOT/scripts/check-airgapped.py" --rendered "$OUT/profile-airgapped.yaml"
   run "helm lint vllm-endpoint" "$HELM" lint "$ROOT/deploy/charts/vllm-endpoint" --set tenant=org-test \
       --set model.servedName=m --set model.uri=s3://models/m
   for f in "$ROOT"/deploy/charts/vllm-endpoint/values/*.yaml; do
@@ -197,9 +205,9 @@ render_upstream() { # component chart-ref [version]
 }
 if have "$HELM"; then
   # OCI charts on Docker Hub (reachable from most CI runners).
-  render_upstream envoy-gateway oci://docker.io/envoyproxy/gateway-helm v1.6.0
-  render_upstream ai-gateway-crds oci://docker.io/envoyproxy/ai-gateway-crds-helm v0.4.0
-  render_upstream ai-gateway oci://docker.io/envoyproxy/ai-gateway-helm v0.4.0
+  render_upstream envoy-gateway oci://docker.io/envoyproxy/gateway-helm v1.10.0
+  render_upstream ai-gateway-crds oci://docker.io/envoyproxy/ai-gateway-crds-helm v1.3.0
+  render_upstream ai-gateway oci://docker.io/envoyproxy/ai-gateway-helm v1.3.0
   if [ -n "${SRC_CHARTS:-}" ]; then
     for c in "$SRC_CHARTS"/*/; do render_upstream "$(basename "$c")" "$c"; done
   fi
