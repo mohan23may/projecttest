@@ -116,6 +116,25 @@ let current = "start";
       if (OLD_TEXT.test(t)) throw new Error("old branding or sample text on the sign-in page");
       if ((await page.title()) !== "AI Cloud console") throw new Error(`title is ${await page.title()}`);
     });
+    await step(h, page, "plan your organisation from sign-in", async () => {
+      await h.f.locator('[data-testid="sign-in-plan"]').getByRole("link", { name: "Plan your organisation" }).click();
+      await h.settle();
+      await h.f.getByRole("heading", { name: "Plan your organisation", level: 1 }).waitFor();
+      const titles = [];
+      for (let i = 1; i <= 8; i++) titles.push(await h.f.locator(`[data-testid="plan-step-${i}"] h2`).innerText());
+      if (await h.f.locator('[data-testid="plan-step-9"]').count()) throw new Error("more than eight steps");
+      const want = ["Objective and pipeline", "Data and residency", "Identity and access", "Projects, quotas and billing", "Capacity",
+        "Security and guardrails", "Measures of success", "Sign in and start"];
+      if (titles.join("|") !== want.join("|")) throw new Error(`steps ${titles.join(", ")}`);
+      for (const t of ["Entra ID or Okta, over SAML or OIDC", "SCIM provisioning", "Usage or committed billing", "Approved model list", "Latency SLOs: TTFT and ITL", "MFU for training"]) await h.expect(t);
+      await h.f.locator('[data-testid="plan-check-1"]').check();
+      const count = await h.f.locator('[data-testid="plan-checklist-count"]').innerText();
+      if (count !== "1 of 8") throw new Error(`checklist ${count}`);
+      await h.f.locator('[data-testid="plan-sign-in"]').getByRole("link", { name: "Sign in" }).click();
+      await h.settle();
+      await h.f.getByRole("heading", { name: "Sign in", level: 1 }).waitFor();
+      return titles.length + " steps";
+    });
     await step(h, page, "sign in as admin, projects", async () => {
       await signIn(h, ADMIN);
       const t = await h.text();
@@ -375,6 +394,87 @@ let current = "start";
       await h.go(`/p/${await projectId(h, "support-assistant")}/utilisation?tab=tokens`);
       await h.expect("Tokens per GPU-hour");
       await h.expect("support-chat");
+      const cells = (await h.f.locator('[data-testid="token-cost-per-million"]').allInnerTexts()).map((t) => t.replace(/\s+/g, " "));
+      if (!cells.length) throw new Error("no cost per million column");
+      for (const c of cells) if (!/^\$[\d.,]+ \$|^Too little traffic to compare [\d.,]+[kM]? output tokens/.test(c)) throw new Error(`cell ${c}`);
+      return cells.join(" | ");
+    });
+    await step(h, page, "capacity forecast: provisioning counted, banner follows the GPU type", async () => {
+      await h.go(`${saCap}?tab=forecast`);
+      await h.f.locator('[data-testid="forecast-chart"]').waitFor();
+      const prov = h.f.locator('[data-testid="forecast-provisioning"]');
+      const pt = (await prov.count()) ? await prov.innerText() : "none provisioning";
+      if ((await prov.count()) && !/^Includes \d+ GPUs? still provisioning/.test(pt)) throw new Error(`provisioning line ${pt}`);
+      const notes = [];
+      for (const gpu of ["H100", "H200"]) {
+        await h.click("radio", gpu);
+        const sf = await h.f.locator('[data-testid="forecast-shortfall"]').allInnerTexts();
+        const none = await h.f.locator('[data-testid="forecast-no-shortfall"]').allInnerTexts();
+        if (sf.some((t) => !t.startsWith(gpu))) throw new Error(`${gpu} selected, banner ${sf.join(" / ")}`);
+        if (!sf.length && !none.some((t) => t.includes(`No shortfall for ${gpu}`))) throw new Error(`${gpu}: neither shortfall nor no-shortfall note`);
+        notes.push(sf.length ? sf[0].replace(/\s+/g, " ").slice(0, 60) : none[0]);
+      }
+      return `${pt}; ${notes.join("; ")}`;
+    });
+    const lab = await projectId(h, "platform-lab");
+    await step(h, page, "platform-lab clusters: status column", async () => {
+      await h.go(`/p/${lab}/clusters`);
+      const badge = h.f.locator('[data-testid="cluster-status-lab-k8s"]');
+      await badge.waitFor({ timeout: 10000 });
+      const t = (await badge.innerText()).replace(/\s+/g, " ");
+      if (!/provisioning|ready|error|upgrading/.test(t)) throw new Error(`status ${t}`);
+      return t;
+    });
+    await step(h, page, "platform-lab queues: provisioning note, actions wait", async () => {
+      await h.go(`/p/${lab}/workloads?tab=queues`);
+      const note = h.f.locator('[data-testid="cluster-not-ready"]');
+      if (!(await note.count())) return "cluster ready";
+      const t = (await note.innerText()).replace(/\s+/g, " ");
+      if (!/still provisioning; ready in about \d+ min/.test(t)) throw new Error(`note ${t}`);
+      return t;
+    });
+    await step(h, page, "platform-lab training templates: request matches the defaults", async () => {
+      await h.go(`/p/${lab}/fine-tune?tab=templates`);
+      for (const t of ["Default 1", "Default 2"]) await h.expect(t);
+      const r = h.f.locator('[data-testid="template-request"]').first();
+      await r.waitFor({ timeout: 10000 });
+      const t = (await r.innerText()).replace(/\s+/g, " ");
+      if (!/Asks the queue for 2 GPUs/.test(t)) throw new Error(`request ${t}`);
+      return t;
+    });
+    await step(h, page, "projects: GPU quota field takes no leading zero", async () => {
+      await h.go("/projects");
+      const f = h.f.locator("#pquota");
+      await f.waitFor({ timeout: 10000 });
+      await f.fill("");
+      if ((await f.inputValue()) !== "") throw new Error("cannot clear the field");
+      if (!(await h.f.getByRole("button", { name: "Create", exact: true }).isDisabled())) throw new Error("Create enabled with no quota");
+      await f.pressSequentially("04");
+      const v = await f.inputValue();
+      if (v !== "4") throw new Error(`field shows ${v}`);
+      await f.fill("8");
+      return `typed 04, shows ${v}`;
+    });
+    await step(h, page, "deploy: an open model in the library uses its version, another asks to register", async () => {
+      const sa2 = await projectId(h, "support-assistant");
+      await h.go(`/p/${sa2}/deployments?tab=new&step=1&source=hf:meta-llama/Llama-3.1-8B-Instruct`);
+      await h.f.locator('[data-testid="deploy-library-version"]').waitFor({ timeout: 10000 });
+      await h.go("/projects");                                       // a fresh wizard, as from a link
+      await h.go(`/p/${sa2}/deployments?tab=new&source=hf:walk-org/not-in-library`);
+      const reg = h.f.locator('[data-testid="deploy-register-first"]');
+      await reg.waitFor({ timeout: 10000 });
+      await reg.getByRole("link", { name: "Register this model" }).waitFor();
+      if (!(await h.f.getByRole("button", { name: "Continue", exact: true }).isDisabled())) throw new Error("Continue enabled for an unregistered model");
+    });
+    await step(h, page, "guide: next best step follows the journey on screen", async () => {
+      await h.go(`/p/${lab}/journey/gpus`);
+      const g = h.f.getByRole("button", { name: "Guide", exact: true }).first();
+      if ((await g.getAttribute("aria-pressed")) !== "true") { await g.click(); await h.settle(); }
+      const next = h.f.locator('[data-testid="guide-next"]');
+      await next.waitFor({ timeout: 10000 });
+      const j = await next.getAttribute("data-journey");
+      if (j !== "gpus") throw new Error(`guide follows ${j}`);
+      return (await next.innerText()).replace(/\s+/g, " ").slice(0, 80);
     });
     await step(h, page, "support-assistant gateway latency, goodput and objectives", async () => {
       await h.go(`/p/${await projectId(h, "support-assistant")}/gateway?tab=overview`);

@@ -111,29 +111,28 @@ carries a caption at the bottom right with its letter and title throughout.
 - **Confidential AI**: shown as "not available yet" (it waits on a partner), as the console says.
 - **The playground's measured latency**: shown on screen but not read out, because it varies per run.
 
-## Product observations (not fixed here)
+## Product observations (fixed after this recording)
 
-- The forecast counts a cluster's run rate only once it has finished provisioning, and nothing on the forecast says a
-  cluster is still provisioning. With lab-k8s provisioning, the shortfall reads as 1 GPU from Feb 2027 instead of 9 from
-  Jan 2027.
-- The managed clusters table has no status column, so a cluster that is still provisioning looks ready; Queues and
-  Templates then show a red `cluster_not_ready` box.
-- On the forecast, the shortfall banner stays on H200 when the H100 view is selected. It names its GPU type, but it is
-  easy to misread under the H100 chart.
-- The assistant's forecast workflow says "Review the pipeline: 1 demand item in this project" while the forecast it
-  runs covers every project's items.
-- A training template run with the defaults runs on 2 x H200 and the queue admits 2 GPUs, while the form's hints say
-  "Default 2" nodes and "Default 8" GPUs per node.
-- Deploying an approved open model from the library or the wizard fails at Create with `register_first`, only after
-  the whole wizard has been filled in.
-- The invoice check shows a difference of USD 3.75 for 7,089.76 against 7,086.02 (3.74 rounded), and says "mismatch"
-  while the daily reconciliation for the same project says "reconciled".
-- A brand-new project (fraud-lab) shows "I need GPUs" as complete with no resources of its own, and the Guide's next
-  best step ("I have a trained model") does not follow the journey being viewed.
-- Token economics shows the support-chat endpoint at a very high cost per million tokens (USD 668,181.82). That is
-  consistent with almost no traffic on a dedicated GPU, but alarming without a note.
-- Clearing the new-project GPU quota field and typing 4 gives "04". The recording selects the field's contents
-  before typing.
+The recording shows the console before these fixes; docs/TEST-SCENARIO.md D6 walks each one.
+
+- The forecast now counts ordered capacity in full from the order: a cluster still provisioning (or bare metal awaiting
+  acceptance) is in the run rate, and a line under the callout says "Includes 16 GPUs still provisioning". The
+  shortfall reads 9 GPUs from Jan 2027 both while lab-k8s provisions and after it is ready.
+- The managed clusters table has a Status column (provisioning with "ready in ~N min", ready, error). Queues and
+  Templates show a note with the time left instead of a red `cluster_not_ready` box, and their actions wait.
+- The shortfall callout follows the GPU type toggle; H100 reads "No shortfall for H100 in this horizon."
+- The assistant's forecast workflow says "4 demand items across 3 projects (1 in this project; …)".
+- The training template form's hints are its defaults (1 node, 2 GPUs per node), and the card says what the queue is
+  asked for.
+- An open model from the library deploys from the library's approved version; a model outside the library is stopped
+  at the first step with **Register this model**.
+- The invoice check rounds both totals to the cent and uses the reconciliation's tolerance rule (0.5% of the larger
+  total), so both agree; the tolerance and the difference are shown.
+- Token economics shows "Too little traffic to compare" under 100,000 output tokens, with the figure in a tooltip.
+- A new project's journeys count only its own resources (not a namespace on a shared cluster), and the Guide's next best
+  step follows the journey on screen.
+- The GPU quota field takes no leading zero and may be empty while typing.
+- Training measures are seeded from the run, so they are the same on every load of the demo.
 
 ## Re-recording a chapter
 

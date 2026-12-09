@@ -244,6 +244,27 @@ platform-lab was created after the demo, add its item: `POST /v1/projects/{platf
 | 8 | **Reserve** | "Committed". The reservation is listed from the 1st of next month. Back on the forecast, supply shows 8 reserved from that month, and the reserve recommendation is gone; raising the quota remains. |
 | 9 | Sign in as `dev@harbourbank.test` (developer), Capacity › Forecast | Only the project's share: its run rate and items, no supply, quota, totals or recommendations, and a note saying so. The pipeline offers no Approve or Commit, and the API refuses them ("Only an organisation admin can approve or commit demand"). |
 
+## D6. Fixes from the product walk-through, and the planning page
+
+With the demo and the D2 set-up loaded. Rows 1 and 2 need no sign-in.
+
+| # | Screen | Do | Expect |
+|---|--------|----|--------|
+| 1 | Sign-in page | **Plan your organisation** (below the sign-in card) | `/plan`, public: eight numbered steps (`plan-step-1` to `plan-step-8`): Objective and pipeline; Data and residency; Identity and access (Entra ID or Okta over SAML or OIDC, MFA, SCIM, groups for org admin, developer and inference user); Projects, quotas and billing; Capacity; Security and guardrails; Measures of success (TTFT, ITL, goodput, MFU, utilisation and idle cost); Sign in and start. Each has a one-line description, what to decide, an owner, what to have ready and the console screen where it is done. No API call is made. |
+| 2 | `/plan` | Tick a box in **Ready to start**, then **Sign in** | The count reads "1 of 8" (`plan-checklist-count`); nothing is saved. **Sign in** (`plan-sign-in`) goes back to the sign-in page. |
+| 3 | **Capacity › Forecast** (admin), right after the D2 set-up | Read the line under the callout; wait until `lab-k8s` is ready and reload | While `lab-k8s` and `lab-slurm` provision: "Includes 16 GPUs still provisioning (lab-k8s, lab-slurm)." (`forecast-provisioning`, details on hover; the same text is in the assumptions). Once they are ready the line goes and the shortfall month, P50, P90, GPUs needed and recommendations are unchanged: ordered capacity counts in full from the order. |
+| 4 | **Capacity › Forecast** | GPU type **H100**, then **H200** | The red callout follows the toggle: with H100 "No shortfall for H100 in this horizon." (`forecast-no-shortfall`); with H200 "H200 runs short from …". |
+| 5 | **Assistant** on **support-assistant**: "Will we have enough H200s for the projects in the pipeline?" | Read step 1 | "4 demand items across 3 projects (1 in this project; …). The forecast covers all of them." A developer sees only the project's items. |
+| 6 | **Clusters › Kubernetes** (platform-lab), right after the D2 set-up | Read the table | A Status column with a badge per cluster (`cluster-status-<name>`): provisioning with "ready in ~N min", then ready. |
+| 7 | **Workloads › Queues** and **Fine-tune › Training templates** while a cluster provisions | Open them | A note "Cluster … is still provisioning; ready in about N min" (`cluster-not-ready`), no red error; **Show Kueue manifests** and **Run** are disabled until it is ready. |
+| 8 | **Fine-tune › Training templates** | Read the form and a template | Nodes "Default 1", GPUs per node "Default 2", and "Asks the queue for 2 GPUs · template full size 2 × 8" (`template-request`): the hints are the values sent. |
+| 9 | **Projects › New project** | Type `04` in GPU quota, then clear it | The field shows `4`; empty is allowed while typing, and **Create** is disabled until a quota of 1 or more is entered. |
+| 10 | **Deployments › New deployment**, Open model, Llama 3.1 8B Instruct (in the library) | Plan and create | "Deploys the library's approved registry version." (`deploy-library-version`); the deployment is made from that version, no `register_first`. With `?source=hf:<repo not in the library>` the wizard stays on step 1 with "Not in the model library: register it before you deploy." and **Register this model** (`deploy-register-first`); **Continue** is disabled. |
+| 11 | **Usage and billing › Invoices and reconciliation** | Read the invoice check | Badge "within tolerance" or "mismatch" (`invoice-check`), and "Tolerance 0.5% · difference x%". Both totals are rounded half up to the cent before they are compared, with the reconciliation's rule (difference as a share of the larger total, at most 0.5%). |
+| 12 | **GPU utilisation › Token economics** (support-assistant) | Read the cost per million output tokens | Below 100,000 output tokens in the window a row reads "Too little traffic to compare" with its token count (`token-cost-per-million`); the figure is in the tooltip, and **Cheaper** stays empty. |
+| 13 | A new project on `shared-serve` | Open Home and the Guide | The GPUs journey starts at its first step: a namespace on the shared cluster is not the project's own compute. On `/journey/<key>` the Guide's next best step follows that journey (`guide-next`, `data-journey`). |
+| 14 | **Fine-tune** › open `support-tone-dpo`, reload the page twice | Read **Measures** | The same throughput, MFU, goodput and SM activity each time: measures are seeded from the run (project, output model, attempt), not from the job's id. |
+
 ## E. The full flow with real training (local mode)
 
 Follow `docs/RUN-LOCALLY.md`. Expected, on a laptop CPU with Qwen 0.5B and `support-chats.jsonl`:
