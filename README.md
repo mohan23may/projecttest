@@ -22,19 +22,23 @@ bare metal as a service (`api/app/products/baremetal`), the platform (`.../platf
 AI workloads (`.../workloads`), the console screens (`web/`), infrastructure as code (`deploy/`, `infra/`), the CI/CD
 pipeline (`.github/workflows/`), performance tests (`perf/`) and the developer platform. `docs/PROGRAMME-STATUS.md`
 says, per work package, what is built, how it is tested here and what waits for hardware or partner access.
-**Demo video:** `docs/video/training-inference-cloud.mp4` (about 7 minutes, narrated; script and timings in
-`docs/video/training-inference-cloud.md`) shows the console's training and inference capabilities under the
-programme's two product lines, recorded on the in-browser build with its simulated back ends: training (fine-tune
-objectives and methods, a DPO run with its evaluation, a GRPO run, promotion, weights import, training templates and
-Kueue queues), the inference platform (model library, deployment tiers and an H200 plan, autoscaling, multi-LoRA, the
-AI gateway, guardrails, the playground, token economics) and the virtual cloud (managed Kubernetes and Slurm clusters,
-fractional GPU instances, bare metal, GPU utilisation, quotas and reservations, regions and sovereignty, marketplace,
-confidential AI, usage and billing).
+**Demo video:** `docs/video/ai-cloud-reference-stack.mp4` (about 9 minutes, narrated; script, timings, set-up and what
+is not shown in `docs/video/ai-cloud-reference-stack.md`) walks the platform for enterprise architects and buyers, layer
+by layer in the order of the reference stack page, and says for each layer what is built and tested against mocks,
+what is pinned in GitOps but not yet run on GPUs, and what is a gap: enterprise sign-in and security, the gateway and
+policy layer (keys, routing, guardrails, latency and goodput with objectives), inference serving (the deployment
+wizard with speculative decoding and a multi-node plan, the vllm-endpoint chart 0.3.0 with vLLM v0.35.0, a
+deployment's time per output token), models and training (a fine-tune launch, a run's measures, compare runs,
+checkpoints, the evaluation gate, a LoRA checkpoint loaded onto the deployment of its base), orchestration, compute and
+bare metal, deployment profiles, usage and billing through the adapters, and what is still open. It was recorded on
+the in-browser build with its simulated back ends.
 
-Earlier versions: `docs/video/journey-demo.mp4` (narrated, the journeys through the redesigned console; script in
-`docs/video/journey-demo.md`, steps in `docs/TEST-SCENARIO.md` section D3); recorded on the previous console,
-`docs/video/narrated-demo.mp4` (narrated, account to invoice; script in `docs/video/narrated-demo.md`),
-`docs/video/platform-walkthrough.mp4` and `docs/video/full-app-walkthrough.mp4` (console screens; section D2).
+Earlier versions: `docs/video/training-inference-cloud.mp4` (narrated, training, the inference platform and the
+virtual cloud; script in `docs/video/training-inference-cloud.md`), `docs/video/journey-demo.mp4` (narrated, the
+journeys through the redesigned console; script in `docs/video/journey-demo.md`, steps in `docs/TEST-SCENARIO.md`
+section D3); recorded on the previous console, `docs/video/narrated-demo.mp4` (narrated, account to invoice; script in
+`docs/video/narrated-demo.md`), `docs/video/platform-walkthrough.mp4` and `docs/video/full-app-walkthrough.mp4`
+(console screens; section D2).
 
 ## What is here (phases 0 to 5a of the spec, and the web console)
 
