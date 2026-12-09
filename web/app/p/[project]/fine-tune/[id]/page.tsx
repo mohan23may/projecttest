@@ -77,7 +77,7 @@ function FineTuneView() {
       </div>
 
       <Section title="Measures" description="Throughput, model FLOPs utilisation, goodput, GPU readings and cost for this run, with the findings they trigger. Formulas in docs/MEASUREMENTS.md.">
-        <MeasuresView m={measures.data} />
+        <MeasuresView m={measures.data} method={f.method} objective={f.objective} />
       </Section>
 
       <Section title="Training curves" description="Recorded as numbers only; prompts and outputs are never stored. Hover for values, or switch a chart to its table.">

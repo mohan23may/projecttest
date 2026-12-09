@@ -14,7 +14,15 @@ import { Badge, Card, Empty, ErrorBox, Kpi, Loading, Note, Panel, Table } from "
 const pct = (v: number | null | undefined, d = 0) => v === null || v === undefined ? "–" : `${(v * 100).toFixed(d)}%`;
 const n1 = (v: number | null | undefined) => v === null || v === undefined ? "–" : compact(v);
 
-export function MeasuresView({ m }: { m: TrainingMeasures | null }) {
+// Why the FLOPs per token are what they are: the method sets 4N (adapters) or 6N (full), and DPO adds the reference model's 2N forward pass.
+function flopsBasis(k: number, method?: string, objective?: string): string {
+  const adapters = method === "lora" || method === "qlora";
+  const parts = [adapters ? "LoRA/QLoRA: forward and activation gradients only, 4N" : "full fine-tuning: forward and backward, 6N"];
+  if (objective === "dpo") parts.push("plus the reference model's forward pass, 2N");
+  return method ? parts.join(", ") : `${k}N`;
+}
+
+export function MeasuresView({ m, method, objective }: { m: TrainingMeasures | null; method?: string; objective?: string }) {
   if (!m) return <Loading rows={2} />;
   const t = m.throughput, g = m.goodput, c = m.cost, cur = c.currency ?? "USD";
   return (
@@ -54,7 +62,7 @@ export function MeasuresView({ m }: { m: TrainingMeasures | null }) {
       </div>
       <Insights items={m.insights} />
       <p className="text-xs text-muted">MFU = {m.mfu.formula}, with N = {m.mfu.params_b}B parameters and {m.mfu.flops_per_token} FLOPs per token
-        ({m.mfu.k === 6 ? "full fine-tuning" : m.mfu.k === 4 ? "LoRA/QLoRA: forward and activation gradients only" : "with the reference model's forward pass"}).
+        ({flopsBasis(m.mfu.k, method, objective)}).
         Attention FLOPs and recomputation are left out. See docs/MEASUREMENTS.md.</p>
     </div>
   );
