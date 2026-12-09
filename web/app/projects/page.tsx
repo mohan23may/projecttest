@@ -85,7 +85,7 @@ export default function Projects() {
         <Link href="/projects" className="flex items-center gap-2.5"><Logo size={26} /><span className="text-[15px] font-semibold tracking-tight text-ink">AI Cloud</span></Link>
         <div className="flex items-center gap-3 text-[13px] text-muted">
           <span className="hidden sm:inline">{user}</span>
-          <Button variant="secondary" icon="logout" onClick={() => { signOut(); router.push("/"); }}>Sign out</Button>
+          <Button variant="secondary" icon="logout" onClick={() => { void signOut().then(() => router.push("/")); }}>Sign out</Button>
         </div>
       </header>
       <main className="mx-auto max-w-5xl px-6 py-10">

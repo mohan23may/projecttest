@@ -4,17 +4,22 @@ from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from . import catalogue, config, products, seed
+from . import catalogue, config, products, security, seed
 from .adapters.registry import get_registry
 from .db import Base, SessionLocal, engine
-from .routers import api_keys, bare_metal, datasets, endpoints, evaluations, internal, models, playground, projects, training_jobs, usage
+from .routers import (api_keys, bare_metal, datasets, endpoints, evaluations, internal, models, playground, projects,
+                      session, training_jobs, usage)
 from .services import registry_sync  # noqa: F401  (registers the stage mirror)
 from .workers import reconciler
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    Base.metadata.create_all(engine)
+    if config.DB_CREATE_ALL:
+        Base.metadata.create_all(engine)       # development and tests only (AUTH_MODE=mock)
+    else:
+        from . import migrations
+        migrations.require_head(engine)        # the schema comes from the Alembic pre-sync Job
     with SessionLocal() as db:
         seed.seed_services(db)
         catalogue.seed_catalogue(db, get_registry())
@@ -32,9 +37,16 @@ if _LOCAL and config.AUTH_MODE != "mock":
     # The local adapters run code and read files on this machine: development only (docs/RUN-LOCALLY.md).
     raise RuntimeError(f"{', '.join(_LOCAL)}=local needs AUTH_MODE=mock; local adapters are for development only")
 
+security.startup_guard(config)
+
 app = FastAPI(title="Sharon AI Cloud console API (prototype)", version="0.1.0", lifespan=lifespan)
-app.add_middleware(CORSMiddleware, allow_origins=config.CORS_ORIGINS, allow_methods=["*"], allow_headers=["*"],
-                   expose_headers=["X-FOCUS-Version", "X-Data-As-Of", "Content-Disposition"])
+# CORS only for the configured console origin(s); the console behind oauth2-proxy is same-origin and needs none.
+# Credentials (cookies) are never allowed cross-origin.
+app.add_middleware(CORSMiddleware, allow_origins=config.CORS_ORIGINS, allow_methods=security.CORS_METHODS,
+                   allow_headers=security.CORS_HEADERS, expose_headers=security.CORS_EXPOSE, allow_credentials=False,
+                   max_age=600)
+app.add_middleware(security.SecurityHeaders)   # added last, so it wraps every response, CORS preflights included
+app.include_router(session.router)
 app.include_router(projects.router)
 app.include_router(internal.router)
 app.include_router(models.router)
@@ -57,7 +69,7 @@ if config.AUTH_MODE == "mock" and all(a in ("mock", "local") for a in (
 @app.exception_handler(HTTPException)
 async def http_error(_, exc: HTTPException):
     detail = exc.detail if isinstance(exc.detail, dict) else {"code": "error", "message": str(exc.detail)}
-    return JSONResponse(status_code=exc.status_code, content={"error": detail})
+    return JSONResponse(status_code=exc.status_code, content={"error": detail}, headers=exc.headers)
 
 
 @app.get("/healthz")

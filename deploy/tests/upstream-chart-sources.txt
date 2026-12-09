@@ -14,6 +14,8 @@ loki grafana/loki/helm-loki-6.30.1/production/helm/loki
 opentelemetry-collector open-telemetry/opentelemetry-helm-charts/opentelemetry-collector-0.125.0/charts/opentelemetry-collector
 harbor goharbor/harbor-helm/v1.17.1
 keycloak codecentric/helm-charts/keycloakx-7.0.1/charts/keycloakx
+oauth2-proxy oauth2-proxy/manifests/oauth2-proxy-10.7.4/helm/oauth2-proxy
+oauth2-proxy-operator oauth2-proxy/manifests/oauth2-proxy-10.7.4/helm/oauth2-proxy
 kueue kubernetes-sigs/kueue/v0.12.2/charts/kueue
 keda kedacore/charts/v2.17.1/keda
 lws kubernetes-sigs/lws/v0.6.2/charts/lws

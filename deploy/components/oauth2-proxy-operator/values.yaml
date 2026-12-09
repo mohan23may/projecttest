@@ -1,0 +1,98 @@
+# oauth2-proxy for operators (same chart and pin as `oauth2-proxy`): signs Sharon AI staff in to the Keycloak operator
+# realm (MFA for everyone; infra/modules/keycloak operator.tf) and forwards their access token to the console API's
+# operator routes only (/v1/internal/), which accept nothing else outside mock mode (docs/SECURITY.md).
+# Only members of the realm role platform-operator get through (allowed_roles); the API checks the role again.
+# The operator views of the web console are not yet served behind this host (docs/SECURITY.md, open items).
+
+replicaCount: 2
+
+config:
+  existingSecret: oauth2-proxy-operator
+  cookieName: "__Host-operator"
+  configFile: |-
+    provider = "keycloak-oidc"
+    provider_display_name = "operator sign-in"
+    oidc_issuer_url = "https://keycloak.platform.example/realms/operators"
+    scope = "openid email profile"
+    code_challenge_method = "S256"
+    email_domains = ["*"]
+    allowed_roles = ["platform-operator"]
+    insecure_oidc_allow_unverified_email = false
+    skip_provider_button = true
+    reverse_proxy = true
+
+    session_store_type = "cookie"
+    cookie_name = "__Host-operator"
+    cookie_secure = true
+    cookie_httponly = true
+    cookie_samesite = "strict"
+    cookie_path = "/"
+    cookie_domains = []
+    cookie_expire = "8h"
+    cookie_refresh = "4m"
+    cookie_csrf_per_request = true
+    cookie_csrf_expire = "15m"
+
+    upstreams = ["http://console-api.console.svc.cluster.local:8000/v1/internal/"]
+    pass_access_token = true
+    pass_authorization_header = false
+    set_xauthrequest = false
+    pass_user_headers = false
+    skip_jwt_bearer_tokens = false
+    api_routes = ["^/v1/"]
+
+    whitelist_domains = ["keycloak.platform.example"]
+    backend_logout_url = "https://keycloak.platform.example/realms/operators/protocol/openid-connect/logout?id_token_hint={id_token}"
+
+    auth_logging = true
+    request_logging = true
+    standard_logging = true
+    silence_ping_logging = true
+    show_debug_on_error = false
+
+sessionStorage:
+  type: cookie
+
+gatewayApi:
+  enabled: true
+  gatewayRef:
+    name: platform-gateway
+    namespace: platform-system
+    sectionName: https
+  hostnames:
+    - operator.console.platform.example
+
+resources:
+  requests: {cpu: 50m, memory: 64Mi}
+  limits: {memory: 256Mi}
+
+podDisruptionBudget:
+  enabled: true
+  minAvailable: 1
+
+metrics:
+  enabled: true
+  serviceMonitor:
+    enabled: true
+    labels:
+      release: kube-prometheus-stack
+
+extraObjects:
+  - apiVersion: external-secrets.io/v1
+    kind: ExternalSecret
+    metadata:
+      name: oauth2-proxy-operator
+    spec:
+      refreshInterval: 1h
+      secretStoreRef:
+        kind: ClusterSecretStore
+        name: platform-vault
+      target:
+        name: oauth2-proxy-operator
+      data:
+        - secretKey: client-id
+          remoteRef: {key: console/oauth2-proxy-operator, property: client-id}
+        - secretKey: client-secret
+          remoteRef: {key: console/oauth2-proxy-operator, property: client-secret}
+        - secretKey: cookie-secret
+          remoteRef: {key: console/oauth2-proxy-operator, property: cookie-secret}

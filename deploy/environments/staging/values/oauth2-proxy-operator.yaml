@@ -1,0 +1,8 @@
+# Staging hosts for the operators' oauth2-proxy (flags override the shared config file).
+extraArgs:
+  oidc-issuer-url: https://keycloak.staging.platform.example/realms/operators
+  whitelist-domain: keycloak.staging.platform.example
+  backend-logout-url: https://keycloak.staging.platform.example/realms/operators/protocol/openid-connect/logout?id_token_hint={id_token}
+gatewayApi:
+  hostnames:
+    - operator.console.staging.platform.example

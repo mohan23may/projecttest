@@ -4,7 +4,7 @@
 import Link from "next/link";
 import { useParams, usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { Access, api, Project, signOut } from "@/lib/api";
+import { Access, api, AUTH_MODE, Project, signOut } from "@/lib/api";
 import { useUser } from "@/lib/useUser";
 import { ProjectCtx } from "@/lib/project";
 import { useLoad } from "@/lib/useLoad";
@@ -79,7 +79,9 @@ export default function ProjectLayout({ children }: { children: React.ReactNode 
             </div>
           ))}
         </div>
-        <div className="border-t border-white/5 px-5 py-3 text-[11px] text-slate-500">Prototype · mock sign-in</div>
+        {AUTH_MODE === "mock"
+          ? <div className="border-t border-white/5 px-5 py-3 text-[11px] text-slate-500">Prototype · mock sign-in</div>
+          : <div className="border-t border-white/5 px-5 py-3 text-[11px] text-slate-500">Signed in with single sign-on</div>}
       </nav>
 
       <div className="pl-60">
@@ -110,7 +112,7 @@ export default function ProjectLayout({ children }: { children: React.ReactNode 
               className={`inline-flex h-8 items-center gap-1.5 rounded-lg border px-3 text-[13px] font-medium transition-colors ${guide ? "border-accent/30 bg-accent-soft text-accent-strong" : "border-line bg-white text-ink hover:bg-slate-50"}`}>
               <Icon name="guide" size={16} />Guide
             </button>
-            <UserMenu user={user} onSignOut={() => { signOut(); router.push("/"); }} />
+            <UserMenu user={user} onSignOut={() => { void signOut().then(() => router.push("/")); }} />
           </div>
         </header>
 

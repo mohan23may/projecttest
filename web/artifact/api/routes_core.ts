@@ -217,6 +217,18 @@ function pyFloat(v: number): string {
 // ------------------------------------------------------------------ routes
 
 export function register(R: Router) {
+  // session.py (mock mode: no token, so no expiry)
+  R.get("/v1/me", (r) => {
+    const user = P.currentUser(r);
+    const org = byId("organisations", user.organisation_id)!;
+    return { email: user.email, organisation: { id: org.id, name: org.name }, is_org_admin: user.is_org_admin,
+      auth_mode: "mock", token_expires_at: null };
+  });
+  R.post("/v1/auth/sign-out", (r) => {
+    const user = P.currentUser(r);
+    P.audit(user, "auth.sign_out", `user:${user.id}`, { auth_mode: "mock" });
+    return noContent();
+  });
   // projects.py
   R.get("/v1/organisation", (r) => {
     const user = P.currentUser(r);

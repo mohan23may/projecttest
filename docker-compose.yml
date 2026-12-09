@@ -44,5 +44,90 @@ services:
     volumes: ["mlflow-data:/data"]
     ports: ["5000:5000"]
 
+  # ---- Single sign-on, locally (docs/RUN-LOCALLY.md, "Single sign-on"): bash scripts/sso-local.sh
+  # Keycloak (dev mode, realms imported from deploy/local/keycloak), oauth2-proxy in front of the console and the API,
+  # the API with AUTH_MODE=oidc on an Alembic-migrated database, and the console built with NEXT_PUBLIC_AUTH_MODE=oidc.
+  # Open http://localhost:4180. Secrets come from .env.sso, which the script creates (git-ignored); none are in Git.
+  keycloak:
+    profiles: ["sso"]
+    image: quay.io/keycloak/keycloak:26.8.2
+    command: ["start-dev", "--import-realm"]
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-}
+      # Tokens name http://localhost:8080 as issuer (what the browser uses); containers reach Keycloak as keycloak:8080.
+      KC_HOSTNAME: http://localhost:8080
+      KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
+      CONSOLE_CLIENT_SECRET: ${CONSOLE_CLIENT_SECRET:-}
+      LOCAL_USER_PASSWORD: ${LOCAL_USER_PASSWORD:-}
+      LOCAL_OPERATOR_PASSWORD: ${LOCAL_OPERATOR_PASSWORD:-}
+    volumes: ["./deploy/local/keycloak:/opt/keycloak/data/import:ro"]
+    ports: ["8080:8080"]
+  api-sso:
+    profiles: ["sso"]
+    build: ./api
+    command: >
+      sh -c "alembic upgrade head && python scripts/sso_local_seed.py &&
+             uvicorn app.main:app --host 0.0.0.0 --port 8000"
+    environment:
+      DATABASE_URL: sqlite:////data/console-sso.db
+      AUTH_MODE: oidc
+      ENVIRONMENT: dev
+      OIDC_ISSUER: http://localhost:8080/realms/platform
+      OIDC_DISCOVERY_URL: http://keycloak:8080/realms/platform/.well-known/openid-configuration
+      OIDC_AUDIENCE: console-api
+      OPERATOR_OIDC_ISSUER: http://localhost:8080/realms/operators
+      OPERATOR_OIDC_DISCOVERY_URL: http://keycloak:8080/realms/operators/.well-known/openid-configuration
+      OPERATOR_OIDC_AUDIENCE: operator-api
+      CORS_ORIGINS: http://localhost:4180
+    volumes: ["sso-data:/data"]
+    depends_on: [keycloak]
+  web-sso:
+    profiles: ["sso"]
+    build:
+      context: ./web
+      args:
+        NEXT_PUBLIC_API_URL: ""
+        NEXT_PUBLIC_AUTH_MODE: oidc
+    depends_on: [api-sso]
+  oauth2-proxy:
+    profiles: ["sso"]
+    image: quay.io/oauth2-proxy/oauth2-proxy:v7.15.6
+    command:
+      - --http-address=0.0.0.0:4180
+      - --provider=keycloak-oidc
+      - --client-id=console
+      - --code-challenge-method=S256
+      - --email-domain=*
+      - --scope=openid email profile
+      # The browser signs in at localhost:8080; oauth2-proxy redeems codes and reads keys at keycloak:8080.
+      - --oidc-issuer-url=http://localhost:8080/realms/platform
+      - --skip-oidc-discovery=true
+      - --login-url=http://localhost:8080/realms/platform/protocol/openid-connect/auth
+      - --redeem-url=http://keycloak:8080/realms/platform/protocol/openid-connect/token
+      - --oidc-jwks-url=http://keycloak:8080/realms/platform/protocol/openid-connect/certs
+      - --backend-logout-url=http://keycloak:8080/realms/platform/protocol/openid-connect/logout?id_token_hint={id_token}
+      - --skip-provider-button=true
+      # Session cookie: __Host- prefix, Secure (browsers treat http://localhost as secure), HttpOnly, SameSite=Lax.
+      - --cookie-name=__Host-console
+      - --cookie-secure=true
+      - --cookie-httponly=true
+      - --cookie-samesite=lax
+      - --cookie-expire=10h
+      - --cookie-refresh=4m
+      - --session-store-type=cookie
+      - --upstream=http://api-sso:8000/v1/
+      - --upstream=http://api-sso:8000/healthz
+      - --upstream=http://web-sso:3000/
+      - --pass-access-token=true
+      - --api-route=^/v1/
+      - --skip-auth-route=GET=^/healthz$$
+    environment:
+      OAUTH2_PROXY_CLIENT_SECRET: ${CONSOLE_CLIENT_SECRET:-}
+      OAUTH2_PROXY_COOKIE_SECRET: ${OAUTH2_PROXY_COOKIE_SECRET:-}
+    ports: ["4180:4180"]
+    depends_on: [keycloak, api-sso, web-sso]
+
 volumes:
   mlflow-data:
+  sso-data:

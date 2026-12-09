@@ -115,6 +115,37 @@ The models are small and the data is small, so judge results with care:
 
 Check the answers against the source before relying on them.
 
+## Single sign-on (Keycloak and oauth2-proxy)
+
+The steps above use the development sign-in (`AUTH_MODE=mock`). To try the production sign-in on this computer, with
+Docker:
+
+```bash
+bash scripts/sso-local.sh            # builds and starts Keycloak, oauth2-proxy, the API and the console
+# open http://localhost:4180
+bash scripts/sso-local.sh down       # stop
+```
+
+| Part | Locally |
+|---|---|
+| Keycloak 26.8.2 (dev mode) | http://localhost:8080; realms `platform` (customers) and `operators` imported from `deploy/local/keycloak` |
+| oauth2-proxy v7.15.6 | http://localhost:4180: the only address you open. Cookie `__Host-console`, PKCE, access token forwarded to the API |
+| API | `AUTH_MODE=oidc`, SQLite database migrated with `alembic upgrade head`, two tenants seeded by `api/scripts/sso_local_seed.py` |
+| Console | Built with `NEXT_PUBLIC_AUTH_MODE=oidc`: no development sign-in page, nothing in localStorage |
+| Secrets | Random, written by the script to `.env.sso` (git-ignored): Keycloak admin password, client secret, cookie secret, user passwords |
+
+Sign in as `alice@harbourbank.test` (organisation admin: Keycloak asks you to set up an authenticator app the first
+time), `dev@harbourbank.test` (developer) or `admin@other.test` (another tenant), with `LOCAL_USER_PASSWORD` from
+`.env.sso`. *Sign out* ends the Keycloak session as well.
+
+Differences from production: plain HTTP on localhost (browsers accept `Secure` and `__Host-` cookies on
+`http://localhost`; if yours does not, use Chrome or Firefox), the realm import is a simplified copy of
+`infra/modules/keycloak` (org admins get OTP through a required action instead of the role-conditional flow; no
+customer identity providers), and organisations are seeded directly instead of by an operator. The operator realm has
+a user `ops@platform.test` with the `platform-operator` role; the operators' oauth2-proxy is not part of the local stack.
+This setup has not been run in this repository's checks (no Docker there): see `docs/SECURITY.md`, "Verified and not
+verified".
+
 ## What is real and what is still a stand-in in local mode
 
 | Step | Local mode |

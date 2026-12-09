@@ -12,3 +12,4 @@ sushy-tools==2.2.0
 PyYAML==6.0.4
 jsonschema==4.26.0
 python-multipart==0.0.34
+alembic==1.20.1

@@ -9,3 +9,4 @@ local-data/
 .venv-local/
 /web/node_modules
 web/artifact/dist/
+.env.sso

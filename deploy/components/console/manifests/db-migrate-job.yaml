@@ -1,0 +1,68 @@
+# Console database migrations (api/migrations, Alembic). An Argo CD PreSync hook: it runs `alembic upgrade head`
+# before anything else in this Application syncs, and the sync stops if it fails. The API itself never creates or
+# alters tables outside AUTH_MODE=mock; at start-up it refuses a database that is not at the newest revision.
+# Migrations must be backwards compatible with the API version still running during a rollout (expand, then contract).
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: console-db-migrate
+  namespace: console
+  annotations:
+    argocd.argoproj.io/hook: PreSync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation,HookSucceeded
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  backoffLimit: 2
+  activeDeadlineSeconds: 900
+  ttlSecondsAfterFinished: 86400
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: console-db-migrate
+        app.kubernetes.io/part-of: console
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: migrate
+          # The console API image of this release (same tag as the API Deployment; the deploy workflow sets it).
+          image: harbor.platform.example/platform/console-api:0.1.0
+          workingDir: /srv
+          command: ["alembic", "upgrade", "head"]
+          env:
+            - name: DATABASE_URL
+              valueFrom: {secretKeyRef: {name: console-db, key: url}}
+            - name: AUTH_MODE
+              value: oidc
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          resources:
+            requests: {cpu: 100m, memory: 128Mi}
+            limits: {memory: 512Mi}
+---
+# The database URL (with its password) comes from the secret store, never from Git.
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: console-db
+  namespace: console
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+    argocd.argoproj.io/hook: PreSync
+spec:
+  refreshInterval: 1h
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: platform-vault
+  target:
+    name: console-db
+  data:
+    - secretKey: url
+      remoteRef: {key: console/database, property: url}

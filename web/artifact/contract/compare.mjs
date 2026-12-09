@@ -132,6 +132,9 @@ const P = (v) => ({ project_id: v.lab });
 const steps = [
   // D2 setup, steps 1-3 (and my-lab)
   { name: "GET /v1/organisation", run: (s) => s.send("GET", "/v1/organisation"), save: (v, b) => { v.org = b.id; } },
+  { name: "GET /v1/me", run: (s) => s.send("GET", "/v1/me") },
+  { name: "GET /v1/me unauthenticated", run: (s) => s.send("GET", "/v1/me", { as: null }) },
+  { name: "POST /v1/auth/sign-out", run: (s) => s.send("POST", "/v1/auth/sign-out", { as: "dev" }) },
   { name: "PUT entitlements (all services)", run: (s, v) => s.send("PUT", `/v1/internal/organisations/${v.org}/entitlements`, { operator: true, json: { services: ALL } }) },
   { name: "GET /v1/clusters", run: (s) => s.send("GET", "/v1/clusters"), save: (v, b) => { v.cluster = b.find((c) => c.name === "shared-serve").id; } },
   { name: "POST /v1/projects platform-lab", run: (s, v) => s.send("POST", "/v1/projects", { json: { name: "platform-lab", cluster_id: v.cluster, gpu_quota: 24, services: ALL } }), save: (v, b) => { v.lab = b.id; } },

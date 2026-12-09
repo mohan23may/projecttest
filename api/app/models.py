@@ -126,6 +126,20 @@ class AuditLog(Base):
     at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 
+class OperatorAuditLog(Base):
+    """Operator (platform staff) actions on /v1/internal routes: who, which route, when (docs/SECURITY.md). Operator
+    routes act across tenants, so rows are not tenant data; `organisation_id` is set when the route names one. No
+    request bodies, keys or tokens are stored."""
+    __tablename__ = "operator_audit_log"
+    id: Mapped[str] = mapped_column(String, primary_key=True, default=_id)
+    organisation_id: Mapped[str | None] = mapped_column(String, nullable=True)
+    actor: Mapped[str] = mapped_column(String)          # operator-realm subject / username, or "dev-operator" in mock
+    method: Mapped[str] = mapped_column(String)
+    route: Mapped[str] = mapped_column(String)          # the route template, e.g. /v1/internal/organisations/{org_id}
+    path: Mapped[str] = mapped_column(String)
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
 # Phase 1: model registry (SPEC.md sections 5 and 8). Catalogue models are shared by every organisation, so their
 # organisation_id and project_id are NULL; every other model belongs to one organisation and one project.
 

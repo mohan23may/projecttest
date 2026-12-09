@@ -1,0 +1,6 @@
+# The console's own Application. For now it holds the database migration hook; the API and web Deployments join it
+# when the console is deployed through Argo CD (they are built from api/Dockerfile and web/Dockerfile).
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - db-migrate-job.yaml
