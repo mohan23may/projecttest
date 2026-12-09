@@ -9,14 +9,16 @@ import base64
 import json
 import math
 import re
+from datetime import datetime, timedelta, timezone
 from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
 
+from ..capacity import rule as reservation_rule
 from .tools import ToolBox, money
 
 CAT = json.loads((Path(__file__).parent / "catalogue.json").read_text())
 WORKFLOWS = {w["id"]: w for w in CAT["workflows"]}
-HOURS_PER_MONTH = 730
+HOURS_PER_MONTH = reservation_rule.HOURS_PER_MONTH
 SENSITIVE = ("confidential", "restricted")
 SERVICE_NAMES = {"k8s": "Managed Kubernetes", "slurm": "Managed Slurm", "models": "Models", "jobs": "Jobs and queues",
                  "inference": "Inference endpoints", "serverless": "Serverless tokens"}
@@ -58,7 +60,7 @@ def parameters(text: str) -> dict:
     m = re.search(r"\b(\d{1,3})\s*(?:x\s*)?(?:gpus?|h100s?|h200s?|b200s?)\b", t)
     if m:
         out["gpus"] = max(1, min(512, int(m.group(1))))
-    m = re.search(r"\b(h100|h200|b200)\b", t)
+    m = re.search(r"\b(h100|h200|b200)s?\b", t)
     if m:
         out["gpu_type"] = m.group(1).upper()
     out["prefer_cost"] = bool(re.search(r"cheap|low[- ]cost|budget|save|saving|cost[- ]effective|inexpensive|frugal", t))
@@ -287,9 +289,9 @@ def opts_capacity(ctx: Ctx) -> list[dict]:
     gpu, gpus, months = ctx.gpu(), ctx.p.get("gpus") or 8, ctx.p.get("months") or 3
     alt = "H100" if gpu != "H100" else "H200"
     cites = [tb.cite("catalogue"), tb.cite("prices")]
-    reserved_sku = ctx.sku_of(pricing="reserved", gpu=gpu, products=("gpu_instance", "vm_instance"))
-    ondemand_sku = ctx.sku_of(pricing="on_demand", gpu=gpu, products=("managed_kubernetes", "gpu_instance"))
-    alt_sku = ctx.sku_of(pricing="on_demand", gpu=alt, products=("managed_kubernetes", "gpu_instance"))
+    reserved_sku = reservation_rule.reserved_sku(tb.catalogue(), gpu)
+    ondemand_sku = reservation_rule.on_demand_sku(tb.catalogue(), gpu)
+    alt_sku = reservation_rule.on_demand_sku(tb.catalogue(), alt)
     p_res = ctx.gpu_hour(reserved_sku and reserved_sku["billing_sku"])
     p_on = ctx.gpu_hour(ondemand_sku and ondemand_sku["billing_sku"])
     p_alt = ctx.gpu_hour(alt_sku and alt_sku["billing_sku"])
@@ -310,14 +312,13 @@ def opts_capacity(ctx: Ctx) -> list[dict]:
         ([f"term ({_plural(months, 'month')})"] if ctx.p.get("months") is None else [])
     assumed_text = (f"The {_and(assumed)} {_is(len(assumed))} assumed: say {'it' if len(assumed) == 1 else 'them'} "
                     "in your request to change.") if assumed else ""
-    # The rule: reserve when the use you expect would cost more on demand than the reservation commits you to.
-    rule = "Rule: reserve when the use you expect would cost more on demand than the reservation commits you to; otherwise stay on demand."
+    # The rule (shared with the capacity forecast, capacity/rule.py): reserve when the use you expect would cost more
+    # on demand than the reservation commits you to.
+    rule = reservation_rule.RULE
     if p_res and p_on and expected is not None:
-        r_res, r_on = Decimal(p_res["unit_price"]), Decimal(p_on["unit_price"])
-        committed, on_demand = r_res * held_hours, r_on * min(expected, held_hours)
-        reserve_cheaper = committed < on_demand
-        breakeven = int((Decimal(held_hours) * r_res / r_on).quantize(Decimal(1), ROUND_HALF_UP))
-        share = _pct(r_res / r_on * 100)
+        d = reservation_rule.decide(gpus, months, expected, p_res["unit_price"], p_on["unit_price"])
+        committed, on_demand, reserve_cheaper, breakeven = d["committed"], d["on_demand"], d["reserve_cheaper"], d["breakeven_hours"]
+        share = _pct(d["rate_share"] * 100)
         numbers = (f"This project used {_num(gh)} GPU-hours in the last 30 days, about {_num(expected)} over {_plural(months, 'month')}"
                    + (f": {_amount(on_demand)} {p_on['currency']} on demand against {_amount(committed)} {p_res['currency']} committed "
                       f"for the reservation." if not contract else ".")
@@ -709,7 +710,37 @@ def opts_idle(ctx: Ctx) -> list[dict]:
     ]
 
 
-DECISIONS = {"residency": opts_residency, "capacity_term": opts_capacity, "scheduler": opts_scheduler,
+RISK = {"reserve": ("low", "Capacity is held for the term whether it is used or not."),
+        "raise_quota": ("medium", "The platform operator raises the quota; until then launches above it are refused (quota_exceeded)."),
+        "move": ("medium", "The workload must run on the other GPU type or in the other region."),
+        "release": ("low", "Check nobody still needs the capacity before releasing it.")}
+
+
+def opts_forecast(ctx: Ctx) -> list[dict]:
+    """The forecast's recommendations as options (docs/FORECAST.md): reserve on the shared rule, raise the quota, move
+    an item, release idle GPUs. A GPU type named in the intent comes first; one option is recommended."""
+    f = ctx.tb.forecast()
+    if not f or not f["recommendations"]:
+        return []
+    cites = [ctx.tb.cite("forecast")]
+    g = ctx.p.get("gpu_type")
+    recs = sorted(f["recommendations"], key=lambda r: (g is not None and r["gpu_type"] != g,))
+    first = next((r["id"] for r in recs if r["recommended"]), None)
+    out = []
+    for r in recs[:4]:
+        level, text = RISK[r["kind"]]
+        out.append(_option(r["id"], r["title"], r["id"] == first, r["why"], r["assumptions"], r["cost"], level, text,
+                           cites + ([ctx.tb.cite("prices")] if r["kind"] == "reserve" else []),
+                           r["draft"]["form"] if r["draft"] else None, r["draft"]["fields"] if r["draft"] else None))
+    return out
+
+
+def _shortfall_text(sf: dict) -> str:
+    return (f"From {sf['first_label']} the P50 demand for {sf['gpu_type']} ({_num(sf['demand_p50'])}) is above supply "
+            f"({_num(sf['supply'])}): {_plural(sf['gpus_needed'], 'more GPU')} needed at the peak in {sf['peak_label']}.")
+
+
+DECISIONS = {"forecast_action": opts_forecast, "residency": opts_residency, "capacity_term": opts_capacity, "scheduler": opts_scheduler,
              "data_source": opts_data_source, "method": opts_method, "tier": opts_tier, "slo": opts_slo,
              "budget": opts_budget, "idle": opts_idle}
 
@@ -875,6 +906,62 @@ def state_of(sid: str, ctx: Ctx) -> tuple[bool, str, str]:
         if t["goodput"] is not None and t["goodput"] >= 0.99:
             return True, f"Goodput {t['goodput'] * 100:.1f}% over 7 days.", ""
         return False, "", f"Goodput {t['goodput'] * 100:.1f}% over 7 days, under the 99% target." if t["goodput"] is not None else "Goodput is not measured."
+    if sid == "pipeline":
+        items = tb.demand()
+        if items is None:
+            return False, "", "The pipeline is not visible to you."
+        tb.cite("pipeline")
+        if items:
+            stages = ", ".join(f"{sum(i['stage'] == st for i in items)} {st}" for st in ("idea", "proposed", "approved", "committed")
+                               if any(i["stage"] == st for i in items))
+            return True, f"{_plural(len(items), 'demand item')} in this project ({stages}).", ""
+        return False, "", "This project has no demand items yet."
+    if sid == "pipeline-confirm":
+        items = tb.demand()
+        if items is None:
+            return False, "", "The pipeline is not visible to you."
+        tb.cite("pipeline")
+        firm = [i for i in items if i["stage"] in ("approved", "committed")]
+        if firm:
+            return True, "Agreed: " + ", ".join(f"{i['name']} ({i['gpu_count']} x {i['gpu_type']}, {i['stage']})" for i in firm[:3]) + ".", ""
+        if items:
+            return False, "", f"{_plural(len(items), 'item')} {_is(len(items))} still an idea or proposed: an organisation admin approves or commits what is agreed."
+        return False, "", "Add what this project plans to run first."
+    if sid in ("forecast", "forecast-action", "forecast-review"):
+        f = tb.forecast()
+        if f is None or f["scope"] != "organisation":
+            return False, "", "The organisation-wide forecast is visible to organisation admins only."
+        tb.cite("forecast")
+        sf = f["shortfalls"]
+        if sid == "forecast":
+            if sf:
+                return True, f"Forecast for {_plural(f['horizon'], 'month')}: " + " ".join(_shortfall_text(x) for x in sf), ""
+            return True, f"Forecast for {_plural(f['horizon'], 'month')}: no shortfall at P50.", ""
+        if sid == "forecast-action":
+            todo = [r for r in f["recommendations"] if r["recommended"] and r["kind"] == "reserve"]
+            if not sf and not todo:
+                return True, "Supply covers the P50 demand in every month.", ""
+            if not todo:
+                return True, "The reservations the rule supports are in place. " + " ".join(
+                    f"{x['gpu_type']} is still short in {x['first_label']}: the quota needs raising." for x in sf), ""
+            return False, "", (" ".join(_shortfall_text(x) for x in sf) + " " if sf else "") + \
+                "The forecast recommends: " + "; ".join(r["title"] for r in f["recommendations"] if r["recommended"]) + "."
+        res = tb.reservations() or []
+        old = [r for r in res if r["status"] == "active" and r["starts_at"] and
+               (datetime.now(timezone.utc) - datetime.fromisoformat(r["starts_at"])).days >= 30]
+        if old:
+            return True, f"A reservation has run for a month since {old[0]['starts_at'][:10]}: compare it with the forecast.", ""
+        due = (datetime.now(timezone.utc) + timedelta(days=30)).date().isoformat()
+        return False, "", f"Come back on {due}: compare the forecast with the metered use and update the pipeline."
+    if sid == "forecast-commit":
+        items = tb.demand()
+        if items is None:
+            return False, "", "The pipeline is not visible to you."
+        tb.cite("pipeline")
+        approved = [i for i in items if i["stage"] == "approved"]
+        if approved:
+            return False, "", f"{_and([i['name'] for i in approved])} {_is(len(approved))} approved, not committed yet."
+        return True, "Nothing approved is waiting to be committed.", ""
     raise KeyError(sid)
 
 
@@ -932,6 +1019,12 @@ def insights(ctx: Ctx) -> list[dict]:
             out.append({"id": "quota", "severity": "warning",
                         "text": f"The {ctx.gpu()} quota ({quota}) is fully held: new {ctx.gpu()} capacity will be refused until something is released.",
                         "citations": [tb.cite("capacity")]})
+    if ctx.workflow_id in ("capacity-forecast", "cost-review") and tb.is_admin:
+        f = tb.forecast()
+        for sf in (f or {}).get("shortfalls", [])[:2]:
+            out.append({"id": f"forecast-{sf['gpu_type'].lower()}", "severity": "warning",
+                        "text": "Capacity forecast: " + _shortfall_text(sf) + " See Capacity › Forecast.",
+                        "citations": [tb.cite("forecast")]})
     if tb.contract_billing:
         out.append({"id": "contract", "severity": "info", "text": "Your organisation is billed on contract, so no amounts are shown.",
                     "citations": [tb.cite("usage")]})
@@ -1017,6 +1110,9 @@ def default_fields(form: str, ctx: Ctx) -> dict:
         return {}
     if form == "slo":
         return {"scope": "project"}
+    if form == "demand":
+        p = ctx.p
+        return {k: v for k, v in (("gpu_type", p.get("gpu_type")), ("gpu_count", p.get("gpus")), ("duration_months", p.get("months"))) if v}
     return {}
 
 

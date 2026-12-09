@@ -54,9 +54,36 @@
       "keywords": {"cost": 3, "costs": 3, "spend": 3, "spending": 3, "bill": 2, "billing": 2, "utilisation": 4, "utilization": 4, "idle": 3,
                    "waste": 3, "wasting": 3, "save": 2, "saving": 2, "cheaper": 2, "invoice": 2, "review": 2},
       "steps": [["usage", []], ["idle", []], ["capacity", []], ["training-efficiency", []], ["goodput", []]]
+    },
+    {
+      "id": "capacity-forecast",
+      "title": "Plan GPU capacity from the pipeline",
+      "description": "Review the projects' planned GPU work, add or confirm items, forecast demand against supply, act on the shortfall, commit, and review in a month.",
+      "examples": ["We need to plan GPUs for next quarter", "Will we have enough H200s for the projects in the pipeline?"],
+      "keywords": {"forecast": 4, "forecasting": 4, "pipeline": 4, "plan": 2, "planning": 3, "quarter": 3, "quarterly": 2, "enough": 3,
+                   "demand": 3, "shortfall": 4, "gpus": 2, "h200s": 2, "h100s": 2, "grow": 2, "growth": 2, "predictably": 2, "headroom": 3, "projects": 1},
+      "steps": [["pipeline", []], ["pipeline-confirm", ["pipeline"]], ["forecast", []], ["forecast-action", ["forecast"]], ["forecast-commit", ["forecast-action"]], ["forecast-review", ["forecast-action"]]]
     }
   ],
   "steps": {
+    "pipeline": {"title": "Review the pipeline", "page": "/capacity?tab=pipeline", "section": "pipeline",
+                 "action": "Read the projects' planned GPU work: what runs, from which month, on which GPU, and how likely it is.",
+                 "decision": null, "form": null, "admin": false, "services": []},
+    "pipeline-confirm": {"title": "Add or confirm the demand items", "page": "/capacity?tab=pipeline", "section": "demand-create",
+                         "action": "Add what this project plans to run; an organisation admin approves or commits what is agreed.",
+                         "decision": null, "form": "demand", "admin": false, "services": []},
+    "forecast": {"title": "Run the forecast", "page": "/capacity?tab=forecast", "section": "forecast",
+                 "action": "Forecast GPU demand per month (P50, P90 and committed) against reservations and the quota.",
+                 "decision": null, "form": null, "admin": true, "services": []},
+    "forecast-action": {"title": "Choose an action for the shortfall", "page": "/capacity?tab=quotas", "section": "reservation-create",
+                        "action": "Reserve, raise the quota, move an item or release idle GPUs, from the forecast's recommendations.",
+                        "decision": "forecast_action", "form": "reservation", "admin": true, "services": []},
+    "forecast-commit": {"title": "Commit the agreed items", "page": "/capacity?tab=pipeline", "section": "pipeline",
+                        "action": "Mark the approved items committed once their capacity is held, so the forecast counts them in full.",
+                        "decision": null, "form": null, "admin": true, "services": []},
+    "forecast-review": {"title": "Review in a month", "page": "/capacity?tab=forecast", "section": "forecast",
+                        "action": "Compare the forecast with the metered use, and update the pipeline and likelihoods.",
+                        "decision": null, "form": null, "admin": false, "services": []},
     "region": {"title": "Decide where the data may live", "page": "/capacity?tab=regions", "section": "sovereignty",
                "action": "Make the project sovereign so its data and control plane stay in Australian regions, or record that it is not.",
                "decision": "residency", "form": "sovereignty", "admin": true, "services": []},
@@ -142,7 +169,7 @@
     "/workloads": {"title": "Workloads", "does": "Runs jobs through the project's Kueue queue against its GPU quota, and interactive workspaces.", "actions": ["Submit a job", "Start a workspace"]},
     "/usage": {"title": "Usage and billing", "does": "Shows usage from the metering system and amounts from the billing platform. The console does not count tokens or invent prices.", "actions": ["Export usage", "Read invoices"]},
     "/utilisation": {"title": "GPU utilisation", "does": "Shows how busy the GPUs you hold are, what idle time costs and what to change.", "actions": ["Open a resource", "Read token economics"]},
-    "/capacity": {"title": "Capacity", "does": "Shows GPU quotas and holdings, takes reservations, and sets regions and sovereignty with recorded evidence.", "actions": ["Reserve capacity", "Make the project sovereign", "Record evidence"]},
+    "/capacity": {"title": "Capacity", "does": "Shows GPU quotas and holdings, takes reservations, forecasts GPU demand from the projects' pipeline against supply, and sets regions and sovereignty with recorded evidence.", "actions": ["Reserve capacity", "Add a demand item to the pipeline", "Run the forecast", "Make the project sovereign", "Record evidence"]},
     "/settings": {"title": "Settings", "does": "Enables services in the project and manages members and roles.", "actions": ["Enable a service", "Grant a role"]}
   },
   "decisions": {
@@ -154,6 +181,7 @@
     "tier": "Which tier should serve it?",
     "slo": "Which latency objective?",
     "budget": "How large a monthly token budget?",
-    "idle": "What to do with idle GPUs?"
+    "idle": "What to do with idle GPUs?",
+    "forecast_action": "What should we do about the forecast's shortfall?"
   }
 }

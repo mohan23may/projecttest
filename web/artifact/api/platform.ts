@@ -294,7 +294,7 @@ export function holdings(region: string, gpuType: string): Record<string, Holdin
   return h;
 }
 
-function tenantQuota(org: Row, gpuType: string): [number, string] {
+export function tenantQuota(org: Row, gpuType: string): [number, string] {
   const row = find("platform_tenant_quotas", (q) => q.organisation_id === org.id && q.gpu_type === gpuType);
   return row ? [row.max_gpus, gpuType] : [org.gpu_quota_total, "all"];
 }
@@ -504,7 +504,8 @@ const ScaleIn = obj({ nodes: int({ ge: 1 }) });
 const UpgradeIn = obj({ version: str() });
 const FailoverIn = obj({ region: str() });
 const InstanceIn = obj({ name: str({ min: 2, max: 40, pattern: NAME }), sku_id: str(), region: opt(str()) });
-const ReservationIn = obj({ region: opt(str()), gpu_type: str(), gpus: int({ gt: 0, le: 1024 }), months: int({ ge: 1, le: 12 }) });
+const ReservationIn = obj({ region: opt(str()), gpu_type: str(), gpus: int({ gt: 0, le: 1024 }), months: int({ ge: 1, le: 12 }),
+  start_month: opt(str({ pattern: "^\\d{4}-(0[1-9]|1[0-2])$" })) });
 const QuotaIn = obj({ quotas: dict(int()) });
 const OrderIn = obj({ order_ref: str({ min: 3, max: 80 }), customer_name: str({ min: 2, max: 120 }), admin_email: str(),
   billing_mode: def(str({ pattern: "^(usage|contract)$" }), "usage"), gpu_quota_total: def(int({ ge: 0 }), 0), skus: { s: list(str()), factory: () => [] },
@@ -760,10 +761,17 @@ export function register(R: Router) {
     if (!(body.gpu_type in catRegion(region)!.pools)) deny("not_offered_in_region", `No ${body.gpu_type} pool in ${region}`, 422);
     const org = byId("organisations", u.organisation_id)!;
     preempt(check(org, region, body.gpu_type, body.gpus, "reservation"));
-    const start = Date.now() / 1000;
+    let start = Date.now() / 1000;
+    if (body.start_month) {
+      const [y, m] = body.start_month.split("-").map(Number);
+      const d = new Date(start * 1000);
+      const ahead = (y * 12 + m - 1) - (d.getUTCFullYear() * 12 + d.getUTCMonth());
+      if (ahead < 0 || ahead > 12) deny("invalid_request", "start_month must be this month or one of the next 12", 422);
+      if (ahead > 0) start = Date.UTC(y, m - 1, 1) / 1000;
+    }
     const res = insert("platform_reservations", { id: uuid(), organisation_id: org.id, region, gpu_type: body.gpu_type, gpus: body.gpus, months: body.months,
       starts_at: start, ends_at: start + 30 * body.months * 86400, status: "active", created_by: u.email, created_at: stamp() });
-    P.audit(u, "reservation.create", res.id, { after: { region, gpu_type: body.gpu_type, gpus: body.gpus, months: body.months } });
+    P.audit(u, "reservation.create", res.id, { after: { region, gpu_type: body.gpu_type, gpus: body.gpus, months: body.months, starts_at: iso(start) } });
     return reservationOut(res);
   }, 201);
   R.get(`${B}/reservations`, (r) => {

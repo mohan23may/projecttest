@@ -50,6 +50,7 @@ export const HELP: Record<string, Help> = {
     "Spend, GPU-hours by day and tokens by model add up the metered lines for the period. Lines the billing platform has not rated yet show as pending and are left out of the total."],
     links: [{ label: "Capacity", href: "/capacity" }] },
   "/capacity": { text: ["Quotas cap what the organisation holds per GPU type; reservations hold capacity for a term at a lower price.",
+    "The forecast adds the projects' pipeline, weighted by likelihood, to today's metered run rate and compares it with supply month by month.",
     "A sovereign project keeps its control plane and data in one country, with recorded evidence."],
     links: [{ label: "Usage and billing", href: "/usage" }] },
   "/settings": { text: ["Services enabled in this project decide which screens its members can use. Roles come from groups.",

@@ -37,6 +37,9 @@ class ReservationIn(BaseModel):
     gpu_type: str
     gpus: int = Field(gt=0, le=1024)
     months: int = Field(ge=1, le=12)
+    # Optional first month (YYYY-MM): the reservation starts on its 1st, UTC (the capacity forecast's "from month X").
+    # Absent or this month: it starts now.
+    start_month: str | None = Field(default=None, pattern=r"^\d{4}-(0[1-9]|1[0-2])$")
 
 
 class QuotaIn(BaseModel):

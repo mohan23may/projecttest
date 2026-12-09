@@ -66,12 +66,13 @@ def dump_tables(skip=("audit_log",)) -> dict:
 
 # ------------------------------------------------------------------ catalogue
 
-def test_catalogue_has_the_six_workflows_and_matches_the_artifact(client):
+def test_catalogue_has_the_seven_workflows_and_matches_the_artifact(client):
     r = client.get("/v1/assistant/workflows", headers=DEV)
     assert r.status_code == 200
     ids = [w["id"] for w in r.json()["workflows"]]
-    assert ids == ["onboard-data", "fine-tune-deploy", "deploy-endpoint", "sovereign-cluster", "gateway-setup", "cost-review"]
-    assert len(r.json()["suggested_prompts"]) == 6
+    assert ids == ["onboard-data", "fine-tune-deploy", "deploy-endpoint", "sovereign-cluster", "gateway-setup", "cost-review",
+                   "capacity-forecast"]
+    assert len(r.json()["suggested_prompts"]) == 7
     here = Path(planner.__file__).parent / "catalogue.json"
     artifact = Path(__file__).resolve().parents[2] / "web/artifact/api/data/assistant.json"
     assert artifact.read_text() == here.read_text(), "copy api/app/products/assistant/catalogue.json to the artifact"
@@ -84,6 +85,9 @@ def test_catalogue_has_the_six_workflows_and_matches_the_artifact(client):
     ("set up keys, budgets and guardrails on the gateway", "gateway-setup"),
     ("deploy a model endpoint with a latency SLO", "deploy-endpoint"),
     ("where are we wasting GPU money", "cost-review"),
+    ("We need to plan GPUs for next quarter", "capacity-forecast"),
+    ("Will we have enough H200s for the projects in the pipeline?", "capacity-forecast"),
+    ("reserve 16 H100 GPUs for 6 months", "sovereign-cluster"),
 ])
 def test_intent_classification(text, wid):
     assert planner.classify(text, "")[0] == wid

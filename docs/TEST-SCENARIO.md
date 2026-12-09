@@ -207,7 +207,7 @@ With the demo loaded, signed in as `admin@harbourbank.test` on **risk-models**, 
 | # | Do | Expect |
 |---|----|--------|
 | 0 | On **Projects** (after sign-in), the example "I'm onboarding my risk data into the clusters" in **Ask the assistant** | risk-models opens with the panel open and the request already planned: "You are on step 1 of 6". The address holds no request. |
-| 1 | **Assistant** in the top bar (or Alt+Shift+A) | The side panel opens next to the page without covering it, with six suggested prompts. The guide panel closes. |
+| 1 | **Assistant** in the top bar (or Alt+Shift+A) | The side panel opens next to the page without covering it, with seven suggested prompts. The guide panel closes. |
 | 2 | Type "I'm onboarding my risk data into the clusters", **Plan** | "You are on step 1 of 6: decide where the data may live." Six steps with their status and reason. Two option cards: Sovereign Australian region (Recommended) and Shared default region, each with why, trade-offs, cost basis ("no uplift for sovereignty"), risk and sources. An insight that `risk-features-2026q3` is confidential. |
 | 3 | **Explain this page**, then **Which option?** and **What will it cost?** | Answers below the buttons in plain sentences ("This is Capacity. ...", "For step 1, decide where the data may live, I suggest ...", "Here is what each option for step 1 ... costs."), amounts as on the cards (49,056.00 USD), and under each answer only the sources it used. Nothing changes in the project. |
 | 4 | Open step 2 in the stepper | Hold the GPU capacity: three options. **On-demand H200 (8 GPUs)** is recommended, and its why states the rule ("reserve when the use you expect would cost more on demand than the reservation commits you to") with the numbers: 792 GPU-hours in the last 30 days, about 2,409 over 3 months, 8,431.50 USD on demand against 49,056.00 USD committed, and a reservation that pays off from 14,016 GPU-hours (80% of the term). It says the GPU count (8) and term (3 months) are assumed. The reservation card shows the quota and what is held ("quota is N; M are held") and the reserved and on-demand rates. The on-demand cards are priced "at your use", with the whole-term cost in the basis. |
@@ -223,6 +223,26 @@ With the demo loaded, signed in as `admin@harbourbank.test` on **risk-models**, 
 
 At 1024 px or on a phone the panel overlays the page and **Go to step** minimises it, so the form's buttons stay
 reachable.
+
+## D5. Capacity forecast (docs/FORECAST.md)
+
+With the demo loaded (`scripts/demo.py` seeds the pipeline in step 8) and the D2 setup done. The artifact has both. If
+platform-lab was created after the demo, add its item: `POST /v1/projects/{platform-lab}/capacity-demand` with
+`{"name": "Evaluation cluster", "kind": "batch", "gpu_type": "H100", "gpu_count": 8, "start_month": "<this month>",
+"duration_months": 3, "stage": "committed"}`, and create platform-lab's clusters `lab-k8s` (`k8s-h200-small`) and
+`lab-slurm` (`slurm-h100-small`) as the artifact does. Signed in as `admin@harbourbank.test` on **support-assistant**.
+
+| # | Do | Expect |
+|---|----|--------|
+| 1 | **Capacity › Pipeline** | All projects: Evaluation cluster (platform-lab, 8 x H100, committed 100%), Quarterly model retraining (risk-models, 16 x H200, 1 mo every 3 mo, proposed 50%), Fraud detection model (risk-models, 8 x H100, idea 20%), support-chat expansion (support-assistant, 8 x H200, ongoing, approved 80%, with its note). Approve on ideas and proposals, Commit on approved items. |
+| 2 | **Add demand**: "Walk evaluation run", H100, 2 GPUs, **Save**; then **Approve**, then **Delete** | The item appears as proposed 50%, then approved 80% "by admin", then goes. The audit log has `capacity_demand.create`, `.update` and `.delete` with ids and fields. |
+| 3 | **Capacity › Forecast** | A red callout: "H200 runs short from <next month> in au-syd-1", P50 against a supply of 32 set by the GPU quota, and the GPUs needed at the peak in the retraining month (about 9). The chart: P50 line, P50 to P90 band, committed-only dashed, supply as a step at 32, short months shaded with their labels in red. Hover shows run rate, pipeline, P50, P90, committed, reserved, on-demand headroom, supply and gap. **Show table** gives the same numbers. |
+| 4 | Below the chart | "What makes up H200 demand": risk-models 16 and platform-lab 8 (metered run rate), support-chat expansion 6.4 (approved), support-assistant's own run rate. Recommendations: **Raise the H200 quota from 32 to 41** (recommended), **Reserve 8 x H200 from <next month> for 5 months** (recommended: the rule, 102,200.00 USD on demand against 81,760.00 USD committed, pays off from 23,360 of 29,200 GPU-hours, 80%), **Release or rightsize idle H200** (risk-batch, alternative) and an H100 reservation that is not recommended because the rate card has no reserved H100 price (a data gap). |
+| 5 | Scenario **Committed**, then **All ideas**; horizon 12 months | Committed drops the proposed retraining; All ideas adds the fraud model on H100. A 12-month horizon shows the retraining every quarter. |
+| 6 | **Assistant**, "Will we have enough H200s for the projects in the pipeline?", **Plan** | Workflow "Plan GPU capacity from the pipeline", six steps: review the pipeline (done), add or confirm items (done: the expansion is approved), run the forecast (done, with the shortfall), choose an action (next), commit the agreed items, review in a month. The action step's options are the forecast's recommendations, one marked recommended; an insight repeats the shortfall. |
+| 7 | On the forecast, **Use this** on the reservation card | Quotas and reservations opens with the draft banner; region au-syd-1, H200, 8 GPUs, 5 months and **Starts** 1 <next month> are marked "Suggested by assistant". |
+| 8 | **Reserve** | "Committed". The reservation is listed from the 1st of next month. Back on the forecast, supply shows 8 reserved from that month, and the reserve recommendation is gone; raising the quota remains. |
+| 9 | Sign in as `dev@harbourbank.test` (developer), Capacity › Forecast | Only the project's share: its run rate and items, no supply, quota, totals or recommendations, and a note saying so. The pipeline offers no Approve or Commit, and the API refuses them ("Only an organisation admin can approve or commit demand"). |
 
 ## E. The full flow with real training (local mode)
 

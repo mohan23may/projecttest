@@ -3,7 +3,7 @@
 Package `api/app/products/assistant/` (catalogue `catalogue.json`, `planner.py`, `tools.py`, `adapters.py`,
 `routes.py`). Console: `web/components/Assistant.tsx`, `web/lib/assistant.ts`. In-browser mirror:
 `web/artifact/api/assistant.ts` (catalogue copy in `web/artifact/api/data/assistant.json`). Tests:
-`api/tests/test_assistant.py` (38 tests), the assistant steps of `web/artifact/contract/compare.mjs` and
+`api/tests/test_assistant.py` (41 tests), the assistant steps of `web/artifact/contract/compare.mjs` and
 `web/artifact/check/browser-walk.cjs`.
 
 You type what you want to do ("I'm onboarding my risk data into the clusters"). The assistant answers with:
@@ -34,7 +34,8 @@ re-plans after a commit.
 | `deploy-endpoint` | "Deploy a chat model with a 1 second first-token target" | pick (Model library), serve (Deployments › new), slo (Gateway › overview), guardrails, key, test (Playground) | Tier as above. Latency objective: measured TTFT and ITL p95 and goodput from the gateway |
 | `sovereign-cluster` | "We need a sovereign training cluster for 3 months" | region, capacity, compute, evidence, review (Utilisation) | Residency, capacity term and scheduler as above; the 3 months and any GPU count or type in the intent are read as parameters |
 | `gateway-setup` | "Set up API keys and a budget for our app" | key, budget (Gateway › keys, project policy), guardrails, slo, routes (Gateway › routing) | Budget: the last 30 days of tokens from the gateway, the current policy |
-| `cost-review` | "Where are we wasting GPU money?" | usage (Usage), idle (Utilisation), capacity, training efficiency (Fine-tune › compare), goodput | Idle: utilisation recommendations (release, rightsize, scale to zero, move to serverless) with their idle cost |
+| `cost-review` | "Where are we wasting GPU money?" | usage (Usage), idle (Utilisation), capacity, training efficiency (Fine-tune › compare), goodput | Idle: utilisation recommendations (release, rightsize, scale to zero, move to serverless) with their idle cost. A capacity forecast shortfall shows as an insight (organisation admins) |
+| `capacity-forecast` | "We need to plan GPUs for next quarter", "Will we have enough H200s for the projects in the pipeline?" | pipeline (Capacity › Pipeline), confirm items (Pipeline, add form), forecast (Capacity › Forecast), action (Capacity › Quotas, reservation form), commit the agreed items (Pipeline), review in a month (Forecast) | Action: the forecast's recommendations (docs/FORECAST.md): reserve on the shared reservation rule, raise the quota, move an item, release idle GPUs. A GPU type in the intent comes first; the first recommended one is marked. Shortfalls show as insights |
 
 Step status comes from the same reads: a sovereignty policy for the project, active reservations, a ready cluster
 (a provisioning one is reported as such), datasets and their state, jobs, evidence records, keys and policies,
@@ -48,7 +49,8 @@ ready cluster, its options stay visible for review: **Reuse \<cluster\>** first,
 place: \<cluster\>", then the new-cluster shapes (not recommended, still with **Use this**). The step stays done, it
 gets no draft, and the plan's open decision is never a done step.
 
-**Capacity: reserve or stay on demand.** The rule is stated in the recommended option's why: *reserve when the use
+**Capacity: reserve or stay on demand.** The rule (`api/app/products/capacity/rule.py`, shared with the capacity
+forecast so both recommend a reservation on the same test) is stated in the recommended option's why: *reserve when the use
 you expect would cost more on demand than the reservation commits you to; otherwise stay on demand.* The expected
 use is the last 30 days (720 h) of metered GPU-hours projected over the term (months x 730 h). The reservation's
 committed cost is its GPUs x 730 h x months at the reserved rate; the on-demand spend is the expected GPU-hours (up
@@ -171,6 +173,11 @@ Everything is keyboard reachable: the stepper buttons carry `aria-expanded`, the
 are in a live region, and Escape (outside the text box) or Alt+Shift+A closes the panel.
 
 ## Demo data
+
+The capacity pipeline (docs/FORECAST.md) makes "Will we have enough H200s for the projects in the pipeline?" plan the
+`capacity-forecast` workflow with H200 short in the forecast; the action step offers raising the H200 quota and
+reserving 8 x H200 (both recommended by the forecast; the first is marked) and releasing idle H200. Its **Use this**
+opens the reservation form with region, GPU type, GPUs, months and start month filled in.
 
 `api/scripts/demo.py` and the artifact seed give **risk-models** the services bare metal, Kubernetes, Slurm, GPU
 instances, jobs and models, and a confidential dataset `risk-features-2026q3`. "I'm onboarding my risk data into the

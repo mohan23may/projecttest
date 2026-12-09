@@ -207,7 +207,7 @@ export async function seedDemo(handle: Handle) {
   const entitled = (await call("GET", "/v1/organisation/entitlements")).filter((e: Row) => e.entitled).map((e: Row) => e.key);
   await call("PUT", `/v1/internal/organisations/${orgId}/entitlements`, { operator: true,
     json: { services: Array.from(new Set([...entitled, "bare_metal", "k8s", "gpu_instances"])).sort() } });
-  await call("PUT", `/v1/internal/platform/organisations/${orgId}/quotas`, { operator: true, json: { quotas: { H200: 32, H100: 16 } } });
+  await call("PUT", `/v1/internal/platform/organisations/${orgId}/quotas`, { operator: true, json: { quotas: { H200: 32, H100: 24 } } });
   const risk = await call("POST", "/v1/projects", { json: { name: "risk-models", environment: "production", gpu_quota: 20,
     services: ["bare_metal", "k8s", "slurm", "gpu_instances", "jobs", "models"], grants: [{ principal_type: "group", principal_id: groups["ML engineering"], role: "developer" }] } });
   const rq = { project_id: risk.id };
@@ -227,9 +227,34 @@ export async function seedDemo(handle: Handle) {
   await call("POST", "/v1/internal/bare-metal/health-events", { operator: true, json: { events: [{ serial: host.serial, code: "XID_13", gpu_index: 5 }] } });
   const where_ = (await call("GET", `/v1/internal/bare-metal/hosts/${host.id}`, { operator: true })).location ?? {};
   if (where_.rack_id) await call("PUT", `/v1/dev/fleet/racks/${where_.rack_id}`, { as: null, json: { inlet_c: 28.5 }, ok: [200, 404] });
+  // 8. Capacity pipeline (demo.py step 8, docs/FORECAST.md).
+  await seedPipeline(call, project.id, risk.id);
 
   await call("POST", "/v1/internal/usage/collect", { operator: true, json: {} });
   return project;
+}
+
+// YYYY-MM, `offset` months from this one (demo.py month()).
+export function month(offset: number): string {
+  const d = new Date();
+  const i = d.getUTCFullYear() * 12 + d.getUTCMonth() + offset;
+  return `${String(Math.floor(i / 12)).padStart(4, "0")}-${String((i % 12) + 1).padStart(2, "0")}`;
+}
+
+export const LAB_ITEM = () => ({ name: "Evaluation cluster", kind: "batch", gpu_type: "H100", gpu_count: 8, start_month: month(0),
+  duration_months: 3, stage: "committed" });
+
+// Harbour Bank's planned GPU work (demo.py seed_pipeline): with the H200 quota of 32 the forecast shows an H200 shortfall
+// when the quarterly retraining lands on top of the approved support expansion.
+async function seedPipeline(call: ReturnType<typeof caller>, supportId: string, riskId: string) {
+  const items: [string, Row][] = [
+    [supportId, { name: "support-chat expansion", kind: "inference", gpu_type: "H200", gpu_count: 8, start_month: month(1), stage: "approved",
+      note: "Second dedicated replica set for the mobile app launch" }],
+    [riskId, { name: "Quarterly model retraining", kind: "training", gpu_type: "H200", gpu_count: 16, start_month: month(2), duration_months: 1,
+      every_months: 3, stage: "proposed" }],
+    [riskId, { name: "Fraud detection model", kind: "fine_tuning", gpu_type: "H100", gpu_count: 8, start_month: month(3), duration_months: 2, stage: "idea" }],
+  ];
+  for (const [pid, body] of items) await call("POST", `/v1/projects/${pid}/capacity-demand`, { json: body });
 }
 
 export async function seedD2(handle: Handle, opts: { supportAssistant?: string | null; myLab?: boolean } = {}) {
@@ -245,6 +270,8 @@ export async function seedD2(handle: Handle, opts: { supportAssistant?: string |
   const lq = { project_id: lab.id };
   await call("POST", "/v1/platform/clusters", { params: lq, json: { name: "lab-k8s", shape: "k8s-h200-small" } });
   await call("POST", "/v1/platform/clusters", { params: lq, json: { name: "lab-slurm", shape: "slurm-h100-small" } });
+  // platform-lab's committed evaluation cluster in the capacity pipeline (docs/TEST-SCENARIO.md D5).
+  await call("POST", `/v1/projects/${lab.id}/capacity-demand`, { json: LAB_ITEM() });
   let myLab = null;
   if (opts.myLab !== false)
     myLab = await call("POST", "/v1/projects", { json: { name: "my-lab", cluster_id: cluster.id, gpu_quota: 8, services: ALL_SERVICES } });

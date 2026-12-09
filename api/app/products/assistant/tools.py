@@ -37,6 +37,8 @@ CITATIONS = {
     "policies": ("Gateway policies", "/v1/inference/policies?project_id={pid}", "/gateway?tab=keys"),
     "plan": ("Deployment planner (sizing and price)", "/v1/deployments/plan?project_id={pid}", "/deployments?tab=new"),
     "evidence": ("Sovereignty evidence", "/v1/platform/sovereignty/evidence", "/capacity?tab=regions"),
+    "pipeline": ("Pipeline demand items", "/v1/projects/{pid}/capacity-demand", "/capacity?tab=pipeline"),
+    "forecast": ("Capacity forecast (demand against supply)", "/v1/capacity/forecast", "/capacity?tab=forecast"),
 }
 
 
@@ -183,6 +185,18 @@ class ToolBox:
     def utilisation(self) -> dict | None:
         from ..fleet.routes import utilisation
         return self._get("utilisation", lambda: utilisation(project_id=self.project.id, days=7, user=self.user, db=self.db))
+
+    def demand(self) -> list | None:
+        """The project's pipeline of demand items (docs/FORECAST.md)."""
+        from ..capacity.routes import list_demand
+        r = self._get("pipeline", lambda: list_demand(project_id=self.project.id, user=self.user, db=self.db))
+        return None if r is None else r["items"]
+
+    def forecast(self) -> dict | None:
+        """The capacity forecast (organisation admins: every project, supply and recommendations), 6 months, likely."""
+        from ..capacity.routes import forecast
+        return self._get("forecast", lambda: forecast(horizon=6, scenario="likely", region=None, gpu_type=None,
+                                                      project_id=self.project.id, user=self.user, db=self.db))
 
     def measures(self) -> list | None:
         """The project's fine-tunes with their measures and insights (the compare view, without advancing any run)."""

@@ -1277,6 +1277,12 @@ const TelemetryIn = obj({ sm: opt(num({ ge: 0, le: 1 })), mem: opt(num({ ge: 0, 
 const RackIn = obj({ inlet_c: opt(num({ ge: 5, le: 50 })), phase_skew: opt(num({ ge: 0, le: 0.5 })) }, { forbid: true });
 const pick = (b: Row) => Object.fromEntries(Object.entries(b ?? {}).filter(([, v]) => v !== null && v !== undefined));
 
+// GET /v1/utilisation as the caller (the capacity forecast reads its release and rightsize flags).
+export function utilisationOf(user: Row, projectId: string, days: number): Row {
+  const [project, allowed] = P.requireAny(user, projectId, "read", READ_SERVICES);
+  return customerUtilisation(user.organisation_id, project.id, kindsFor(allowed), days);
+}
+
 export function register(R: Router) {
   const U = "/v1/utilisation";
   R.get(U, (r) => {

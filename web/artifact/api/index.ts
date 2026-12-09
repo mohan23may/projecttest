@@ -12,6 +12,7 @@ import * as Core from "./routes_core";
 import * as Sv from "./services";
 import * as Assistant from "./assistant";
 import * as BareMetal from "./baremetal";
+import * as Capacity from "./capacity";
 import * as Deploy from "./deploy";
 import * as Fleet from "./fleet";
 import * as Gateway from "./gateway";
@@ -43,6 +44,7 @@ export function commit() { if (current?.snapshot) current.snapshot = snapshot();
 const PRODUCTS: [string, Product][] = [
   ["assistant", { register: Assistant.register }],
   ["baremetal", { register: BareMetal.register, init: BareMetal.init, reconcile: BareMetal.reconcile }],
+  ["capacity", { register: Capacity.register }],
   ["deploy", { register: Deploy.register, init: Deploy.init }],
   ["fleet", { register: Fleet.register }],
   ["gateway", { register: Gateway.register, reconcile: Gateway.reconcile }],

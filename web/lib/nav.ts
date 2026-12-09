@@ -87,8 +87,10 @@ export const NAV: NavGroup[] = [
       { key: "overview", label: "Overview" },
       { key: "tokens", label: "Token economics" },
     ] },
-    { label: "Capacity", href: "/capacity", icon: "capacity", description: "GPU quotas, reservations, regions and sovereignty.", tabs: [
+    { label: "Capacity", href: "/capacity", icon: "capacity", description: "GPU quotas, reservations, the demand forecast and pipeline, regions and sovereignty.", tabs: [
       { key: "quotas", label: "Quotas and reservations", admin: true },
+      { key: "forecast", label: "Forecast" },
+      { key: "pipeline", label: "Pipeline" },
       { key: "regions", label: "Regions and sovereignty", legacy: "/regions" },
     ] },
     { label: "Settings", href: "/settings", icon: "settings", description: "Project services, members and roles, marketplace and confidential AI.", tabs: [

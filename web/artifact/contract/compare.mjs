@@ -129,6 +129,9 @@ const FT = (v, id, path = "") => `/v1/workloads/fine-tunes/${id}${path}`;
 // ------------------------------------------------------------------ the sequence
 
 const P = (v) => ({ project_id: v.lab });
+// YYYY-MM, `offset` months from this one.
+const month = (offset) => { const d = new Date(); const i = d.getUTCFullYear() * 12 + d.getUTCMonth() + offset;
+  return `${String(Math.floor(i / 12)).padStart(4, "0")}-${String((i % 12) + 1).padStart(2, "0")}`; };
 const steps = [
   // D2 setup, steps 1-3 (and my-lab)
   { name: "GET /v1/organisation", run: (s) => s.send("GET", "/v1/organisation"), save: (v, b) => { v.org = b.id; } },
@@ -582,6 +585,65 @@ const steps = [
   { name: "GET dcim sync-runs", run: (s) => s.send("GET", "/v1/internal/dcim/sync-runs", { operator: true }), same: (b) => b?.items?.length },
   { name: "GET internal host (location)", run: (s, v) => s.send("GET", `/v1/internal/bare-metal/hosts/${v.host}`, { operator: true }),
     expect: (b) => (b?.location?.rack ? null : "no location"), same: (b) => b?.location && [b.location.site, b.location.rack, b.location.position] },
+
+  // capacity pipeline and forecast (docs/FORECAST.md). Baselines come from usage metered seconds ago, so the values
+  // compared are the ones the pipeline, the quotas and the reservations decide.
+  { name: "POST capacity-demand approved", run: (s, v) => s.send("POST", `/v1/projects/${v.lab}/capacity-demand`, { json: { name: "support expansion",
+      kind: "inference", gpu_type: "H200", gpu_count: 8, start_month: month(1), stage: "approved", note: "launch" } }), save: (v, b) => { v.dem1 = b.id; },
+    same: (b) => b && [b.name, b.stage, b.likelihood, b.ongoing, b.region, b.decided_by?.split("@")[0], b.note] },
+  { name: "POST capacity-demand repeating", run: (s, v) => s.send("POST", `/v1/projects/${v.lab}/capacity-demand`, { json: { name: "retraining",
+      kind: "training", gpu_type: "H200", gpu_count: 16, start_month: month(2), duration_months: 1, every_months: 3 } }), save: (v, b) => { v.dem2 = b.id; },
+    same: (b) => b && [b.stage, b.likelihood, b.ongoing, b.every_months, b.decided_by] },
+  { name: "POST capacity-demand idea", run: (s, v) => s.send("POST", `/v1/projects/${v.lab}/capacity-demand`, { json: { name: "fraud model",
+      kind: "fine_tuning", gpu_type: "H100", gpu_count: 8, start_month: month(3), duration_months: 2, stage: "idea", likelihood: 0.3 } }), save: (v, b) => { v.dem3 = b.id; },
+    same: (b) => b && [b.stage, b.likelihood] },
+  { name: "POST capacity-demand 422 repeat", run: (s, v) => s.send("POST", `/v1/projects/${v.lab}/capacity-demand`, { json: { name: "xx", kind: "batch",
+      gpu_type: "H100", gpu_count: 1, start_month: month(0), duration_months: 4, every_months: 3 } }), same: (b) => b?.detail?.map((d) => [d.type, d.loc]) },
+  { name: "POST capacity-demand 422 fields", run: (s, v) => s.send("POST", `/v1/projects/${v.lab}/capacity-demand`, { json: { name: "x", kind: "party",
+      gpu_type: "A100", gpu_count: 0, start_month: "2026-13", stage: "maybe", extra: 1 } }), same: (b) => b?.detail?.map((d) => [d.type, d.loc]) },
+  { name: "POST capacity-demand unknown region", run: (s, v) => s.send("POST", `/v1/projects/${v.lab}/capacity-demand`, { json: { name: "xx", kind: "batch",
+      gpu_type: "H100", gpu_count: 1, start_month: month(0), region: "mars-1" } }), same: (b) => b?.error },
+  { name: "POST capacity-demand approve as dev", run: (s, v) => s.send("POST", `/v1/projects/${v.lab}/capacity-demand`, { as: "dev", json: { name: "xx",
+      kind: "batch", gpu_type: "H100", gpu_count: 1, start_month: month(0), stage: "committed" } }), same: (b) => b?.error?.code },
+  { name: "GET capacity-demand", run: (s, v) => s.send("GET", `/v1/projects/${v.lab}/capacity-demand`),
+    same: (b) => b && [b.stages, b.items.map((i) => [i.name, i.stage, i.gpu_count, i.start_month, i.duration_months, i.every_months, i.project])] },
+  { name: "GET capacity-demand item", run: (s, v) => s.send("GET", `/v1/projects/${v.lab}/capacity-demand/${v.dem2}`), same: (b) => b?.name },
+  { name: "GET capacity-demand other tenant", run: (s, v) => s.send("GET", `/v1/projects/${v.lab}/capacity-demand/${v.dem2}`, { as: "other" }), same: (b) => b?.error?.code },
+  { name: "GET capacity-demand wrong project", run: (s, v) => s.send("GET", `/v1/projects/${v.mylab}/capacity-demand/${v.dem2}`), same: (b) => b?.error },
+  { name: "PATCH capacity-demand commit", run: (s, v) => s.send("PATCH", `/v1/projects/${v.lab}/capacity-demand/${v.dem1}`, { json: { stage: "committed" } }),
+    same: (b) => b && [b.stage, b.likelihood, b.ongoing] },
+  { name: "PATCH capacity-demand firm as dev", run: (s, v) => s.send("PATCH", `/v1/projects/${v.lab}/capacity-demand/${v.dem1}`, { as: "dev", json: { gpu_count: 4 } }),
+    same: (b) => b?.error?.code },
+  { name: "PATCH capacity-demand ongoing", run: (s, v) => s.send("PATCH", `/v1/projects/${v.lab}/capacity-demand/${v.dem3}`, { json: { ongoing: true, likelihood: 0.25, note: "" } }),
+    same: (b) => b && [b.ongoing, b.duration_months, b.likelihood, b.note] },
+  { name: "PATCH capacity-demand 422", run: (s, v) => s.send("PATCH", `/v1/projects/${v.lab}/capacity-demand/${v.dem2}`, { json: { duration_months: 5 } }), same: (b) => b?.error },
+  { name: "GET capacity demand (organisation)", run: (s) => s.send("GET", "/v1/capacity/demand"), same: (b) => b?.items?.map((i) => [i.project, i.name, i.stage]) },
+  { name: "GET capacity demand approved", run: (s) => s.send("GET", "/v1/capacity/demand", { params: { stage: "committed" } }), same: (b) => b?.items?.map((i) => i.name) },
+  { name: "GET capacity demand as dev", run: (s) => s.send("GET", "/v1/capacity/demand", { as: "dev" }), same: (b) => b?.error?.code },
+  { name: "POST platform reservation start_month", run: (s, v) => s.send("POST", "/v1/platform/reservations", { json: { gpu_type: "H200", gpus: 4, months: 2, start_month: month(2) } }),
+    same: (b) => b && [b.gpu_type, b.gpus, b.months, b.starts_at?.slice(0, 10)] },
+  { name: "POST platform reservation start_month 422", run: (s) => s.send("POST", "/v1/platform/reservations", { json: { gpu_type: "H200", gpus: 1, months: 1, start_month: month(14) } }),
+    same: (b) => b?.error },
+  ...[["default", {}], ["all, 12 months", { scenario: "all", horizon: 12 }], ["committed H200", { scenario: "committed", gpu_type: "H200" }],
+    ["au-mel-1", { region: "au-mel-1" }]].map(([label, params]) => (
+    { name: `GET capacity forecast ${label}`, run: (s) => s.send("GET", "/v1/capacity/forecast", { params }),
+      same: (b) => b?.series && { months: b.months, scope: b.scope, method: b.method, assumptions: b.assumptions, filters: b.filters,
+        series: b.series.map((x) => [x.gpu_type, x.quota, x.quota_scope, x.pool, x.regions, x.months.map((m) => [m.demand.pipeline, m.supply?.reserved])]),
+        items: b.items.map((i) => [i.name, i.included, i.by_month]), cites: b.citations.map((c) => c.id) } })),
+  { name: "GET capacity forecast 422", run: (s) => s.send("GET", "/v1/capacity/forecast", { params: { horizon: 19, scenario: "maybe", gpu_type: "A100" } }),
+    same: (b) => b?.detail?.map((d) => d.loc) },
+  { name: "GET capacity forecast unknown region", run: (s) => s.send("GET", "/v1/capacity/forecast", { params: { region: "mars-1" } }), same: (b) => b?.error },
+  { name: "GET capacity forecast as dev (no project)", run: (s) => s.send("GET", "/v1/capacity/forecast", { as: "dev" }), same: (b) => b?.error?.code },
+  { name: "GET capacity forecast as dev", run: (s, v) => s.send("GET", "/v1/capacity/forecast", { as: "dev", params: { project_id: v.lab } }),
+    same: (b) => b?.series && [b.scope, b.recommendations, b.series.map((x) => [x.quota, x.pool, x.months.map((m) => [m.supply, m.gap, m.demand.pipeline])]),
+      b.data_gaps.map((g) => g.source).filter((g) => g === "supply")] },
+  { name: "GET capacity forecast other org", run: (s, v) => s.send("GET", "/v1/capacity/forecast", { as: "other", params: { project_id: v.lab } }), same: (b) => b?.error?.code },
+  ...["We need to plan GPUs for next quarter", "Will we have enough H200s for the projects in the pipeline?"].map((intent) => (
+    { name: `POST assistant plan: ${intent}`, run: (s, v) => s.send("POST", "/v1/assistant/plan", { json: { project_id: v.lab, intent, page: "/capacity?tab=forecast" } }),
+      same: (b) => b?.steps && { w: b.workflow_id, p: b.parameters, steps: b.steps.map((x) => [x.id, x.status, x.options.map((o) => [o.id, o.recommended, o.draft?.form])]),
+        decision: b.decision, cites: b.citations.map((c) => c.id) } })),
+  { name: "DELETE capacity-demand", run: (s, v) => s.send("DELETE", `/v1/projects/${v.lab}/capacity-demand/${v.dem2}`) },
+  { name: "DELETE capacity-demand again", run: (s, v) => s.send("DELETE", `/v1/projects/${v.lab}/capacity-demand/${v.dem2}`), same: (b) => b?.error },
 
   // platform assistant (docs/ASSISTANT.md): plans grounded in the project, the same statuses, options, costs and citations
   { name: "POST datasets classified", run: (s, v) => s.send("POST", "/v1/datasets", { params: P(v), json: { name: "lab-features", classification: "confidential" } }),

@@ -397,12 +397,19 @@ def create_reservation(body: ReservationIn, user=Depends(current_user), db: Sess
     org = db.get(core.Organisation, user.organisation_id)
     preempt(db, placement.check(db, cat, org, region, body.gpu_type, body.gpus, "reservation"))
     start = datetime.now(timezone.utc)
+    if body.start_month:
+        y, m = (int(x) for x in body.start_month.split("-"))
+        ahead = (y * 12 + m - 1) - (start.year * 12 + start.month - 1)
+        if ahead < 0 or ahead > 12:
+            perm.deny("invalid_request", "start_month must be this month or one of the next 12", 422)
+        if ahead > 0:
+            start = datetime(y, m, 1, tzinfo=timezone.utc)
     r = pm.Reservation(organisation_id=org.id, region=region, gpu_type=body.gpu_type, gpus=body.gpus, months=body.months,
                        starts_at=start, ends_at=start + timedelta(days=30 * body.months), created_by=user.email)
     db.add(r)
     db.flush()
     audit(db, user, "reservation.create", r.id, {"after": {"region": region, "gpu_type": body.gpu_type, "gpus": body.gpus,
-                                                          "months": body.months}})
+                                                          "months": body.months, "starts_at": _iso(start)}})
     db.commit()
     return reservation_out(r)
 

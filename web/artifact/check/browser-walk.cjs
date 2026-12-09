@@ -292,6 +292,85 @@ let current = "start";
       await h.settle();
       if (await panel().count()) throw new Error("panel still open after Alt+Shift+A");
     });
+    // Capacity forecast (docs/FORECAST.md): the pipeline, the forecast with its H200 shortfall, the assistant's
+    // capacity-forecast plan, and Use this on the reserve recommendation filling the reservation form as a draft.
+    const saCap = `/p/${await projectId(h, "support-assistant")}/capacity`;
+    await step(h, page, "capacity pipeline: add, approve and delete an item", async () => {
+      await h.go(`${saCap}?tab=pipeline`);
+      for (const t of ["support-chat expansion", "Quarterly model retraining", "Fraud detection model", "Evaluation cluster"]) await h.expect(t);
+      await h.click("button", "Add demand");
+      const sheet = h.f.getByRole("dialog", { name: "Add demand" });
+      await sheet.waitFor({ timeout: 10000 });
+      await sheet.locator("#dname").fill("Walk evaluation run");
+      await sheet.locator("#dgpu").selectOption("H100");
+      await sheet.locator("#dcount").fill("2");
+      await sheet.getByRole("button", { name: "Save", exact: true }).click();
+      await h.settle();
+      const row = h.f.locator('[data-testid="pipeline-row"]', { hasText: "Walk evaluation run" });
+      await row.waitFor({ timeout: 10000 });
+      await row.getByRole("button", { name: "Approve" }).click();
+      await h.settle();
+      await row.getByText(/approved/).waitFor({ timeout: 10000 });
+      page.once("dialog", (d) => d.accept());
+      await row.getByRole("button", { name: "Delete" }).click();
+      await h.settle();
+      if (await row.count()) throw new Error("item not deleted");
+      return `${await h.f.locator('[data-testid="pipeline-row"]').count()} items`;
+    });
+    await step(h, page, "capacity forecast: chart, H200 shortfall, recommendations", async () => {
+      await h.go(`${saCap}?tab=forecast`);
+      const sf = h.f.locator('[data-testid="forecast-shortfall"]').first();
+      await sf.waitFor({ timeout: 10000 });
+      const text = (await sf.innerText()).replace(/\s+/g, " ");
+      if (!/^H200 runs short from \w{3} \d{4}/.test(text)) throw new Error(`shortfall: ${text}`);
+      await h.f.locator('[data-testid="forecast-chart"] svg').waitFor();
+      for (const id of ["raise-quota-h200", "reserve-h200", "release-idle-h200"])
+        await h.f.locator(`[data-testid="forecast-rec-${id}"]`).waitFor({ timeout: 10000 });
+      const reserve = (await h.f.locator('[data-testid="forecast-rec-reserve-h200"]').innerText()).replace(/\s+/g, " ");
+      if (!/Reserve 8 x H200 from \w{3} \d{4} for \d+ months/.test(reserve) || !/Rule: reserve when the use you expect/.test(reserve) || !/So reserving costs less/.test(reserve))
+        throw new Error(`reserve card: ${reserve.slice(0, 300)}`);
+      await h.click("button", "Show table");
+      await h.f.locator('[data-testid="forecast-month-table"]').waitFor();
+      await h.click("button", "Show chart");
+      await h.click("radio", "All ideas");
+      await h.f.locator('[data-testid="forecast-shortfall"]').first().waitFor();
+      await h.click("radio", "Likely");
+      return text.slice(0, 160);
+    });
+    await step(h, page, "assistant: capacity-forecast plan", async () => {
+      const b = h.f.getByRole("button", { name: /^Assistant/ }).first();
+      if ((await b.getAttribute("aria-pressed")) !== "true") { await b.click(); await h.settle(); }
+      await h.f.locator("#assistant-intent").fill("Will we have enough H200s for the projects in the pipeline?");
+      await panel().getByRole("button", { name: "Plan", exact: true }).click();
+      await h.settle();
+      await h.expect(/Plan GPU capacity from the pipeline/, "capacity-forecast workflow");
+      const box = await openStep("Choose an action for the shortfall");
+      const rec = box.locator('[data-testid="assistant-option"][aria-label$="(recommended)"]');
+      if ((await rec.count()) !== 1) throw new Error(`${await rec.count()} recommended options`);
+      const title = await rec.getAttribute("aria-label");
+      if (!/^Raise the H200 quota|^Reserve 8 x H200/.test(title)) throw new Error(`recommended ${title}`);
+      const pos = await h.f.locator('[data-testid="assistant-position"]').innerText();
+      await page.keyboard.press("Alt+Shift+A");
+      await h.settle();
+      return `${pos}; ${title}`;
+    });
+    await step(h, page, "capacity forecast: Use this fills the reservation form, Reserve commits", async () => {
+      await h.go(`${saCap}?tab=forecast`);
+      await h.f.locator('[data-testid="forecast-rec-reserve-h200"]').getByRole("link", { name: "Use this" }).click();
+      await h.settle();
+      const hash = await page.evaluate(() => window.location.hash);
+      if (!/tab=quotas/.test(hash) || !/draft=/.test(hash)) throw new Error(`went to ${hash}`);
+      await h.f.locator('[data-testid="assistant-draft"]').waitFor({ timeout: 10000 });
+      const vals = [await h.f.locator("#rgpu").inputValue(), await h.f.locator("#rgpus").inputValue(), await h.f.locator("#rstart").inputValue()];
+      if (vals[0] !== "H200" || vals[1] !== "8" || !/^\d{4}-\d{2}$/.test(vals[2])) throw new Error(`form ${vals}`);
+      await h.f.getByRole("button", { name: "Reserve", exact: true }).click();
+      await h.settle();
+      await h.expect(/Committed/, "committed banner");
+      await h.go(`${saCap}?tab=forecast`);
+      await h.f.locator('[data-testid="forecast-chart"]').waitFor();
+      if (await h.f.locator('[data-testid="forecast-rec-reserve-h200"]').count()) throw new Error("reserve still recommended after reserving");
+      return vals.join(" ");
+    });
     await step(h, page, "support-assistant token economics", async () => {
       await h.go(`/p/${await projectId(h, "support-assistant")}/utilisation?tab=tokens`);
       await h.expect("Tokens per GPU-hour");

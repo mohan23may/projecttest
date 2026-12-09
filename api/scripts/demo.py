@@ -16,6 +16,9 @@ What it creates (organisation "Harbour Bank", signed in as admin@harbourbank.tes
     uploaded yet (the assistant's risk-data plan, docs/ASSISTANT.md), an 8-GPU H200 server training for six days, a
     Kubernetes cluster for four, and a half-H100 notebook instance left idle for two; the DCIM layout synced, an Xid
     error on the server, and a warm rack inlet, so GPU utilisation, token economics and DCIM (docs/FLEET.md) have data
+  - the capacity pipeline (docs/FORECAST.md): support-assistant's approved 8 x H200 expansion from next month, ongoing;
+    risk-models' proposed quarterly retraining (16 x H200 for a month every quarter) and an idea for a fraud model
+    (8 x H100); platform-lab's committed evaluation cluster (8 x H100 for 3 months) when platform-lab exists
 
 The mock systems' clock is moved back with the development-only `PUT /v1/dev/clock` to create the history.
 """
@@ -143,7 +146,7 @@ def main() -> None:
     call("PUT", f"/v1/internal/organisations/{org_id}/entitlements", headers=OPERATOR,
          json={"services": sorted(entitled | {"bare_metal", "k8s", "gpu_instances"})})
     call("PUT", f"/v1/internal/platform/organisations/{org_id}/quotas", headers=OPERATOR,
-         json={"quotas": {"H200": 32, "H100": 16}})
+         json={"quotas": {"H200": 32, "H100": 24}})
     risk = call("POST", "/v1/projects", json={
         "name": "risk-models", "environment": "production", "gpu_quota": 20,
         "services": ["bare_metal", "k8s", "slurm", "gpu_instances", "jobs", "models"],
@@ -171,7 +174,10 @@ def main() -> None:
         call("PUT", f"/v1/dev/fleet/racks/{where['rack_id']}", json={"inlet_c": 28.5}, ok=(200, 404))
         print(f"   {host['name']} sits in {where['site']}, {where['room']}, rack {where['rack']}, U{where['position']}")
 
-    print("8. Collect usage and sync prices from the billing platform (phase 5a)")
+    print("8. Capacity pipeline (docs/FORECAST.md)")
+    seed_pipeline(call, pid, risk["id"])
+
+    print("9. Collect usage and sync prices from the billing platform (phase 5a)")
     call("POST", "/v1/internal/usage/collect", headers=OPERATOR, json={})
 
     print(f"""
@@ -181,6 +187,38 @@ API key (shown once): {key['secret']}
 Sign in to the web console as admin@harbourbank.test and open support-assistant.
 Then follow docs/TEST-SCENARIO.md. GPU utilisation: GET /v1/utilisation?project_id={risk['id']};
 fleet and DCIM views for operators: docs/FLEET.md.""")
+
+
+def month(offset: int) -> str:
+    """YYYY-MM, `offset` months from this one (month 1 of the forecast is this month)."""
+    from datetime import datetime, timezone
+    now = datetime.now(timezone.utc)
+    i = now.year * 12 + now.month - 1 + offset
+    return f"{i // 12:04d}-{i % 12 + 1:02d}"
+
+
+def seed_pipeline(call, support_id: str, risk_id: str, lab_id: str | None = None) -> None:
+    """Harbour Bank's planned GPU work. With the H200 quota of 32 the forecast shows an H200 shortfall when the
+    quarterly retraining lands on top of the approved support expansion. platform-lab's evaluation cluster is added by
+    the D2 set-up (docs/TEST-SCENARIO.md, D5), or here when platform-lab already exists."""
+    items = [
+        (support_id, {"name": "support-chat expansion", "kind": "inference", "gpu_type": "H200", "gpu_count": 8, "start_month": month(1),
+                      "stage": "approved", "note": "Second dedicated replica set for the mobile app launch"}),
+        (risk_id, {"name": "Quarterly model retraining", "kind": "training", "gpu_type": "H200", "gpu_count": 16, "start_month": month(2),
+                   "duration_months": 1, "every_months": 3, "stage": "proposed"}),
+        (risk_id, {"name": "Fraud detection model", "kind": "fine_tuning", "gpu_type": "H100", "gpu_count": 8, "start_month": month(3),
+                   "duration_months": 2, "stage": "idea"}),
+    ]
+    if lab_id is None:
+        lab_id = next((p["id"] for p in call("GET", "/v1/projects") if p["name"] == "platform-lab"), None)
+    if lab_id:
+        items.append((lab_id, LAB_ITEM))
+    for project_id, body in items:
+        call("POST", f"/v1/projects/{project_id}/capacity-demand", json=body)
+
+
+LAB_ITEM = {"name": "Evaluation cluster", "kind": "batch", "gpu_type": "H100", "gpu_count": 8, "start_month": month(0),
+            "duration_months": 3, "stage": "committed"}
 
 
 if __name__ == "__main__":

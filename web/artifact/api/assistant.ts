@@ -6,6 +6,7 @@
 // is API-only: the artifact always plans with the deterministic mock, as ASSISTANT_ADAPTER=mock does.
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { HttpError, Invalid, Req, Router, Row, bool, def, int, iso, obj, opt, str, wall } from "./core";
+import * as Rule from "./capacity";
 import * as A from "./adapters";
 import CAT_JSON from "./data/assistant.json";
 import { facts as guideFacts } from "./guide";
@@ -16,7 +17,7 @@ import { S, byId, where } from "./state";
 
 const CAT: any = CAT_JSON;
 const WORKFLOWS: Record<string, Row> = Object.fromEntries(CAT.workflows.map((w: Row) => [w.id, w]));
-const HOURS_PER_MONTH = 730;
+const HOURS_PER_MONTH = Rule.HOURS_PER_MONTH;
 const SENSITIVE = ["confidential", "restricted"];
 const SERVICE_NAMES: Record<string, string> = { k8s: "Managed Kubernetes", slurm: "Managed Slurm", models: "Models", jobs: "Jobs and queues",
   inference: "Inference endpoints", serverless: "Serverless tokens" };
@@ -40,6 +41,8 @@ const CITATIONS: Record<string, [string, string, string]> = {
   policies: ["Gateway policies", "/v1/inference/policies?project_id={pid}", "/gateway?tab=keys"],
   plan: ["Deployment planner (sizing and price)", "/v1/deployments/plan?project_id={pid}", "/deployments?tab=new"],
   evidence: ["Sovereignty evidence", "/v1/platform/sovereignty/evidence", "/capacity?tab=regions"],
+  pipeline: ["Pipeline demand items", "/v1/projects/{pid}/capacity-demand", "/capacity?tab=pipeline"],
+  forecast: ["Capacity forecast (demand against supply)", "/v1/capacity/forecast", "/capacity?tab=forecast"],
 };
 
 // ------------------------------------------------------------------ numbers and words
@@ -116,7 +119,7 @@ export function parameters(text: string): Row {
   else if (/\b(a|one)\s+year\b|\b12\s*months\b/.test(t)) out.months = 12;
   m = /\b(\d{1,3})\s*(?:x\s*)?(?:gpus?|h100s?|h200s?|b200s?)\b/.exec(t);
   if (m) out.gpus = Math.max(1, Math.min(512, parseInt(m[1], 10)));
-  m = /\b(h100|h200|b200)\b/.exec(t);
+  m = /\b(h100|h200|b200)s?\b/.exec(t);
   if (m) out.gpu_type = m[1].toUpperCase();
   out.prefer_cost = /cheap|low[- ]cost|budget|save|saving|cost[- ]effective|inexpensive|frugal/.test(t);
   out.sovereign = /sovereign|australia|onshore|residency|in-country|data must stay/.test(t);
@@ -240,6 +243,10 @@ class ToolBox {
       return { project: items.find((p: Row) => p.scope === "project") ?? null };
     });
     await this.load("evidence", () => this.call("GET", "/v1/platform/sovereignty/evidence"));
+    if (["capacity-forecast", "cost-review"].includes(workflowId)) {
+      await this.load("pipeline", async () => (await this.call("GET", `/v1/projects/${pid}/capacity-demand`)).items);
+      await this.load("forecast", () => this.call("GET", "/v1/capacity/forecast", { horizon: 6, scenario: "likely", project_id: pid }));
+    }
     const wf = WORKFLOWS[workflowId];
     const decisions = new Set(wf.steps.map(([s]: [string]) => CAT.steps[s].decision));
     const gpu = params.gpu_type ?? "H200";
@@ -285,6 +292,8 @@ class ToolBox {
   measures = () => this.get("measures");
   gateway = () => this.get("gateway");
   projectPolicy = () => this.get("policies");
+  demand = () => this.get("pipeline");
+  forecast = () => this.get("forecast");
   facts = () => this.cache.journeys;
   estimate = (method: string, gpu: string) => { this.touched.add("estimate"); return this.get(`estimate:${method}:${gpu}`); };
 
@@ -440,9 +449,9 @@ function optsCapacity(ctx: Ctx): Row[] {
   const gpu = ctx.gpu(), gpus = ctx.p.gpus || 8, months = ctx.p.months || 3;
   const alt = gpu !== "H100" ? "H100" : "H200";
   const cites = [tb.cite("catalogue"), tb.cite("prices")];
-  const reservedSku = ctx.skuOf("reserved", gpu, ["gpu_instance", "vm_instance"]);
-  const ondemandSku = ctx.skuOf("on_demand", gpu, ["managed_kubernetes", "gpu_instance"]);
-  const altSku = ctx.skuOf("on_demand", alt, ["managed_kubernetes", "gpu_instance"]);
+  const reservedSku = Rule.reservedSku(tb.catalogue(), gpu);
+  const ondemandSku = Rule.onDemandSku(tb.catalogue(), gpu);
+  const altSku = Rule.onDemandSku(tb.catalogue(), alt);
   const pRes = ctx.gpuHour(reservedSku?.billing_sku), pOn = ctx.gpuHour(ondemandSku?.billing_sku), pAlt = ctx.gpuHour(altSku?.billing_sku);
   const [quota, held, room] = ctx.quotaRoom(gpu);
   if (quota !== null) cites.push(tb.cite("capacity"));
@@ -457,13 +466,14 @@ function optsCapacity(ctx: Ctx): Row[] {
   const expected = use === null ? null : Math.round((gh * HOURS_PER_MONTH * months) / 720);
   const assumed = [...(ctx.p.gpus == null ? [`GPU count (${gpus})`] : []), ...(ctx.p.months == null ? [`term (${plural(months, "month")})`] : [])];
   const assumedText = assumed.length ? `The ${andList(assumed)} ${isAre(assumed.length)} assumed: say ${assumed.length === 1 ? "it" : "them"} in your request to change.` : "";
-  // The rule: reserve when the use you expect would cost more on demand than the reservation commits you to.
-  const rule = "Rule: reserve when the use you expect would cost more on demand than the reservation commits you to; otherwise stay on demand.";
+  // The rule (shared with the capacity forecast, capacity.ts): reserve when the use you expect would cost more on demand
+  // than the reservation commits you to.
+  const rule = Rule.RULE;
   let reserveCheaper = false, numbers: string, verdict: string;
   if (pRes && pOn && expected !== null) {
-    const committed = pRes.value * heldHours, onDemand = pOn.value * Math.min(expected, heldHours);
-    reserveCheaper = committed < onDemand;
-    const breakeven = Math.round((heldHours * pRes.value) / pOn.value);
+    const d = Rule.decide(gpus, months, expected, pRes.value, pOn.value);
+    const committed = d.committed, onDemand = d.on_demand, breakeven = d.breakeven_hours;
+    reserveCheaper = d.reserve_cheaper;
     numbers = `This project used ${num(gh)} GPU-hours in the last 30 days, about ${num(expected)} over ${plural(months, "month")}` +
       (!contract ? `: ${amountText(onDemand)} ${pOn.currency} on demand against ${amountText(committed)} ${pRes.currency} committed for the reservation.` : ".") +
       ` A reservation of ${gpus} x ${gpu} holds ${num(heldHours)} GPU-hours and pays off from ${num(breakeven)} of them ` +
@@ -750,7 +760,32 @@ function optsIdle(ctx: Ctx): Row[] {
   ];
 }
 
-const DECISIONS: Record<string, (ctx: Ctx) => Row[]> = { residency: optsResidency, capacity_term: optsCapacity, scheduler: optsScheduler,
+const RISK: Record<string, [string, string]> = {
+  reserve: ["low", "Capacity is held for the term whether it is used or not."],
+  raise_quota: ["medium", "The platform operator raises the quota; until then launches above it are refused (quota_exceeded)."],
+  move: ["medium", "The workload must run on the other GPU type or in the other region."],
+  release: ["low", "Check nobody still needs the capacity before releasing it."],
+};
+
+// The forecast's recommendations as options (docs/FORECAST.md): a GPU type named in the intent comes first; one is recommended.
+function optsForecast(ctx: Ctx): Row[] {
+  const f = ctx.tb.forecast();
+  if (!f || !f.recommendations.length) return [];
+  const cites = [ctx.tb.cite("forecast")];
+  const g = ctx.p.gpu_type;
+  const recs = [...f.recommendations].sort((a: Row, b: Row) => Number(g != null && a.gpu_type !== g) - Number(g != null && b.gpu_type !== g));
+  const first = recs.find((r: Row) => r.recommended)?.id ?? null;
+  return recs.slice(0, 4).map((r: Row) => {
+    const [level, text] = RISK[r.kind];
+    return option(r.id, r.title, r.id === first, r.why, r.assumptions, r.cost, level, text,
+      [...cites, ...(r.kind === "reserve" ? [ctx.tb.cite("prices")] : [])], r.draft ? r.draft.form : null, r.draft ? r.draft.fields : null);
+  });
+}
+
+const shortfallText = (sf: Row) => `From ${sf.first_label} the P50 demand for ${sf.gpu_type} (${num(sf.demand_p50)}) is above supply ` +
+  `(${num(sf.supply)}): ${plural(sf.gpus_needed, "more GPU")} needed at the peak in ${sf.peak_label}.`;
+
+const DECISIONS: Record<string, (ctx: Ctx) => Row[]> = { forecast_action: optsForecast, residency: optsResidency, capacity_term: optsCapacity, scheduler: optsScheduler,
   data_source: optsDataSource, method: optsMethod, tier: optsTier, slo: optsSlo, budget: optsBudget, idle: optsIdle };
 
 // ------------------------------------------------------------------ step states
@@ -888,6 +923,58 @@ function stateOf(sid: string, ctx: Ctx): State {
       if (t.goodput != null && t.goodput >= 0.99) return [true, `Goodput ${(t.goodput * 100).toFixed(1)}% over 7 days.`, ""];
       return [false, "", t.goodput != null ? `Goodput ${(t.goodput * 100).toFixed(1)}% over 7 days, under the 99% target.` : "Goodput is not measured."];
     }
+    case "pipeline": {
+      const items = tb.demand();
+      if (items === null) return [false, "", "The pipeline is not visible to you."];
+      tb.cite("pipeline");
+      if (items.length) {
+        const stages = ["idea", "proposed", "approved", "committed"].filter((st) => items.some((i: Row) => i.stage === st))
+          .map((st) => `${items.filter((i: Row) => i.stage === st).length} ${st}`).join(", ");
+        return [true, `${plural(items.length, "demand item")} in this project (${stages}).`, ""];
+      }
+      return [false, "", "This project has no demand items yet."];
+    }
+    case "pipeline-confirm": {
+      const items = tb.demand();
+      if (items === null) return [false, "", "The pipeline is not visible to you."];
+      tb.cite("pipeline");
+      const firm = items.filter((i: Row) => ["approved", "committed"].includes(i.stage));
+      if (firm.length) return [true, "Agreed: " + firm.slice(0, 3).map((i: Row) => `${i.name} (${i.gpu_count} x ${i.gpu_type}, ${i.stage})`).join(", ") + ".", ""];
+      if (items.length) return [false, "", `${plural(items.length, "item")} ${isAre(items.length)} still an idea or proposed: an organisation admin approves or commits what is agreed.`];
+      return [false, "", "Add what this project plans to run first."];
+    }
+    case "forecast": case "forecast-action": case "forecast-review": {
+      const f = tb.forecast();
+      if (f === null || f.scope !== "organisation") return [false, "", "The organisation-wide forecast is visible to organisation admins only."];
+      tb.cite("forecast");
+      const sf: Row[] = f.shortfalls;
+      if (sid === "forecast") {
+        if (sf.length) return [true, `Forecast for ${plural(f.horizon, "month")}: ` + sf.map(shortfallText).join(" "), ""];
+        return [true, `Forecast for ${plural(f.horizon, "month")}: no shortfall at P50.`, ""];
+      }
+      if (sid === "forecast-action") {
+        const todo = f.recommendations.filter((r: Row) => r.recommended && r.kind === "reserve");
+        if (!sf.length && !todo.length) return [true, "Supply covers the P50 demand in every month.", ""];
+        if (!todo.length) return [true, "The reservations the rule supports are in place. " +
+          sf.map((x) => `${x.gpu_type} is still short in ${x.first_label}: the quota needs raising.`).join(" "), ""];
+        return [false, "", (sf.length ? sf.map(shortfallText).join(" ") + " " : "") +
+          "The forecast recommends: " + f.recommendations.filter((r: Row) => r.recommended).map((r: Row) => r.title).join("; ") + "."];
+      }
+      const res: Row[] = tb.reservations() ?? [];
+      const nowMs = Date.now();
+      const old = res.filter((r) => r.status === "active" && r.starts_at && Math.floor((nowMs - Date.parse(r.starts_at)) / 86400000) >= 30);
+      if (old.length) return [true, `A reservation has run for a month since ${old[0].starts_at.slice(0, 10)}: compare it with the forecast.`, ""];
+      const due = new Date(nowMs + 30 * 86400000).toISOString().slice(0, 10);
+      return [false, "", `Come back on ${due}: compare the forecast with the metered use and update the pipeline.`];
+    }
+    case "forecast-commit": {
+      const items = tb.demand();
+      if (items === null) return [false, "", "The pipeline is not visible to you."];
+      tb.cite("pipeline");
+      const approved = items.filter((i: Row) => i.stage === "approved");
+      if (approved.length) return [false, "", `${andList(approved.map((i: Row) => i.name))} ${isAre(approved.length)} approved, not committed yet.`];
+      return [true, "Nothing approved is waiting to be committed.", ""];
+    }
   }
   throw new Error(`assistant: unknown step ${sid}`);
 }
@@ -937,6 +1024,12 @@ function insights(ctx: Ctx): Row[] {
       out.push({ id: "quota", severity: "warning", text: `The ${ctx.gpu()} quota (${quota}) is fully held: new ${ctx.gpu()} capacity will be refused until something is released.`,
         citations: [tb.cite("capacity")] });
   }
+  if (["capacity-forecast", "cost-review"].includes(ctx.workflowId) && tb.isAdmin) {
+    const f = tb.forecast();
+    for (const sf of (f?.shortfalls ?? []).slice(0, 2))
+      out.push({ id: `forecast-${sf.gpu_type.toLowerCase()}`, severity: "warning", text: "Capacity forecast: " + shortfallText(sf) + " See Capacity › Forecast.",
+        citations: [tb.cite("forecast")] });
+  }
   if (tb.contractBilling)
     out.push({ id: "contract", severity: "info", text: "Your organisation is billed on contract, so no amounts are shown.", citations: [tb.cite("usage")] });
   return out.slice(0, 6);
@@ -945,6 +1038,10 @@ function insights(ctx: Ctx): Row[] {
 function defaultFields(form: string, ctx: Ctx): Row {
   if (form === "api-key") return { name: `${ctx.prefix}-app` };
   if (form === "slo") return { scope: "project" };
+  if (form === "demand") {
+    const p = ctx.p;
+    return Object.fromEntries(([["gpu_type", p.gpu_type], ["gpu_count", p.gpus], ["duration_months", p.months]] as [string, any][]).filter(([, v]) => v));
+  }
   return {};
 }
 
