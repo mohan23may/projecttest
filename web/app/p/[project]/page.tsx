@@ -29,7 +29,8 @@ export default function Home() {
 
   const activity: Activity[] = [
     ...(jobs.data?.items ?? []).map((x) => ({ at: x.created_at, text: `Fine-tuning job on ${x.base_model}`, status: x.status, href: "/fine-tune?tab=jobs" })),
-    ...(datasets.data?.items ?? []).map((x) => ({ at: x.created_at, text: `Dataset ${x.name} uploaded`, status: x.status, href: "/data?tab=datasets" })),
+    // A dataset's created_at is when it was registered; its badge shows where it is now (awaiting upload, ready, invalid).
+    ...(datasets.data?.items ?? []).map((x) => ({ at: x.created_at, text: `Dataset ${x.name} registered`, status: x.status, href: "/data?tab=datasets" })),
     ...(evals.data?.items ?? []).map((x) => ({ at: x.created_at, text: `Evaluation on ${x.suite}`, status: x.gate_passed === null ? x.status : x.gate_passed ? "passed" : "failed", href: "/evaluate" })),
     ...(own.data?.items ?? []).filter((m) => m.source !== "catalogue" && m.latest_version)
       .map((m) => ({ at: m.latest_version!.created_at, text: `${m.name} v${m.latest_version!.version} registered`, status: m.latest_version!.stage, href: "/registry" })),

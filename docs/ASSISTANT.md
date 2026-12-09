@@ -3,7 +3,7 @@
 Package `api/app/products/assistant/` (catalogue `catalogue.json`, `planner.py`, `tools.py`, `adapters.py`,
 `routes.py`). Console: `web/components/Assistant.tsx`, `web/lib/assistant.ts`. In-browser mirror:
 `web/artifact/api/assistant.ts` (catalogue copy in `web/artifact/api/data/assistant.json`). Tests:
-`api/tests/test_assistant.py` (33 tests), the assistant steps of `web/artifact/contract/compare.mjs` and
+`api/tests/test_assistant.py` (38 tests), the assistant steps of `web/artifact/contract/compare.mjs` and
 `web/artifact/check/browser-walk.cjs`.
 
 You type what you want to do ("I'm onboarding my risk data into the clusters"). The assistant answers with:
@@ -40,12 +40,38 @@ Step status comes from the same reads: a sovereignty policy for the project, act
 (a provisioning one is reported as such), datasets and their state, jobs, evidence records, keys and policies,
 objectives, versions and deployments. A step is `blocked` when its prerequisites are not done, the caller lacks the
 role the page needs (organisation admin for regions, quotas and evidence), or the service is not enabled for the
-project. The reason names which.
+project. The reason names which. Each step lists the sources its status was read from (`citations`; the project
+state when nothing else was needed).
+
+A step that is done offers no options, with one exception: the scheduler. When the compute step is done with a
+ready cluster, its options stay visible for review: **Reuse \<cluster\>** first, recommended and marked "already in
+place: \<cluster\>", then the new-cluster shapes (not recommended, still with **Use this**). The step stays done, it
+gets no draft, and the plan's open decision is never a done step.
+
+**Capacity: reserve or stay on demand.** The rule is stated in the recommended option's why: *reserve when the use
+you expect would cost more on demand than the reservation commits you to; otherwise stay on demand.* The expected
+use is the last 30 days (720 h) of metered GPU-hours projected over the term (months x 730 h). The reservation's
+committed cost is its GPUs x 730 h x months at the reserved rate; the on-demand spend is the expected GPU-hours (up
+to what the reservation would hold) at the on-demand rate. The why gives those two amounts, the GPU-hours the
+reservation holds and the break-even point ("pays off from 14,016 of them, 80% of the term"), and says when the GPU
+count (default 8) or term (default 3 months) is assumed. A reservation that does not fit the quota is never
+recommended. On demand, the GPU asked for meets the need; the other GPU type is recommended only when the intent asks
+for low cost and names no GPU type, and it is cheaper. The on-demand cards are priced for the expected use ("for 3
+months at your use"), with the cost of every GPU for the whole term in the basis. Seeded risk-models used 792
+GPU-hours in 30 days, about 2,409 over 3 months: 8,431.50 USD on demand against 49,056.00 USD committed, so on-demand
+H200 is recommended, and Go to step suggests no values on the reservation form.
+
+**Data source.** When a dataset in the project is registered and waiting for its file (`awaiting_upload`), the first
+option, recommended, is **Finish the upload of \<dataset\>**: put the JSONL file at the dataset's location and check
+it (`POST /v1/datasets/{id}/complete`), keeping its name and classification. **Register a new dataset** from the
+project's VAST S3 prefix comes second and a console upload third. With nothing waiting, registering from VAST S3 is
+recommended for sensitive data and the onboarding workflow.
 
 **Numbers are never invented.** Every amount, quota, count and latency is read from a tool. When a tool has no data
 or refuses, the option says so (`cost.missing`, for example "no price for this SKU on the rate card") and the plan
 lists it under `data_gaps`. When the organisation is billed on contract, amounts are hidden as on every other page.
-Assumptions are said: "GPU count and term assumed: say them in your request to change".
+Assumptions are said: "The GPU count (8) and term (3 months) are assumed: say them in your request to change." Counts
+agree with their nouns and verbs ("1 of 6 steps is done", "1 GPU").
 
 ## API
 
@@ -55,12 +81,23 @@ of every console route.
 | Route | Body | Returns |
 |---|---|---|
 | `GET /v1/assistant/workflows` | | `version`, `workflows[]` (id, title, description, examples, steps with title and page), `suggested_prompts[]` |
-| `POST /v1/assistant/plan` | `project_id`, `intent` (1–2000 characters), `page`, optional `parameters` (`months`, `gpus`, `gpu_type`, `prefer_cost`, `sovereign`, `scheduler`), optional `workflow_id` | `workflow_id`, `title`, `steps[]` (id, n, title, page, action, prerequisites, status, reason, decision, draft, href), `current_step`, `position` ("You are on step 1 of 6: ..."), `decision`, `options[]`, `insights[]`, `citations[]`, `data_gaps[]`, `summary`, `planner` (`mock` or `gateway`), `matched_by`, `fallback` |
+| `POST /v1/assistant/plan` | `project_id`, `intent` (1–2000 characters), `page`, optional `parameters` (`months`, `gpus`, `gpu_type`, `prefer_cost`, `sovereign`, `scheduler`), optional `workflow_id` | `workflow_id`, `title`, `steps[]` (id, n, title, page, action, prerequisites, status, reason, citations, decision, options, draft, href), `current_step`, `position` ("You are on step 1 of 6: ..."), `decision`, `options[]`, `insights[]`, `citations[]`, `data_gaps[]`, `summary`, `planner` (`mock` or `gateway`), `matched_by`, `fallback` |
 | `POST /v1/assistant/ask` | `project_id`, `question`, `page`, optional `workflow_id`, `step_id`, `parameters` | `kind` (`page`, `choose`, `cost` or `progress`, read from the question), `answer`, `step_id`, `options[]`, `citations[]` |
 
 An option is `{id, title, recommended, why, tradeoffs[], cost: {amount, currency, unit, basis, sku, missing}, risk:
-{level, text}, citations[], draft}`. A citation is `{id, label, resource, page}`: the API resource the number came
-from and the console page that shows it.
+{level, text}, citations[], in_place, draft}`; `in_place` is null except on a done step's option that is already in
+use ("already in place: risk-batch"). A citation is `{id, label, resource, page}`: the API resource the number came
+from and the console page that shows it. Labels hold no comma ("GPU utilisation over the last 7 days"), and the
+console parts sources with a middle dot, so each reads as one link.
+
+**Answers** are plain sentences. "Which option?" says "For step 2, hold the GPU capacity, I suggest On-demand H200 (8
+GPUs), at 8,431.50 USD for 3 months at your use." with the option's why and the alternatives; on a done step, "Step 3,
+choose the cluster and scheduler, is already done (already in place: risk-batch). I suggest keeping it ...". "What will
+it cost?" says "Here is what each option for step 2, hold the GPU capacity, costs." and lists each option's amount,
+or one sentence when no option has a price. "Explain this page" starts "This is Clusters." and names the step and its
+status. Amounts read as on the cards (49,056.00 USD). An answer's `citations` are only those it uses: the sources of
+the options it names, or of the steps whose status it reports (the project state for the position). The console shows
+them under the answer.
 
 ## Adapters
 
@@ -104,16 +141,20 @@ The in-browser artifact runs the mock only.
 - **Open it** with the **Assistant** button in the top bar, next to **Guide**, or **Alt+Shift+A**. The assistant
   and the guide share the side panel. When closed, the button shows progress ("2/6").
 - **The panel** has suggested prompts, the plan's position, a stepper (each step expands to its action, reason and
-  **Go to step**), option cards (Recommended chip, cost, risk, trade-offs, sources, **Use this**), the ask buttons,
-  insights, data gaps and sources.
-- **Layout.** From 1280 px wide the page makes room for the 400 px panel, so it never covers form buttons. Below that
-  the panel overlays the page and **Go to step** minimises it.
+  **Go to step**), option cards (Recommended chip, an "Already in place" chip on a done step's option in use, cost,
+  risk, trade-offs, sources, **Use this**), the ask buttons with the answer and its sources, insights, data gaps and
+  sources. Insights have their own icon and colour by severity: info (blue), warning (amber triangle), critical (red
+  octagon, "Critical:", for example an Xid error).
+- **Layout.** From 1280 px wide the page makes room for the 400 px panel, so it never covers form buttons. Side sheets
+  (Add dataset, Create cluster, ...) stop at the panel's edge too (`--side-panel`, set by the project layout), so the
+  form and the panel can both be used. Below that the panel overlays the page and **Go to step** minimises it.
 - **Pre-filled forms** (with a "Suggested by assistant" outline on each field it filled and a banner to dismiss the
   draft):
   - regions and sovereignty;
   - reservations;
   - clusters;
-  - datasets (register from VAST S3 or upload, with the classification);
+  - datasets (finish the upload of a dataset already registered, register from VAST S3, or upload, with the
+    classification);
   - fine-tune launch;
   - the deployment wizard;
   - gateway keys and the project policy (token budget);
@@ -130,3 +171,6 @@ are in a live region, and Escape (outside the text box) or Alt+Shift+A closes th
 `api/scripts/demo.py` and the artifact seed give **risk-models** the services bare metal, Kubernetes, Slurm, GPU
 instances, jobs and models, and a confidential dataset `risk-features-2026q3`. "I'm onboarding my risk data into the
 clusters" there plans six steps, with step 1 (residency) next and its options citing the dataset's classification.
+Step 3 (compute) is done with `risk-batch`, so its options show reuse first, already in place. Step 4 (data)
+recommends finishing the upload of `risk-features-2026q3`. On Home the dataset reads "Dataset risk-features-2026q3
+registered" next to its "awaiting upload" badge: the activity is the registration.

@@ -233,7 +233,9 @@ export function SideSheet({ title, subtitle, onClose, children, footer, width = 
     return () => window.removeEventListener("keydown", key);
   }, []);
   return (
-    <div className="fixed inset-0 z-50 flex justify-end">
+    // From 1280 px the sheet stops at the open side panel (--side-panel, set by the project layout), so the assistant
+    // stays usable next to the form; below that the panel overlays the page and folds away on Go to step.
+    <div className="fixed inset-y-0 left-0 right-0 z-50 flex justify-end xl:right-[var(--side-panel,0px)]">
       <button aria-label="Close" className="animate-fade absolute inset-0 cursor-default bg-slate-900/30" onClick={onClose} />
       <div ref={ref} tabIndex={-1} role="dialog" aria-modal aria-labelledby={id}
         className={`animate-sheet relative flex h-full ${width} flex-col bg-white shadow-[var(--shadow-pop)] outline-none`}>

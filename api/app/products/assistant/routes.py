@@ -100,6 +100,8 @@ def ask(body: AskIn, user=Depends(current_user), db: Session = Depends(get_db)):
         a = get_assistant().ask(tb, body.question, body.page, body.workflow_id, body.step_id,
                                 body.parameters.model_dump() if body.parameters else None)
         a.pop("_plan", None)
-        a["citations"] = tb.citations()
+        # Only the sources the answer uses, in the order it uses them.
+        known = {c["id"]: c for c in tb.citations()}
+        a["citations"] = [known[i] for i in a["citations"] if i in known]
     timed_log("assistant.ask", a["workflow_id"], [a["step_id"]] if a["step_id"] else [], a["planner"], started)
     return a

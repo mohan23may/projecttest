@@ -27,13 +27,13 @@ CITATIONS = {
     "reservations": ("Reservations", "/v1/platform/reservations", "/capacity?tab=quotas"),
     "catalogue": ("Catalogue shapes and SKUs", "/v1/platform/catalogue", "/usage?tab=skus"),
     "prices": ("Rate card (billing platform)", "/v1/prices", "/usage?tab=skus"),
-    "usage": ("Usage, last 30 days (metering)", "/v1/usage?project_id={pid}", "/usage"),
+    "usage": ("Usage over the last 30 days (metering)", "/v1/usage?project_id={pid}", "/usage"),
     "datasets": ("Datasets and their classification", "/v1/datasets?project_id={pid}", "/data?tab=datasets"),
     "clusters": ("Managed clusters", "/v1/platform/clusters?project_id={pid}", "/clusters"),
-    "utilisation": ("GPU utilisation, last 7 days", "/v1/utilisation?project_id={pid}", "/utilisation"),
+    "utilisation": ("GPU utilisation over the last 7 days", "/v1/utilisation?project_id={pid}", "/utilisation"),
     "measures": ("Fine-tune measures and insights", "/v1/workloads/fine-tuning/compare?project_id={pid}", "/fine-tune?tab=compare"),
     "estimate": ("Fine-tune estimate (rate card)", "/v1/workloads/fine-tunes/estimate?project_id={pid}", "/fine-tune?tab=new"),
-    "gateway": ("Gateway latency, goodput and objectives", "/v1/gateway/analytics?project_id={pid}", "/gateway?tab=overview"),
+    "gateway": ("Gateway latency and goodput against objectives", "/v1/gateway/analytics?project_id={pid}", "/gateway?tab=overview"),
     "policies": ("Gateway policies", "/v1/inference/policies?project_id={pid}", "/gateway?tab=keys"),
     "plan": ("Deployment planner (sizing and price)", "/v1/deployments/plan?project_id={pid}", "/deployments?tab=new"),
     "evidence": ("Sovereignty evidence", "/v1/platform/sovereignty/evidence", "/capacity?tab=regions"),
@@ -66,6 +66,7 @@ class ToolBox:
         self._cache: dict[str, object] = {}
         self.gaps: dict[str, str] = {}       # tool -> why there is no data
         self.used: list[str] = []            # tools whose data shaped the answer, in order
+        self.recording: list[str] | None = None   # while set, the tools one step's status was read from
 
     # ------------------------------------------------------------------ plumbing
 
@@ -87,6 +88,8 @@ class ToolBox:
     def cite(self, key: str) -> str:
         if key not in self.used:
             self.used.append(key)
+        if self.recording is not None and key not in self.recording:
+            self.recording.append(key)
         return key
 
     def citations(self) -> list[dict]:

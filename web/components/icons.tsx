@@ -33,6 +33,7 @@ const PATHS = {
   external: "M14 4h6v6m0-6-9 9M18 14v6H4V6h6",
   info: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18Zm0-11v6m0-9h.01",
   warning: "M12 3 2 20h20L12 3Zm0 6v5m0 3h.01",
+  critical: "M8.5 3h7L21 8.5v7L15.5 21h-7L3 15.5v-7L8.5 3ZM12 7.5v5.5m0 3.5h.01",
   menu: "M4 7h16M4 12h16M4 17h16",
   logout: "M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10",
   cpu: "M7 7h10v10H7zM9 3v4m6-4v4M9 17v4m6-4v4M3 9h4m-4 6h4m10-6h4m-4 6h4",

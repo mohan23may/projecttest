@@ -61,7 +61,7 @@ export default function Datasets() {
           { label: "Source", render: (d) => d.validation?.documents ? `${d.validation.documents.files.length} document${d.validation.documents.files.length === 1 ? "" : "s"}` : "JSONL chats" },
         ]} />}
       {open && <SideSheet title={open.name} subtitle="Validation report" onClose={() => setOpen(null)}><Report d={open} /></SideSheet>}
-      {adding && <UploadSheet d={d} onClose={() => setAdding(false)} onDone={reload} />}
+      {adding && <UploadSheet d={d} waiting={(data?.items ?? []).filter((x) => x.status === "awaiting_upload")} onClose={() => setAdding(false)} onDone={reload} />}
     </>
   );
 }
@@ -69,11 +69,23 @@ export default function Datasets() {
 const CLASSIFICATIONS = [["public", "Public"], ["internal", "Internal"], ["confidential", "Confidential"], ["restricted", "Restricted"]];
 type Draft = ReturnType<typeof useDraft>;
 
-function UploadSheet({ onClose, onDone, d }: { onClose: () => void; onDone: () => void; d: Draft }) {
+type Mode = "upload" | "import" | "complete";
+
+// `waiting`: datasets registered without their file yet. "Finish an upload" checks the file put at such a dataset's
+// location (POST /datasets/{id}/complete), so a dataset waiting for its data is completed rather than registered twice.
+function UploadSheet({ onClose, onDone, d, waiting }: { onClose: () => void; onDone: () => void; d: Draft; waiting: Dataset[] }) {
   const { project } = useProject();
   const q = qs({ project_id: project.id });
   const f = d.draft?.d ?? {};
-  const [mode, setMode] = useState<"upload" | "import">(f.mode === "import" ? "import" : "upload");
+  // The draft names the dataset to finish; the list may still be loading when the draft opens the sheet.
+  const drafted: Dataset | null = f.mode === "complete" && typeof f.dataset_id === "string"
+    ? { id: f.dataset_id, name: String(f.name ?? ""), uri: String(f.uri ?? ""), status: "awaiting_upload", format: "jsonl", rows: null,
+        size_bytes: null, created_at: "", validation: null }
+    : null;
+  const choices = waiting.length ? waiting : drafted ? [drafted] : [];
+  const [mode, setMode] = useState<Mode>(f.mode === "import" ? "import" : drafted ? "complete" : "upload");
+  const [target, setTarget] = useState<string>(drafted?.id ?? "");
+  const pending = choices.find((x) => x.id === target) ?? choices[0] ?? null;
   const [file, setFile] = useState<File | null>(null);
   const [name, setName] = useState(typeof f.name === "string" ? f.name : "");
   const [uri, setUri] = useState(typeof f.uri === "string" ? f.uri : "");
@@ -89,6 +101,17 @@ function UploadSheet({ onClose, onDone, d }: { onClose: () => void; onDone: () =
       const ds = await api<Dataset>(`/v1/datasets${q}`, { method: "POST", body: JSON.stringify({ name, format: "jsonl", uri, classification }) });
       setStep("Checking every line…");
       setLast(await api<Dataset>(`/v1/datasets/${ds.id}/complete${q}`, { method: "POST" }));
+      onDone();
+    } catch (e) { setErr(e); }
+    setStep("");
+  };
+  // Finish: the file is already at the dataset's location in object storage; check it in place.
+  const check = async () => {
+    if (!pending) return;
+    setErr(null); setLast(null);
+    try {
+      setStep("Checking every line…");
+      setLast(await api<Dataset>(`/v1/datasets/${pending.id}/complete${q}`, { method: "POST" }));
       onDone();
     } catch (e) { setErr(e); }
     setStep("");
@@ -115,13 +138,24 @@ function UploadSheet({ onClose, onDone, d }: { onClose: () => void; onDone: () =
       footer={<div className="flex justify-end gap-2">{last ? <Button onClick={onClose}>Done</Button> : <>
         <Button variant="secondary" onClick={onClose}>Cancel</Button>
         {mode === "upload" ? <Button icon="upload" onClick={upload} disabled={!file || !!step}>{step ? "Working…" : "Upload"}</Button>
+          : mode === "complete" ? <Button onClick={check} disabled={!pending || !!step}>{step ? "Working…" : "Check upload"}</Button>
           : <Button onClick={register} disabled={!uri || name.length < 2 || !!step}>{step ? "Working…" : "Register dataset"}</Button>}</>}</div>}>
       <ErrorBox error={err} />
       {last ? <Report d={last} /> : <div className="space-y-4" id="dataset-create">
-        <DraftBanner draft={d.draft} committed={d.committed} onDismiss={d.dismiss} commit={mode === "upload" ? "Upload" : "Register dataset"} />
-        <Segmented label="Source" value={mode} onChange={setMode} options={[{ key: "upload", label: "Upload a file" }, { key: "import", label: "From object storage (VAST S3)" }]} />
-        {d.has("mode") && <Suggested text={`Suggested: ${mode === "import" ? "register from object storage" : "upload a file"}`} />}
-        {mode === "upload" ? (
+        <DraftBanner draft={d.draft} committed={d.committed} onDismiss={d.dismiss} commit={mode === "upload" ? "Upload" : mode === "complete" ? "Check upload" : "Register dataset"} />
+        <Segmented label="Source" value={mode} onChange={setMode} options={[{ key: "upload" as Mode, label: "Upload a file" }, { key: "import" as Mode, label: "From object storage (VAST S3)" },
+          ...(choices.length ? [{ key: "complete" as Mode, label: "Finish an upload" }] : [])]} />
+        {d.has("mode") && <Suggested text={`Suggested: ${mode === "import" ? "register from object storage" : mode === "complete" ? "finish the dataset already registered" : "upload a file"}`} />}
+        {mode === "complete" ? (
+          <div className="space-y-3">
+            <Field label="Dataset waiting for its file" htmlFor="dswait" suggested={d.has("dataset_id")}>
+              <select id="dswait" className={inputCls} value={pending?.id ?? ""} onChange={(e) => setTarget(e.target.value)}>
+                {choices.map((x) => <option key={x.id} value={x.id}>{x.name}{x.classification ? ` (${x.classification})` : ""}</option>)}</select></Field>
+            {pending && <div className="rounded-lg border border-line bg-slate-50 px-3 py-2.5 text-xs leading-5 text-body">
+              <p>Put the JSONL file at this location in the project&apos;s object storage (VAST S3), then press <strong>Check upload</strong>. The name and classification already recorded are kept.</p>
+              <code className="mt-1 block break-all font-mono text-[11px] text-ink" data-testid="dataset-location">{pending.uri}</code></div>}
+          </div>
+        ) : mode === "upload" ? (
           <label htmlFor="file" className="flex cursor-pointer flex-col items-center rounded-xl border-2 border-dashed border-slate-300 bg-slate-50 px-4 py-8 text-center hover:border-accent/50">
             <Icon name="upload" size={22} className="text-accent" />
             <span className="mt-2 text-[13px] font-medium text-ink">{file ? file.name : "Choose a file"}</span>
@@ -132,10 +166,12 @@ function UploadSheet({ onClose, onDone, d }: { onClose: () => void; onDone: () =
           <Field label="Object storage URI" htmlFor="dsuri" suggested={d.has("uri")} hint="A JSONL file under this project's prefix; other locations are refused.">
             <input id="dsuri" className={`${inputCls} font-mono`} value={uri} onChange={(e) => setUri(e.target.value)} placeholder="s3://…/your-file.jsonl" /></Field>
         )}
-        <Field label="Name" htmlFor="dsname" hint="Lower case, digits, . _ -" suggested={d.has("name")}><input id="dsname" className={inputCls} value={name} onChange={(e) => setName(e.target.value)} /></Field>
-        <Field label="Classification" htmlFor="dsclass" suggested={d.has("classification")} hint="Confidential and restricted data should stay in a sovereign region.">
-          <select id="dsclass" className={inputCls} value={classification} onChange={(e) => setClassification(e.target.value)}>
-            {CLASSIFICATIONS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></Field>
+        {mode !== "complete" && <>
+          <Field label="Name" htmlFor="dsname" hint="Lower case, digits, . _ -" suggested={d.has("name")}><input id="dsname" className={inputCls} value={name} onChange={(e) => setName(e.target.value)} /></Field>
+          <Field label="Classification" htmlFor="dsclass" suggested={d.has("classification")} hint="Confidential and restricted data should stay in a sovereign region.">
+            <select id="dsclass" className={inputCls} value={classification} onChange={(e) => setClassification(e.target.value)}>
+              {CLASSIFICATIONS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></Field>
+        </>}
         <p className="text-xs leading-5 text-muted">A JSONL line holds <code>messages</code>, or <code>prompt</code> and <code>completion</code>. Documents are cut into pieces of about 300 words and become plain-text training examples.</p>
         {step && <p className="text-[13px] text-muted" aria-live="polite">{step}</p>}
       </div>}

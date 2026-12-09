@@ -9,7 +9,7 @@ import base64
 import json
 import math
 import re
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
 
 from .tools import ToolBox, money
@@ -116,6 +116,23 @@ def _pct(x) -> str:
     return f"{float(x):.0f}%"
 
 
+def _amount(x) -> str:
+    """An amount as the option cards show it: thousands separated, two places (49,056.00)."""
+    return f"{Decimal(str(x)):,.2f}"
+
+
+def _is(n, one: str = "is", many: str = "are") -> str:
+    return one if n == 1 else many
+
+
+def _and(items: list[str]) -> str:
+    """a, b and c."""
+    items = [i for i in items if i]
+    if len(items) < 2:
+        return "".join(items)
+    return ", ".join(items[:-1]) + " and " + items[-1]
+
+
 def _ceil_to(x: float, step: int) -> int:
     return int(math.ceil(x / step) * step)
 
@@ -184,10 +201,17 @@ def _no_cost(basis: str, missing: str | None = None) -> dict:
     return {"amount": None, "currency": None, "unit": None, "basis": basis, "sku": None, "missing": missing}
 
 
-def _option(oid, title, recommended, why, tradeoffs, cost, risk_level, risk_text, cites, form=None, fields=None) -> dict:
+def _option(oid, title, recommended, why, tradeoffs, cost, risk_level, risk_text, cites, form=None, fields=None,
+            in_place=None) -> dict:
+    """`in_place` marks what a step that is already done uses ("already in place: risk-batch"), so the choice can be
+    reviewed without reopening the step."""
     return {"id": oid, "title": title, "recommended": recommended, "why": why, "tradeoffs": tradeoffs, "cost": cost,
-            "risk": {"level": risk_level, "text": risk_text}, "citations": cites,
+            "risk": {"level": risk_level, "text": risk_text}, "citations": list(cites), "in_place": in_place,
             "draft": {"form": form, "fields": fields} if form else None}
+
+
+def _assumed(ctx: Ctx) -> list[str]:
+    return [w for w, k in (("GPU count", "gpus"), ("term", "months")) if ctx.p.get(k) is None]
 
 
 def _term_cost(ctx: Ctx, price: dict | None, gpus: int, months: int, label: str):
@@ -197,11 +221,24 @@ def _term_cost(ctx: Ctx, price: dict | None, gpus: int, months: int, label: str)
     if price is None:
         return _no_cost(f"No {label} price in the rate card", missing="price")
     amount = Decimal(price["unit_price"]) * gpus * HOURS_PER_MONTH * months
-    assumed = [w for w, k in (("GPU count", "gpus"), ("term", "months")) if ctx.p.get(k) is None]
+    assumed = _assumed(ctx)
     note = f" ({' and '.join(assumed)} assumed: say them in your request to change)" if assumed else ""
     return _cost(amount, price["currency"], f"for {_plural(months, 'month')}",
-                 f"{price['unit_price']} {price['currency']} per GPU-hour ({price['sku']}) x {gpus} GPUs x {HOURS_PER_MONTH} h x {months}{note}",
+                 f"{price['unit_price']} {price['currency']} per GPU-hour ({price['sku']}) x {_plural(gpus, 'GPU')} x {HOURS_PER_MONTH} h x {months}{note}",
                  price["sku"])
+
+
+def _use_cost(ctx: Ctx, price: dict | None, expected: Decimal, gh: float, gpus: int, months: int, label: str):
+    """On demand you pay for the hours you use: the last 30 days' GPU-hours projected over the term, at the rate card's
+    GPU-hour price. The basis also gives the cost of every GPU for the whole term."""
+    if ctx.tb.contract_billing or price is None:
+        return _term_cost(ctx, price, gpus, months, label)
+    unit = Decimal(price["unit_price"])
+    full = unit * gpus * HOURS_PER_MONTH * months
+    return _cost(unit * expected, price["currency"], f"for {_plural(months, 'month')} at your use",
+                 f"{price['unit_price']} {price['currency']} per GPU-hour ({price['sku']}) x {_num(expected)} GPU-hours: "
+                 f"the last 30 days' {_num(gh)} GPU-hours projected over {_plural(months, 'month')}. "
+                 f"{_plural(gpus, 'GPU')} for the whole term would be {_amount(full)} {price['currency']}", price["sku"])
 
 
 # ------------------------------------------------------------------ decisions: options from platform data
@@ -265,43 +302,86 @@ def opts_capacity(ctx: Ctx) -> list[dict]:
         cites.append(tb.cite("usage"))
     region = ctx.placement_region()
     fits = room is None or room >= gpus
-    steady = gh >= gpus * 24 * 30 * 0.5
-    why = []
-    if use is not None:
-        why.append(f"This project used {_num(gh)} GPU-hours in the last 30 days.")
-    if quota is not None:
-        why.append(f"Your {gpu} quota is {quota:g}; {held:g} are held, so {room:g} more fit.")
+    contract = tb.contract_billing
+    held_hours = gpus * HOURS_PER_MONTH * months                 # GPU-hours a reservation holds and bills for the term
+    # The use to expect: the last 30 days (720 h) of metered GPU-hours, projected over the term.
+    expected = None if use is None else int((Decimal(str(gh)) * HOURS_PER_MONTH * months / 720).quantize(Decimal(1), ROUND_HALF_UP))
+    assumed = ([f"GPU count ({gpus})"] if ctx.p.get("gpus") is None else []) + \
+        ([f"term ({_plural(months, 'month')})"] if ctx.p.get("months") is None else [])
+    assumed_text = (f"The {_and(assumed)} {_is(len(assumed))} assumed: say {'it' if len(assumed) == 1 else 'them'} "
+                    "in your request to change.") if assumed else ""
+    # The rule: reserve when the use you expect would cost more on demand than the reservation commits you to.
+    rule = "Rule: reserve when the use you expect would cost more on demand than the reservation commits you to; otherwise stay on demand."
+    if p_res and p_on and expected is not None:
+        r_res, r_on = Decimal(p_res["unit_price"]), Decimal(p_on["unit_price"])
+        committed, on_demand = r_res * held_hours, r_on * min(expected, held_hours)
+        reserve_cheaper = committed < on_demand
+        breakeven = int((Decimal(held_hours) * r_res / r_on).quantize(Decimal(1), ROUND_HALF_UP))
+        share = _pct(r_res / r_on * 100)
+        numbers = (f"This project used {_num(gh)} GPU-hours in the last 30 days, about {_num(expected)} over {_plural(months, 'month')}"
+                   + (f": {_amount(on_demand)} {p_on['currency']} on demand against {_amount(committed)} {p_res['currency']} committed "
+                      f"for the reservation." if not contract else ".")
+                   + f" A reservation of {gpus} x {gpu} holds {_num(held_hours)} GPU-hours and pays off from {_num(breakeven)} of them "
+                     f"({share} of the term, its rate against the on-demand rate).")
+        verdict = ("So staying on demand costs less." if not reserve_cheaper else "So reserving costs less." if fits
+                   else "Reserving would cost less, but it does not fit the quota: stay on demand until GPUs are released.")
     else:
-        why.append("Quota and holdings are visible to organisation admins only.")
-    if p_res and p_on:
+        reserve_cheaper = False
+        missing = ("Usage is not visible to you" if expected is None else "The rate card has no reserved or on-demand price for " + gpu)
+        numbers = f"{missing}, so the expected use cannot be priced."
+        verdict = "Without that, nothing is committed: stay on demand."
+    decide = " ".join(x for x in (rule, numbers, verdict, assumed_text) if x)
+    reserve_rec = fits and reserve_cheaper
+    # On demand, the GPU asked for meets the need; another GPU type does only when none was named and cost comes first.
+    alt_rec = (not reserve_rec and ctx.p["prefer_cost"] and ctx.p.get("gpu_type") is None and p_alt is not None and p_on is not None
+               and Decimal(p_alt["unit_price"]) < Decimal(p_on["unit_price"]))
+    facts = []
+    if quota is not None:
+        facts.append(f"Your {gpu} quota is {quota:g}; {held:g} {_is(held)} held, so {room:g} more {'fits' if room == 1 else 'fit'}.")
+    else:
+        facts.append("Quota and holdings are visible to organisation admins only.")
+    if p_res and p_on and not contract:
         saving = (1 - Decimal(p_res["unit_price"]) / Decimal(p_on["unit_price"])) * 100
-        why.append(f"The reserved rate is {p_res['unit_price']} against {p_on['unit_price']} {p_on['currency']} on demand per GPU-hour ({saving:.0f}% less).")
-    reserve_rec = fits and (ctx.p.get("months") is not None or steady) and not (ctx.p["prefer_cost"] and months < 2)
-    out = [_option("reserve", f"Reserve {gpus} x {gpu} for {_plural(months, 'month')}", reserve_rec, " ".join(why),
+        facts.append(f"The reserved rate is {p_res['unit_price']} against {p_on['unit_price']} {p_on['currency']} on demand per GPU-hour ({saving:.0f}% less).")
+    if not fits:
+        facts.append(f"Only {room:g} more {gpu} {'fits' if room == 1 else 'fit'} the quota, so the reservation would be refused.")
+    exp = Decimal(expected) if expected is not None else None
+    out = [_option("reserve", f"Reserve {gpus} x {gpu} for {_plural(months, 'month')}", reserve_rec,
+                   " ".join([decide] + facts) if reserve_rec else " ".join(facts + [numbers] + ([assumed_text] if assumed_text else [])),
                    ["Capacity is held for the term whether it is used or not", "Preemptible instances are moved off to make room",
                     f"Placed in {region or 'the default region'}"],
                    _term_cost(ctx, p_res, gpus, months, f"reserved {gpu}"),
                    "low" if fits else "high",
                    "Fits the quota." if fits and room is not None else
                    ("Quota not visible: the reservation is checked against it when you submit." if room is None
-                    else f"Needs {gpus} GPUs but only {room} fit the {gpu} quota: the platform would refuse it (quota_exceeded)."),
+                    else f"Needs {_plural(gpus, 'GPU')} but only {room:g} {'fits' if room == 1 else 'fit'} the {gpu} quota: the platform would refuse it (quota_exceeded)."),
                    cites, "reservation", {"region": region, "gpu_type": gpu, "gpus": gpus, "months": months})]
-    out.append(_option("on-demand-alt", f"On-demand {alt} ({gpus} GPUs)", not reserve_rec and ctx.p["prefer_cost"],
-                       f"No commitment: launch and release {alt} GPUs at any time"
-                       + (f", at {p_alt['unit_price']} {p_alt['currency']} per GPU-hour." if p_alt else "."),
+    alt_why = (f"No commitment: launch and release {alt} GPUs at any time"
+               + (f", at {p_alt['unit_price']} {p_alt['currency']} per GPU-hour." if p_alt and not contract else "."))
+    if alt_rec:
+        alt_why += f" You asked for low cost and named no GPU type, and {alt} is the cheaper GPU on demand. " + decide
+    out.append(_option("on-demand-alt", f"On-demand {alt} ({_plural(gpus, 'GPU')})", alt_rec, alt_why,
                        ["Nothing is held: a launch can be refused when the pool is full (capacity_unavailable)",
                         f"{alt} has less memory per GPU than {gpu}" if alt == "H100" else f"{alt} costs more per GPU-hour"],
-                       _term_cost(ctx, p_alt, gpus, months, f"on-demand {alt}"), "medium",
+                       _use_cost(ctx, p_alt, exp, gh, gpus, months, f"on-demand {alt}") if exp is not None
+                       else _term_cost(ctx, p_alt, gpus, months, f"on-demand {alt}"), "medium",
                        "Capacity is not guaranteed for the term.", cites))
-    out.append(_option("on-demand", f"On-demand {gpu} ({gpus} GPUs)", not reserve_rec and not ctx.p["prefer_cost"],
-                       f"Same GPU as the reservation without the commitment" + (f", at {p_on['unit_price']} {p_on['currency']} per GPU-hour." if p_on else "."),
-                       ["Release at any time", "Highest hourly price of the three"],
-                       _term_cost(ctx, p_on, gpus, months, f"on-demand {gpu}"), "medium",
+    on_rec = not reserve_rec and not alt_rec
+    on_why = (f"Same GPU as the reservation without the commitment"
+              + (f", at {p_on['unit_price']} {p_on['currency']} per GPU-hour." if p_on and not contract else "."))
+    if on_rec:
+        on_why += " " + decide
+    out.append(_option("on-demand", f"On-demand {gpu} ({_plural(gpus, 'GPU')})", on_rec, on_why,
+                       ["Release at any time", "You pay only for the hours you use, at the highest hourly rate"],
+                       _use_cost(ctx, p_on, exp, gh, gpus, months, f"on-demand {gpu}") if exp is not None
+                       else _term_cost(ctx, p_on, gpus, months, f"on-demand {gpu}"), "medium",
                        "Capacity is not guaranteed for the term.", cites))
     return out
 
 
-def opts_scheduler(ctx: Ctx) -> list[dict]:
+def opts_scheduler(ctx: Ctx, review: bool = False) -> list[dict]:
+    """`review`: the step is already done with a ready cluster. Reusing it comes first, marked "already in place", and
+    the new-cluster options follow (not recommended), so the choice can be reviewed while the step stays done."""
     tb = ctx.tb
     cat = tb.catalogue()
     if cat is None:
@@ -320,16 +400,24 @@ def opts_scheduler(ctx: Ctx) -> list[dict]:
         if c["status"] == "ready" and u and u.get("recommendation") and u["recommendation"]["code"] in ("rightsize", "release"):
             reuse = (c, u)
             break
+    if review:
+        c = next((x for x in clusters if x["status"] == "ready"), None)
+        if c is None:
+            return []
+        reuse = (c, util.get(c["id"]))
     if reuse:
         c, u = reuse
-        cites += [tb.cite("clusters"), tb.cite("utilisation")]
+        cites += [tb.cite("clusters")] + ([tb.cite("utilisation")] if u else [])
+        busy = (f"{c['name']} was busy {_pct(u['utilisation_pct'])} of the time over 7 days; its idle time cost {_amount(u['idle_cost'])} USD. "
+                if u else "")
         out.append(_option("reuse", f"Reuse {c['name']} ({c['type']}, {c['gpus']} x {c['gpu_type']})", True,
-                           f"{c['name']} was busy {_pct(u['utilisation_pct'])} of the time over 7 days; its idle time cost {u['idle_cost']} USD. "
-                           "Running the new jobs there uses GPUs you already pay for.",
+                           (f"{c['name']} is ready in {c['region']}. " if review else "")
+                           + busy + "Running the new jobs there uses GPUs you already pay for.",
                            ["No new cluster to run", f"Stays in {c['region']}", "Shares the cluster with the work already on it"],
                            _cost(0, "USD", "extra", "No new GPUs: the jobs use the cluster's existing GPU-hours") if not tb.contract_billing
                            else _no_cost("Billed on contract"),
-                           "low", "Jobs share the cluster's queue with the existing work.", cites))
+                           "low", "Jobs share the cluster's queue with the existing work.", cites,
+                           in_place=f"already in place: {c['name']}" if review else None))
     pref = ctx.p.get("scheduler")
     for sid, kind, label, why, trade in (
             ("slurm-h100-small", "slurm", "Slurm", "Batch training and scoring with sbatch, fair share and per-job accounting.",
@@ -373,18 +461,30 @@ def opts_data_source(ctx: Ctx) -> list[dict]:
     if any(d["name"] == name for d in ds):
         name = f"{name}-{len(ds) + 1}"
     waiting = [d for d in ds if d["status"] == "awaiting_upload"]
-    why_wait = f" {waiting[0]['name']} is registered but nothing has been uploaded to it yet." if waiting else ""
-    rec_vast = bool(sens) or ctx.workflow_id == "onboard-data"
-    return [
-        _option("vast", "Register it from the project's VAST S3 prefix", rec_vast,
-                f"The data stays in object storage: the dataset points at {prefix} and is validated in place.{why_wait}"
+    rec_vast = not waiting and (bool(sens) or ctx.workflow_id == "onboard-data")
+    out = []
+    if waiting:
+        # A dataset already registered and waiting for its file: finishing it beats registering a second one.
+        w = waiting[0]
+        out.append(_option("complete", f"Finish the upload of {w['name']}", True,
+                           f"{w['name']} is registered ({w['classification']}) but nothing has been uploaded to it yet. Put the JSONL file at "
+                           f"{w['uri']}, under the project's VAST S3 prefix, and check it: the name and classification already "
+                           "recorded are kept and no second dataset is made.",
+                           ["Keeps the dataset, its name and its classification", "The file must be at exactly that location",
+                            "Validated in place, so large files are fine"],
+                           _no_cost("Storage is not priced in the rate card, so no amount is shown"), "low",
+                           "The check refuses an empty location (upload_missing), so nothing half-done is used.", cites,
+                           "dataset", {"mode": "complete", "dataset_id": w["id"], "name": w["name"], "uri": w["uri"]}))
+    return out + [
+        _option("vast", "Register a new dataset from the project's VAST S3 prefix", rec_vast,
+                f"The data stays in object storage: the dataset points at {prefix} and is validated in place."
                 + (f" It is classified {classification}, so it should not pass through a laptop." if sens else ""),
                 ["Files must already be under the project prefix; other locations are refused (uri_outside_project)",
                  "No browser upload, so large files are fine"],
                 _no_cost("Storage is not priced in the rate card, so no amount is shown"), "low",
                 "The project prefix is the only location the platform reads from.", cites,
                 "dataset", {"mode": "import", "name": name, "format": "jsonl", "uri": f"{prefix}{name}.jsonl", "classification": classification}),
-        _option("upload", "Upload a file through the console", not rec_vast,
+        _option("upload", "Upload a new file through the console", not rec_vast and not waiting,
                 "A pre-signed upload URL takes one JSONL file or documents (PDF, Word, text, a zip of a folder).",
                 ["The file is copied from your computer", "Counts and line numbers are kept, never the content"],
                 _no_cost("Storage is not priced in the rate card, so no amount is shown"),
@@ -845,9 +945,12 @@ def build(tb: ToolBox, workflow_id: str, params: dict, page: str) -> dict:
     rows = []
     for n, (sid, prereq) in enumerate(wf["steps"], start=1):
         spec = CAT["steps"][sid]
+        tb.recording = []
         done, why_done, why_todo = state_of(sid, ctx)
+        # The sources the step's status was read from; the project state (journeys) when no other tool was needed.
+        cites, tb.recording = tb.recording or ["journeys"], None
         rows.append({"id": sid, "n": n, "spec": spec, "done": done, "why_done": why_done, "why_todo": why_todo, "prereq": prereq,
-                     "blocked": None if done else blocked_reason(spec, ctx)})
+                     "blocked": None if done else blocked_reason(spec, ctx), "citations": cites})
     by_id = {r["id"]: r for r in rows}
     steps, next_seen = [], False
     for r in rows:
@@ -863,25 +966,33 @@ def build(tb: ToolBox, workflow_id: str, params: dict, page: str) -> dict:
             status, reason, next_seen = "next", r["why_todo"], True
         else:
             status, reason = "todo", r["why_todo"]
-        options = DECISIONS[spec["decision"]](ctx) if spec["decision"] and status != "done" else []
+        if status != "done":
+            options = DECISIONS[spec["decision"]](ctx) if spec["decision"] else []
+        elif spec["decision"] == "scheduler":
+            # Done with a ready cluster: the options stay visible for review, reusing it first; the step stays done.
+            options = opts_scheduler(ctx, review=True)
+        else:
+            options = []
         rec = next((o for o in options if o["recommended"]), None)
-        draft = (rec or {}).get("draft") if rec else None
+        draft = (rec or {}).get("draft") if rec and status != "done" else None
         if draft is None and spec["form"] and status != "done":
             draft = {"form": spec["form"], "fields": default_fields(spec["form"], ctx)}
         token = draft_token(workflow_id, r["id"], draft["form"], draft["fields"]) if draft else None
         steps.append({"id": r["id"], "n": r["n"], "title": spec["title"], "page": spec["page"],
                       "page_label": page_label(spec["page"]), "section": spec["section"], "action": spec["action"],
-                      "prerequisites": r["prereq"], "status": status, "reason": reason,
+                      "prerequisites": r["prereq"], "status": status, "reason": reason, "citations": r["citations"],
                       "decision": CAT["decisions"].get(spec["decision"]) if spec["decision"] else None,
                       "options": options, "draft": draft, "href": _href(spec["page"], token)})
     nxt = next((s for s in steps if s["status"] == "next"), None)
     here = page_step(steps, page, open_only=True)
-    decision = next((s for s in (here, nxt) if s and s["options"]), None) or next((s for s in steps if s["options"]), None)
+    # The plan's open decision: never a step that is already done (its options are there for review only).
+    decision = (next((s for s in (here, nxt) if s and s["options"]), None)
+                or next((s for s in steps if s["options"] and s["status"] != "done"), None))
     done = sum(s["status"] == "done" for s in steps)
     total = len(steps)
     position = (f"You are on step {nxt['n']} of {total}: {lc(nxt['title'])}." if nxt else
                 f"All {total} steps are done." if done == total else
-                f"{done} of {total} steps are done; the rest are blocked or waiting.")
+                f"{done} of {total} steps {_is(done)} done; the rest are blocked or waiting.")
     return {"workflow_id": workflow_id, "title": wf["title"], "description": wf["description"],
             "project": {"id": tb.project.id, "name": tb.project.name}, "parameters": params,
             "steps": steps, "current_step": nxt["id"] if nxt else None,
@@ -936,11 +1047,24 @@ def question_kind(text: str) -> str:
     return "progress"
 
 
-def _cost_text(o: dict) -> str:
+STATUS_WORDS = {"done": "done", "next": "next", "todo": "still to do", "blocked": "blocked"}
+
+
+def _cost_text(o: dict) -> str | None:
+    """The amount as the option card shows it (49,056.00 USD for 3 months), or None when the option has none."""
     c = o["cost"]
     if c["amount"] is not None:
-        return f"{c['amount']} {c['currency']} {c['unit']}"
-    return c["basis"]
+        return f"{_amount(c['amount'])} {c['currency']} {c['unit']}"
+    return None
+
+
+def _or(items: list[str]) -> str:
+    """a or b; a; b; or c. Items that hold commas themselves are always parted with semicolons."""
+    if len(items) < 2:
+        return "".join(items)
+    if len(items) == 2 and not any("," in i for i in items):
+        return f"{items[0]} or {items[1]}"
+    return "; ".join(items[:-1]) + "; or " + items[-1]
 
 
 def page_step(steps: list, page: str, open_only: bool = False) -> dict | None:
@@ -952,7 +1076,18 @@ def page_step(steps: list, page: str, open_only: bool = False) -> dict | None:
             or next((s for s in pool if s["page"].split("?")[0] == page.split("?")[0]), None))
 
 
+def _cites(*groups) -> list[str]:
+    out = []
+    for g in groups:
+        for c in g:
+            if c not in out:
+                out.append(c)
+    return out
+
+
 def answer(plan: dict, kind: str, page: str, step_id: str | None) -> dict:
+    """The answer in plain sentences, and only the citations it uses: the sources of the options it names, or of the
+    steps whose status it reports."""
     steps = {s["id"]: s for s in plan["steps"]}
     target = steps.get(step_id) if step_id else None
     if target is None and plan["on_page_step"]:
@@ -962,35 +1097,58 @@ def answer(plan: dict, kind: str, page: str, step_id: str | None) -> dict:
     if target is None and plan["current_step"]:
         target = steps[plan["current_step"]]
     options = target["options"] if target else []
+    where = f"step {target['n']}, {lc(target['title'])}," if target else ""
+    cites: list[str] = []
     if kind == "page":
         _, h = page_help(page)
         on = page_step(plan["steps"], page)
-        text = f"{h['title']}: {h['does']} Here you can: {'; '.join(lc(a) for a in h['actions'])}."
+        text = f"This is {h['title']}. {h['does']} Here you can {_or([lc(a) for a in h['actions']])}."
         if on:
-            text += f" In your plan this is step {on['n']} of {len(plan['steps'])}, {lc(on['title'])} ({on['status']}): {on['action']}"
-            target, options = on, on["options"]
+            text += f" In your plan it is step {on['n']} of {len(plan['steps'])}, {lc(on['title'])}, which is {STATUS_WORDS[on['status']]}."
+            if on["status"] != "done":
+                text += f" {on['action']}"
+            target, options, cites = on, on["options"], on["citations"]
     elif kind == "choose":
         rec = next((o for o in options if o["recommended"]), None)
         if rec is None:
-            text = (f"Step {target['n']}, {lc(target['title'])}, has no choice to make: {target['action']}" if target
-                    else plan["position"]["text"])
+            text = (f"{where[:1].upper()}{where[1:]} has no choice to make. {target['action']}" if target else plan["position"]["text"])
+            cites = target["citations"] if target else ["journeys"]
         else:
-            others = "; ".join(f"{o['title']} ({o['risk']['level']} risk, {_cost_text(o)})" for o in options if o is not rec)
-            text = f"For {lc(target['decision'])} I suggest {rec['title']}. {rec['why']} Cost: {_cost_text(rec)}."
+            price = _cost_text(rec)
+            at = f", at {price}" if price else ""
+            if target["status"] == "done" and rec.get("in_place"):
+                text = f"{where[:1].upper()}{where[1:]} is already done ({rec['in_place']}). I suggest keeping it: {rec['title']}{at}. {rec['why']}"
+            else:
+                text = f"For {where} I suggest {rec['title']}{at}. {rec['why']}"
+            others = [o for o in options if o is not rec]
             if others:
-                text += f" The other options: {others}."
+                text += " You could also choose " + _or([f"{o['title']}: {_cost_text(o) or 'no amount'}, {o['risk']['level']} risk" for o in others]) + "."
+            cites = _cites(*[o["citations"] for o in options])
     elif kind == "cost":
         if options:
-            text = "Costs for " + (lc(target["decision"]) if target and target["decision"] else "this step") + ": " + "; ".join(
-                f"{o['title']}: {_cost_text(o)}" for o in options) + "."
+            rec = next((o for o in options if o["recommended"]), None)
+            bases = {o["cost"]["basis"] for o in options}
+            if all(_cost_text(o) is None for o in options) and len(bases) == 1:
+                text = f"No option for {where} has a price: {lc(bases.pop())}."
+            else:
+                parts = []
+                for o in options:
+                    price = _cost_text(o)
+                    parts.append(f"{o['title']}: {price}." if price else f"{o['title']}: {lc(o['cost']['basis'])}.")
+                text = f"Here is what each option for {where} costs. " + " ".join(parts)
+            if rec:
+                text += f" I suggest {rec['title']}."
+            cites = _cites(*[o["citations"] for o in options])
         else:
-            text = "This step has no priced options. " + plan["position"]["text"]
+            text = (f"{where[:1].upper()}{where[1:]} has no options to price. " if target else "This step has no options to price. ") + plan["position"]["text"]
+            cites = _cites(target["citations"] if target else [], ["journeys"])
     else:
         nxt = steps.get(plan["current_step"]) if plan["current_step"] else None
         blocked = [s for s in plan["steps"] if s["status"] == "blocked"]
         text = plan["position"]["text"]
         if nxt:
-            text += f" {nxt['action']} Go to {nxt['page_label']}."
-        if blocked:
-            text += " Blocked: " + "; ".join(f"step {s['n']} ({s['reason']})" for s in blocked) + "."
-    return {"kind": kind, "answer": text, "step_id": target["id"] if target else None, "options": options}
+            text += f" Go to {nxt['page_label']} to do it: {lc(nxt['action'])}"
+        for s in blocked:
+            text += f" Step {s['n']}, {lc(s['title'])}, is blocked: {lc(s['reason'])}"
+        cites = _cites(["journeys"], *[s["citations"] for s in ([nxt] if nxt else []) + blocked])
+    return {"kind": kind, "answer": text, "step_id": target["id"] if target else None, "options": options, "citations": cites}

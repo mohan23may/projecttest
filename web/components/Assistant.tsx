@@ -13,7 +13,7 @@ import { api } from "@/lib/api";
 import { Answer, costText, encodeDraft, lc, MUTATED, Option, Plan, Step, STATUS_LABEL, withDraft, Workflows } from "@/lib/assistant";
 import { useProject } from "@/lib/project";
 import { useLoad } from "@/lib/useLoad";
-import { Icon } from "./icons";
+import { Icon, IconName } from "./icons";
 import { Badge, Button, ErrorBox, Note, StepDot, Suggested } from "./ui";
 
 // ---- memory: the plan survives page changes and closing the panel, not a reload
@@ -35,6 +35,12 @@ export function useAssistantPosition(projectId: string): string | null {
 const QUESTIONS: [string, string][] = [["Explain this page", "What does this page do?"], ["Which option?", "Which option should I pick?"],
   ["What will it cost?", "How much will it cost?"], ["Where am I?", "Where am I in the plan?"]];
 const RISK_TONE = { low: "ok", medium: "warn", high: "bad" } as const;
+// Insight severity: a critical finding (an Xid error) has its own icon and colour, apart from a warning.
+const SEVERITY: Record<string, { icon: IconName; tone: string; text: string }> = {
+  info: { icon: "info", tone: "text-sky-600", text: "text-body" },
+  warning: { icon: "warning", tone: "text-amber-600", text: "text-body" },
+  critical: { icon: "critical", tone: "text-red-600", text: "text-red-900" },
+};
 
 export function AssistantPanel({ onClose, onMinimise }: { onClose: () => void; onMinimise: () => void }) {
   const { project } = useProject();
@@ -68,7 +74,7 @@ export function AssistantPanel({ onClose, onMinimise }: { onClose: () => void; o
         const newly = p.steps.filter((s) => s.status === "done" && was.get(s.id) !== "done");
         if (newly.length) {
           const nxt = p.steps.find((s) => s.id === p.current_step);
-          done = `Step ${newly.map((s) => `${s.n}, ${lc(s.title)},`).join(" and step ")} is done.` + (nxt ? ` Next: step ${nxt.n}, ${lc(nxt.title)}.` : " Every step is done.");
+          done = `Step ${newly.map((s) => `${s.n}, ${lc(s.title)},`).join(" and step ")} ${newly.length === 1 ? "is" : "are"} done.` + (nxt ? ` Next: step ${nxt.n}, ${lc(nxt.title)}.` : " Every step is done.");
           setSelected(p.current_step);
         }
       } else setSelected(p.decision?.step_id ?? p.current_step);
@@ -203,16 +209,18 @@ export function AssistantPanel({ onClose, onMinimise }: { onClose: () => void; o
               <div aria-live="polite">{answer && <div className="mt-3 rounded-lg border border-line bg-slate-50 px-3 py-2.5 text-[13px] leading-5 text-body" data-testid="assistant-answer">
                 {answer.answer}
                 {answer.step_id && answer.step_id !== selected && <button type="button" onClick={() => setSelected(answer.step_id)}
-                  className="ml-1 font-medium text-accent hover:underline">Show step</button>}</div>}</div>
+                  className="ml-1 font-medium text-accent hover:underline">Show step</button>}
+                {answer.citations.length > 0 && <p className="mt-2 border-t border-line pt-1.5 text-[11px] text-muted" data-testid="assistant-answer-sources">
+                  Sources: <Sources ids={answer.citations.map((c) => c.id)} cites={cites} base={base} /></p>}</div>}</div>
             </section>
 
             {plan.insights.length > 0 && (
               <section aria-labelledby="as-insights">
                 <h3 id="as-insights" className="text-[11px] font-semibold uppercase tracking-wider text-muted">Worth knowing</h3>
                 <ul className="mt-2 space-y-1.5">
-                  {plan.insights.map((i) => <li key={i.id} className="flex gap-2 text-xs leading-5 text-body">
-                    <Icon name={i.severity === "info" ? "info" : "warning"} size={14} className={`mt-0.5 shrink-0 ${i.severity === "info" ? "text-sky-600" : "text-amber-600"}`} />
-                    <span>{i.text} <Sources ids={i.citations} cites={cites} base={base} /></span></li>)}
+                  {plan.insights.map((i) => { const s = SEVERITY[i.severity] ?? SEVERITY.warning; return <li key={i.id} className={`flex gap-2 text-xs leading-5 ${s.text}`} data-severity={i.severity}>
+                    <Icon name={s.icon} size={14} className={`mt-0.5 shrink-0 ${s.tone}`} />
+                    <span>{i.severity === "critical" && <strong className="font-semibold">Critical: </strong>}{i.text} <Sources ids={i.citations} cites={cites} base={base} /></span></li>; })}
                 </ul>
               </section>
             )}
@@ -250,6 +258,7 @@ function StepDetail({ id, step, cites, base, onGo }: { id: string; step: Step; c
       {step.decision && step.options.length > 0 && (
         <div>
           <p className="text-xs font-semibold text-ink">{step.decision}</p>
+          {step.status === "done" && <p className="mt-0.5 text-[11px] leading-4 text-muted">This step is done. The options are here to review the choice; <strong>Use this</strong> on another one opens its form, and the step stays done.</p>}
           <ul className="mt-2 space-y-2">
             {step.options.map((o) => <li key={o.id}><OptionCard o={o} cites={cites} base={base} onUse={() => onGo(step, o)} /></li>)}
           </ul>
@@ -268,6 +277,8 @@ function OptionCard({ o, cites, base, onUse }: { o: Option; cites: Map<string, P
         <h4 className="text-[13px] font-semibold leading-5 text-ink">{o.title}</h4>
         {o.recommended && <span className="shrink-0"><Suggested text="Recommended" /></span>}
       </div>
+      {o.in_place && <p className="mt-1 inline-flex items-center gap-1 rounded bg-emerald-50 px-1.5 py-0.5 text-[11px] font-medium text-emerald-800" data-testid="assistant-in-place">
+        <Icon name="check" size={12} />{o.in_place.charAt(0).toUpperCase() + o.in_place.slice(1)}</p>}
       <p className="mt-1 text-xs leading-5 text-body">{o.why}</p>
       <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs leading-5">
         <dt className="text-muted">Cost</dt>
@@ -285,7 +296,8 @@ function OptionCard({ o, cites, base, onUse }: { o: Option; cites: Map<string, P
 }
 
 function Sources({ ids, cites, base }: { ids: string[]; cites: Map<string, Plan["citations"][number]>; base: string }) {
-  return <>{ids.map((id, i) => { const c = cites.get(id); return <span key={id}>{i > 0 && ", "}{c ? <CitationLink c={c} base={base} /> : id}</span>; })}</>;
+  // A middle dot between sources: a label may hold a comma of its own, and each source must read as one link.
+  return <>{ids.map((id, i) => { const c = cites.get(id); return <span key={id}>{i > 0 && <span aria-hidden className="px-1 text-slate-400">·</span>}{c ? <CitationLink c={c} base={base} /> : id}</span>; })}</>;
 }
 
 function CitationLink({ c, base }: { c: Plan["citations"][number]; base: string }) {

@@ -38,7 +38,7 @@ def _summary(plan: dict) -> str:
     done = plan["position"]["done"]
     total = plan["position"]["of"]
     nxt = next((s for s in plan["steps"] if s["id"] == plan["current_step"]), None)
-    text = f"{plan['title']}: {done} of {total} steps are done."
+    text = f"{plan['title']}: {done} of {total} steps {'is' if done == 1 else 'are'} done."
     if nxt:
         text += f" Next: {planner.lc(nxt['title'])} on {nxt['page_label']}."
     blocked = sum(s["status"] == "blocked" for s in plan["steps"])
@@ -250,7 +250,7 @@ class GatewayAssistant:
             self._check_numbers(reply.answer, seen, json.dumps(base["_plan"], default=str), base["answer"])
             if reply.kind != base["kind"]:
                 a = planner.answer(base["_plan"], reply.kind, page, step_id)
-                base.update(kind=a["kind"], step_id=a["step_id"], options=a["options"])
+                base.update(kind=a["kind"], step_id=a["step_id"], options=a["options"], citations=a["citations"])
             base.update(answer=reply.answer, planner=self.name)
             return base
         except GatewayFailure as e:

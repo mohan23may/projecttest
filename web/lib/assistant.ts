@@ -11,10 +11,10 @@ export { MUTATED };
 
 export type Cost = { amount: string | null; currency: string | null; unit: string | null; basis: string; sku: string | null; missing: string | null };
 export type Option = { id: string; title: string; recommended: boolean; why: string; tradeoffs: string[]; cost: Cost;
-  risk: { level: "low" | "medium" | "high"; text: string }; citations: string[]; draft: { form: string; fields: Record<string, unknown> } | null };
+  risk: { level: "low" | "medium" | "high"; text: string }; citations: string[]; in_place: string | null; draft: { form: string; fields: Record<string, unknown> } | null };
 export type StepStatus = "done" | "next" | "todo" | "blocked";
 export type Step = { id: string; n: number; title: string; page: string; page_label: string; section: string | null; action: string;
-  prerequisites: string[]; status: StepStatus; reason: string; decision: string | null; options: Option[];
+  prerequisites: string[]; status: StepStatus; reason: string; citations: string[]; decision: string | null; options: Option[];
   draft: { form: string; fields: Record<string, unknown> } | null; href: string };
 export type Citation = { id: string; label: string; resource: string; page: string };
 export type Insight = { id: string; severity: string; text: string; citations: string[] };

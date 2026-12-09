@@ -149,7 +149,7 @@ export type DocumentReport = { files: { file: string; chunks: number; records: n
   skipped: { file: string; reason: string }[]; words: number };
 export type Validation = { valid_rows: number; error_count: number; errors: { line: number; reason: string }[];
   shape: Record<string, number>; documents?: DocumentReport };
-export type Dataset = { id: string; name: string; status: string; format: string; kind?: string; classification?: string; rows: number | null; size_bytes: number | null;
+export type Dataset = { id: string; name: string; status: string; format: string; uri?: string; kind?: string; classification?: string; rows: number | null; size_bytes: number | null;
   created_at: string; validation: Validation | null; upload?: { url: string; method: string } | null };
 export type Evaluation = { id: string; model_version_id: string; baseline_version_id: string; suite: string; status: string;
   gate_passed: boolean | null; results: { tasks: Record<string, { candidate: number; baseline: number; delta: number; passed: boolean }> } | null;

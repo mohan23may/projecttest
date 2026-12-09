@@ -30,13 +30,13 @@ const CITATIONS: Record<string, [string, string, string]> = {
   reservations: ["Reservations", "/v1/platform/reservations", "/capacity?tab=quotas"],
   catalogue: ["Catalogue shapes and SKUs", "/v1/platform/catalogue", "/usage?tab=skus"],
   prices: ["Rate card (billing platform)", "/v1/prices", "/usage?tab=skus"],
-  usage: ["Usage, last 30 days (metering)", "/v1/usage?project_id={pid}", "/usage"],
+  usage: ["Usage over the last 30 days (metering)", "/v1/usage?project_id={pid}", "/usage"],
   datasets: ["Datasets and their classification", "/v1/datasets?project_id={pid}", "/data?tab=datasets"],
   clusters: ["Managed clusters", "/v1/platform/clusters?project_id={pid}", "/clusters"],
-  utilisation: ["GPU utilisation, last 7 days", "/v1/utilisation?project_id={pid}", "/utilisation"],
+  utilisation: ["GPU utilisation over the last 7 days", "/v1/utilisation?project_id={pid}", "/utilisation"],
   measures: ["Fine-tune measures and insights", "/v1/workloads/fine-tuning/compare?project_id={pid}", "/fine-tune?tab=compare"],
   estimate: ["Fine-tune estimate (rate card)", "/v1/workloads/fine-tunes/estimate?project_id={pid}", "/fine-tune?tab=new"],
-  gateway: ["Gateway latency, goodput and objectives", "/v1/gateway/analytics?project_id={pid}", "/gateway?tab=overview"],
+  gateway: ["Gateway latency and goodput against objectives", "/v1/gateway/analytics?project_id={pid}", "/gateway?tab=overview"],
   policies: ["Gateway policies", "/v1/inference/policies?project_id={pid}", "/gateway?tab=keys"],
   plan: ["Deployment planner (sizing and price)", "/v1/deployments/plan?project_id={pid}", "/deployments?tab=new"],
   evidence: ["Sovereignty evidence", "/v1/platform/sovereignty/evidence", "/capacity?tab=regions"],
@@ -54,6 +54,14 @@ const money = (x: number) => r2(x).toFixed(2);
 const pct = (x: number) => `${Number(x).toFixed(0)}%`;
 const ceilTo = (x: number, step: number) => Math.ceil(x / step) * step;
 const thousands = (n: number) => Math.round(n).toLocaleString("en-US");
+// An amount as the option cards show it: thousands separated, two places (49,056.00).
+const amountText = (x: number | string) => r2(Number(x)).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const isAre = (n: number, one = "is", many = "are") => (n === 1 ? one : many);
+// a, b and c.
+const andList = (items: string[]) => { const xs = items.filter(Boolean); return xs.length < 2 ? xs.join("") : xs.slice(0, -1).join(", ") + " and " + xs[xs.length - 1]; };
+// a or b; a; b; or c. Items that hold commas themselves are always parted with semicolons.
+const orList = (items: string[]) => (items.length < 2 ? items.join("") : items.length === 2 && !items.some((i) => i.includes(","))
+  ? `${items[0]} or ${items[1]}` : items.slice(0, -1).join("; ") + "; or " + items[items.length - 1]);
 // A rate-card price as the API prints a Decimal: two places unless it has more.
 const priceText = (x: number) => (Math.abs(x * 100 - Math.round(x * 100)) < 1e-9 ? x.toFixed(2) : String(x));
 
@@ -174,8 +182,11 @@ class ToolBox {
   touched = new Set<string>();
   get = (key: string) => { this.touched.add(key); return this.cache[key] ?? null; };
 
+  // While set, the tools one step's status was read from.
+  recording: string[] | null = null;
   cite(key: string): string {
     if (!this.used.includes(key)) this.used.push(key);
+    if (this.recording && !this.recording.includes(key)) this.recording.push(key);
     return key;
   }
 
@@ -362,9 +373,10 @@ const cost = (amount: number | null, currency: string | null, unit: string | nul
   ({ amount: amount === null ? null : money(amount), currency, unit, basis, sku, missing });
 const noCost = (basis: string, missing: string | null = null) => ({ amount: null, currency: null, unit: null, basis, sku: null, missing });
 
+// `inPlace` marks what a step that is already done uses ("already in place: risk-batch"), so the choice can be reviewed.
 function option(id: string, title: string, recommended: boolean, why: string, tradeoffs: string[], c: Row, riskLevel: string, riskText: string,
-                cites: string[], form: string | null = null, fields: Row | null = null): Row {
-  return { id, title, recommended, why, tradeoffs, cost: c, risk: { level: riskLevel, text: riskText }, citations: [...cites],
+                cites: string[], form: string | null = null, fields: Row | null = null, inPlace: string | null = null): Row {
+  return { id, title, recommended, why, tradeoffs, cost: c, risk: { level: riskLevel, text: riskText }, citations: [...cites], in_place: inPlace,
     draft: form ? { form, fields } : null };
 }
 
@@ -375,7 +387,16 @@ function termCost(ctx: Ctx, price: Row | null, gpus: number, months: number, lab
   const assumed = ([["GPU count", "gpus"], ["term", "months"]] as const).filter(([, k]) => ctx.p[k] == null).map(([w]) => w);
   const note = assumed.length ? ` (${assumed.join(" and ")} assumed: say them in your request to change)` : "";
   return cost(amount, price.currency, `for ${plural(months, "month")}`,
-    `${price.unit_price} ${price.currency} per GPU-hour (${price.sku}) x ${gpus} GPUs x ${HOURS_PER_MONTH} h x ${months}${note}`, price.sku);
+    `${price.unit_price} ${price.currency} per GPU-hour (${price.sku}) x ${plural(gpus, "GPU")} x ${HOURS_PER_MONTH} h x ${months}${note}`, price.sku);
+}
+
+// On demand you pay for the hours you use: the last 30 days' GPU-hours projected over the term (planner._use_cost).
+function useCost(ctx: Ctx, price: Row | null, expected: number, gh: number, gpus: number, months: number, label: string) {
+  if (ctx.tb.contractBilling || !price) return termCost(ctx, price, gpus, months, label);
+  const full = price.value * gpus * HOURS_PER_MONTH * months;
+  return cost(price.value * expected, price.currency, `for ${plural(months, "month")} at your use`,
+    `${price.unit_price} ${price.currency} per GPU-hour (${price.sku}) x ${num(expected)} GPU-hours: the last 30 days' ${num(gh)} GPU-hours ` +
+    `projected over ${plural(months, "month")}. ${plural(gpus, "GPU")} for the whole term would be ${amountText(full)} ${price.currency}`, price.sku);
 }
 
 // ------------------------------------------------------------------ decisions
@@ -430,35 +451,68 @@ function optsCapacity(ctx: Ctx): Row[] {
   if (use !== null) cites.push(tb.cite("usage"));
   const region = ctx.placementRegion();
   const fits = room === null || room >= gpus;
-  const steady = gh >= gpus * 24 * 30 * 0.5;
-  const why: string[] = [];
-  if (use !== null) why.push(`This project used ${num(gh)} GPU-hours in the last 30 days.`);
-  if (quota !== null) why.push(`Your ${gpu} quota is ${quota}; ${held} are held, so ${room} more fit.`);
-  else why.push("Quota and holdings are visible to organisation admins only.");
-  if (pRes && pOn) {
-    const saving = (1 - pRes.value / pOn.value) * 100;
-    why.push(`The reserved rate is ${pRes.unit_price} against ${pOn.unit_price} ${pOn.currency} on demand per GPU-hour (${saving.toFixed(0)}% less).`);
+  const contract = tb.contractBilling;
+  const heldHours = gpus * HOURS_PER_MONTH * months;             // GPU-hours a reservation holds and bills for the term
+  // The use to expect: the last 30 days (720 h) of metered GPU-hours, projected over the term.
+  const expected = use === null ? null : Math.round((gh * HOURS_PER_MONTH * months) / 720);
+  const assumed = [...(ctx.p.gpus == null ? [`GPU count (${gpus})`] : []), ...(ctx.p.months == null ? [`term (${plural(months, "month")})`] : [])];
+  const assumedText = assumed.length ? `The ${andList(assumed)} ${isAre(assumed.length)} assumed: say ${assumed.length === 1 ? "it" : "them"} in your request to change.` : "";
+  // The rule: reserve when the use you expect would cost more on demand than the reservation commits you to.
+  const rule = "Rule: reserve when the use you expect would cost more on demand than the reservation commits you to; otherwise stay on demand.";
+  let reserveCheaper = false, numbers: string, verdict: string;
+  if (pRes && pOn && expected !== null) {
+    const committed = pRes.value * heldHours, onDemand = pOn.value * Math.min(expected, heldHours);
+    reserveCheaper = committed < onDemand;
+    const breakeven = Math.round((heldHours * pRes.value) / pOn.value);
+    numbers = `This project used ${num(gh)} GPU-hours in the last 30 days, about ${num(expected)} over ${plural(months, "month")}` +
+      (!contract ? `: ${amountText(onDemand)} ${pOn.currency} on demand against ${amountText(committed)} ${pRes.currency} committed for the reservation.` : ".") +
+      ` A reservation of ${gpus} x ${gpu} holds ${num(heldHours)} GPU-hours and pays off from ${num(breakeven)} of them ` +
+      `(${pct((pRes.value / pOn.value) * 100)} of the term, its rate against the on-demand rate).`;
+    verdict = !reserveCheaper ? "So staying on demand costs less." : fits ? "So reserving costs less."
+      : "Reserving would cost less, but it does not fit the quota: stay on demand until GPUs are released.";
+  } else {
+    numbers = `${expected === null ? "Usage is not visible to you" : "The rate card has no reserved or on-demand price for " + gpu}, so the expected use cannot be priced.`;
+    verdict = "Without that, nothing is committed: stay on demand.";
   }
-  const reserveRec = fits && (ctx.p.months != null || steady) && !(ctx.p.prefer_cost && months < 2);
-  const out = [option("reserve", `Reserve ${gpus} x ${gpu} for ${plural(months, "month")}`, reserveRec, why.join(" "),
+  const decide = [rule, numbers, verdict, assumedText].filter(Boolean).join(" ");
+  const reserveRec = fits && reserveCheaper;
+  // On demand, the GPU asked for meets the need; another GPU type does only when none was named and cost comes first.
+  const altRec = !reserveRec && Boolean(ctx.p.prefer_cost) && ctx.p.gpu_type == null && pAlt !== null && pOn !== null && pAlt.value < pOn.value;
+  const facts: string[] = [];
+  if (quota !== null) facts.push(`Your ${gpu} quota is ${quota}; ${held} ${isAre(held)} held, so ${room} more ${room === 1 ? "fits" : "fit"}.`);
+  else facts.push("Quota and holdings are visible to organisation admins only.");
+  if (pRes && pOn && !contract) {
+    const saving = (1 - pRes.value / pOn.value) * 100;
+    facts.push(`The reserved rate is ${pRes.unit_price} against ${pOn.unit_price} ${pOn.currency} on demand per GPU-hour (${saving.toFixed(0)}% less).`);
+  }
+  if (!fits) facts.push(`Only ${room} more ${gpu} ${room === 1 ? "fits" : "fit"} the quota, so the reservation would be refused.`);
+  const out = [option("reserve", `Reserve ${gpus} x ${gpu} for ${plural(months, "month")}`, reserveRec,
+    reserveRec ? [decide, ...facts].join(" ") : [...facts, numbers, ...(assumedText ? [assumedText] : [])].join(" "),
     ["Capacity is held for the term whether it is used or not", "Preemptible instances are moved off to make room", `Placed in ${region || "the default region"}`],
     termCost(ctx, pRes, gpus, months, `reserved ${gpu}`), fits ? "low" : "high",
     fits && room !== null ? "Fits the quota." : room === null ? "Quota not visible: the reservation is checked against it when you submit."
-      : `Needs ${gpus} GPUs but only ${room} fit the ${gpu} quota: the platform would refuse it (quota_exceeded).`,
+      : `Needs ${plural(gpus, "GPU")} but only ${room} ${room === 1 ? "fits" : "fit"} the ${gpu} quota: the platform would refuse it (quota_exceeded).`,
     cites, "reservation", { region, gpu_type: gpu, gpus, months })];
-  out.push(option("on-demand-alt", `On-demand ${alt} (${gpus} GPUs)`, !reserveRec && ctx.p.prefer_cost,
-    `No commitment: launch and release ${alt} GPUs at any time` + (pAlt ? `, at ${pAlt.unit_price} ${pAlt.currency} per GPU-hour.` : "."),
+  let altWhy = `No commitment: launch and release ${alt} GPUs at any time` + (pAlt && !contract ? `, at ${pAlt.unit_price} ${pAlt.currency} per GPU-hour.` : ".");
+  if (altRec) altWhy += ` You asked for low cost and named no GPU type, and ${alt} is the cheaper GPU on demand. ` + decide;
+  out.push(option("on-demand-alt", `On-demand ${alt} (${plural(gpus, "GPU")})`, altRec, altWhy,
     ["Nothing is held: a launch can be refused when the pool is full (capacity_unavailable)",
       alt === "H100" ? `${alt} has less memory per GPU than ${gpu}` : `${alt} costs more per GPU-hour`],
-    termCost(ctx, pAlt, gpus, months, `on-demand ${alt}`), "medium", "Capacity is not guaranteed for the term.", cites));
-  out.push(option("on-demand", `On-demand ${gpu} (${gpus} GPUs)`, !reserveRec && !ctx.p.prefer_cost,
-    "Same GPU as the reservation without the commitment" + (pOn ? `, at ${pOn.unit_price} ${pOn.currency} per GPU-hour.` : "."),
-    ["Release at any time", "Highest hourly price of the three"],
-    termCost(ctx, pOn, gpus, months, `on-demand ${gpu}`), "medium", "Capacity is not guaranteed for the term.", cites));
+    expected !== null ? useCost(ctx, pAlt, expected, gh, gpus, months, `on-demand ${alt}`) : termCost(ctx, pAlt, gpus, months, `on-demand ${alt}`),
+    "medium", "Capacity is not guaranteed for the term.", cites));
+  const onRec = !reserveRec && !altRec;
+  let onWhy = "Same GPU as the reservation without the commitment" + (pOn && !contract ? `, at ${pOn.unit_price} ${pOn.currency} per GPU-hour.` : ".");
+  if (onRec) onWhy += " " + decide;
+  out.push(option("on-demand", `On-demand ${gpu} (${plural(gpus, "GPU")})`, onRec, onWhy,
+    ["Release at any time", "You pay only for the hours you use, at the highest hourly rate"],
+    expected !== null ? useCost(ctx, pOn, expected, gh, gpus, months, `on-demand ${gpu}`) : termCost(ctx, pOn, gpus, months, `on-demand ${gpu}`),
+    "medium", "Capacity is not guaranteed for the term.", cites));
   return out;
 }
 
-function optsScheduler(ctx: Ctx): Row[] {
+// `review`: the step is already done with a ready cluster. Reusing it comes first, marked "already in place", and the
+// new-cluster options follow (not recommended), so the choice can be reviewed while the step stays done.
+function optsScheduler(ctx: Ctx, review = false): Row[] {
   const tb = ctx.tb, cat = tb.catalogue();
   if (!cat) return [];
   const cites = [tb.cite("catalogue"), tb.cite("prices")];
@@ -468,19 +522,25 @@ function optsScheduler(ctx: Ctx): Row[] {
   const region = ctx.placementRegion();
   const services = P.projectServiceKeys(tb.project.id);
   const out: Row[] = [];
-  let reuse: [Row, Row] | null = null;
+  let reuse: [Row, Row | null] | null = null;
   for (const c of clusters) {
     const u = util[c.id];
     if (c.status === "ready" && u && u.recommendation && ["rightsize", "release"].includes(u.recommendation.code)) { reuse = [c, u]; break; }
   }
+  if (review) {
+    const c = clusters.find((x: Row) => x.status === "ready");
+    if (!c) return [];
+    reuse = [c, util[c.id] ?? null];
+  }
   if (reuse) {
-    const [c, u] = reuse;
-    cites.push(tb.cite("clusters"), tb.cite("utilisation"));
+    const [c, u] = reuse as [Row, Row | null];
+    cites.push(tb.cite("clusters"), ...(u ? [tb.cite("utilisation")] : []));
+    const busy = u ? `${c.name} was busy ${pct(u.utilisation_pct)} of the time over 7 days; its idle time cost ${amountText(u.idle_cost)} USD. ` : "";
     out.push(option("reuse", `Reuse ${c.name} (${c.type}, ${c.gpus} x ${c.gpu_type})`, true,
-      `${c.name} was busy ${pct(u.utilisation_pct)} of the time over 7 days; its idle time cost ${u.idle_cost} USD. Running the new jobs there uses GPUs you already pay for.`,
+      (review ? `${c.name} is ready in ${c.region}. ` : "") + busy + "Running the new jobs there uses GPUs you already pay for.",
       ["No new cluster to run", `Stays in ${c.region}`, "Shares the cluster with the work already on it"],
       tb.contractBilling ? noCost("Billed on contract") : cost(0, "USD", "extra", "No new GPUs: the jobs use the cluster's existing GPU-hours"),
-      "low", "Jobs share the cluster's queue with the existing work.", cites));
+      "low", "Jobs share the cluster's queue with the existing work.", cites, null, null, review ? `already in place: ${c.name}` : null));
   }
   const pref = ctx.p.scheduler;
   const kinds: [string, string, string, string, string[]][] = [
@@ -519,17 +579,27 @@ function optsDataSource(ctx: Ctx): Row[] {
   let name = ctx.workflowId === "onboard-data" ? `${ctx.prefix}-features` : `${ctx.prefix}-train`;
   if (ds.some((d: Row) => d.name === name)) name = `${name}-${ds.length + 1}`;
   const waiting = ds.filter((d: Row) => d.status === "awaiting_upload");
-  const whyWait = waiting.length ? ` ${waiting[0].name} is registered but nothing has been uploaded to it yet.` : "";
-  const recVast = sens.length > 0 || ctx.workflowId === "onboard-data";
+  const recVast = !waiting.length && (sens.length > 0 || ctx.workflowId === "onboard-data");
   const storage = "Storage is not priced in the rate card, so no amount is shown";
-  return [
-    option("vast", "Register it from the project's VAST S3 prefix", recVast,
-      `The data stays in object storage: the dataset points at ${prefix} and is validated in place.${whyWait}` +
+  const out: Row[] = [];
+  if (waiting.length) {
+    // A dataset already registered and waiting for its file: finishing it beats registering a second one.
+    const w = waiting[0];
+    out.push(option("complete", `Finish the upload of ${w.name}`, true,
+      `${w.name} is registered (${w.classification}) but nothing has been uploaded to it yet. Put the JSONL file at ${w.uri}, under the project's ` +
+        "VAST S3 prefix, and check it: the name and classification already recorded are kept and no second dataset is made.",
+      ["Keeps the dataset, its name and its classification", "The file must be at exactly that location", "Validated in place, so large files are fine"],
+      noCost(storage), "low", "The check refuses an empty location (upload_missing), so nothing half-done is used.", cites,
+      "dataset", { mode: "complete", dataset_id: w.id, name: w.name, uri: w.uri }));
+  }
+  return [...out,
+    option("vast", "Register a new dataset from the project's VAST S3 prefix", recVast,
+      `The data stays in object storage: the dataset points at ${prefix} and is validated in place.` +
         (sens.length ? ` It is classified ${classification}, so it should not pass through a laptop.` : ""),
       ["Files must already be under the project prefix; other locations are refused (uri_outside_project)", "No browser upload, so large files are fine"],
       noCost(storage), "low", "The project prefix is the only location the platform reads from.", cites,
       "dataset", { mode: "import", name, format: "jsonl", uri: `${prefix}${name}.jsonl`, classification }),
-    option("upload", "Upload a file through the console", !recVast,
+    option("upload", "Upload a new file through the console", !recVast && !waiting.length,
       "A pre-signed upload URL takes one JSONL file or documents (PDF, Word, text, a zip of a folder).",
       ["The file is copied from your computer", "Counts and line numbers are kept, never the content"],
       noCost(storage), sens.length ? "medium" : "low",
@@ -903,8 +973,12 @@ function build(tb: ToolBox, workflowId: string, params: Row, page: string): Row 
   tb.cite("journeys");
   const rows = wf.steps.map(([sid, prereq]: [string, string[]], i: number) => {
     const spec = CAT.steps[sid];
+    tb.recording = [];
     const [done, whyDone, whyTodo] = stateOf(sid, ctx);
-    return { id: sid, n: i + 1, spec, done, whyDone, whyTodo, prereq, blocked: done ? null : blockedReason(spec, ctx) };
+    // The sources the step's status was read from; the project state (journeys) when no other tool was needed.
+    const citations = tb.recording.length ? tb.recording : ["journeys"];
+    tb.recording = null;
+    return { id: sid, n: i + 1, spec, done, whyDone, whyTodo, prereq, blocked: done ? null : blockedReason(spec, ctx), citations };
   });
   const byStep: Record<string, Row> = Object.fromEntries(rows.map((r: Row) => [r.id, r]));
   const steps: Row[] = [];
@@ -918,21 +992,24 @@ function build(tb: ToolBox, workflowId: string, params: Row, page: string): Row 
     else if (waiting.length) [status, reason] = ["todo", `After step ${byStep[waiting[0]].n}: ${lc(byStep[waiting[0]].spec.title)}. ${r.whyTodo}`.trim()];
     else if (!nextSeen) { [status, reason] = ["next", r.whyTodo]; nextSeen = true; }
     else [status, reason] = ["todo", r.whyTodo];
-    const options = spec.decision && status !== "done" ? DECISIONS[spec.decision](ctx) : [];
+    // A done step keeps no options, except the scheduler: done with a ready cluster, its options stay for review, reuse first.
+    const options = status !== "done" ? (spec.decision ? DECISIONS[spec.decision](ctx) : [])
+      : spec.decision === "scheduler" ? optsScheduler(ctx, true) : [];
     const rec = options.find((o) => o.recommended);
-    let draft: Row | null = rec ? rec.draft : null;
+    let draft: Row | null = rec && status !== "done" ? rec.draft : null;
     if (!draft && spec.form && status !== "done") draft = { form: spec.form, fields: defaultFields(spec.form, ctx) };
     const token = draft ? draftToken(workflowId, r.id, draft.form, draft.fields) : null;
     steps.push({ id: r.id, n: r.n, title: spec.title, page: spec.page, page_label: pageLabel(spec.page), section: spec.section, action: spec.action,
-      prerequisites: r.prereq, status, reason, decision: spec.decision ? (CAT.decisions[spec.decision] ?? null) : null,
+      prerequisites: r.prereq, status, reason, citations: r.citations, decision: spec.decision ? (CAT.decisions[spec.decision] ?? null) : null,
       options, draft, href: href(spec.page, token) });
   }
   const nxt = steps.find((s) => s.status === "next") ?? null;
   const here = pageStep(steps, page, true);
-  const decision = [here, nxt].find((s) => s && s.options.length) ?? steps.find((s) => s.options.length) ?? null;
+  // The plan's open decision: never a step that is already done (its options are there for review only).
+  const decision = [here, nxt].find((s) => s && s.options.length) ?? steps.find((s) => s.options.length && s.status !== "done") ?? null;
   const done = steps.filter((s) => s.status === "done").length, total = steps.length;
   const position = nxt ? `You are on step ${nxt.n} of ${total}: ${lc(nxt.title)}.` : done === total ? `All ${total} steps are done.`
-    : `${done} of ${total} steps are done; the rest are blocked or waiting.`;
+    : `${done} of ${total} steps ${isAre(done)} done; the rest are blocked or waiting.`;
   return { workflow_id: workflowId, title: wf.title, description: wf.description, project: { id: tb.project.id, name: tb.project.name }, parameters: params,
     steps, current_step: nxt ? nxt.id : null, position: { n: nxt ? nxt.n : null, of: total, done, text: position },
     on_page_step: here ? here.id : null, decision: decision ? { step_id: decision.id, question: decision.decision } : null,
@@ -947,7 +1024,7 @@ function finish(tb: ToolBox, plan: Row): Row {
 
 function summary(plan: Row): string {
   const nxt = plan.steps.find((s: Row) => s.id === plan.current_step);
-  let text = `${plan.title}: ${plan.position.done} of ${plan.position.of} steps are done.`;
+  let text = `${plan.title}: ${plan.position.done} of ${plan.position.of} steps ${isAre(plan.position.done)} done.`;
   if (nxt) text += ` Next: ${lc(nxt.title)} on ${nxt.page_label}.`;
   const blocked = plan.steps.filter((s: Row) => s.status === "blocked").length;
   if (blocked) text += ` ${blocked} blocked.`;
@@ -964,8 +1041,13 @@ function questionKind(text: string): string {
   return "progress";
 }
 
-const costText = (o: Row) => (o.cost.amount != null ? `${o.cost.amount} ${o.cost.currency} ${o.cost.unit}` : o.cost.basis);
+const STATUS_WORDS: Record<string, string> = { done: "done", next: "next", todo: "still to do", blocked: "blocked" };
+// The amount as the option card shows it (49,056.00 USD for 3 months), or null when the option has none.
+const costText = (o: Row): string | null => (o.cost.amount != null ? `${amountText(o.cost.amount)} ${o.cost.currency} ${o.cost.unit}` : null);
+const uniq = (...groups: string[][]) => { const out: string[] = []; for (const g of groups) for (const c of g) if (!out.includes(c)) out.push(c); return out; };
 
+// The answer in plain sentences, and only the citations it uses: the sources of the options it names, or of the steps
+// whose status it reports (planner.answer).
 function answer(plan: Row, kind: string, page: string, stepId: string | null): Row {
   const steps: Record<string, Row> = Object.fromEntries(plan.steps.map((s: Row) => [s.id, s]));
   let target: Row | null = stepId ? steps[stepId] ?? null : null;
@@ -973,34 +1055,55 @@ function answer(plan: Row, kind: string, page: string, stepId: string | null): R
   if (!target && plan.decision) target = steps[plan.decision.step_id];
   if (!target && plan.current_step) target = steps[plan.current_step];
   let options: Row[] = target ? target.options : [];
+  const where = target ? `step ${target.n}, ${lc(target.title)},` : "";
+  const Where = where.slice(0, 1).toUpperCase() + where.slice(1);
+  let cites: string[] = [];
   let text: string;
   if (kind === "page") {
     const h = pageHelp(page);
     const on = pageStep(plan.steps, page);
-    text = `${h.title}: ${h.does} Here you can: ${h.actions.map((a: string) => lc(a)).join("; ")}.`;
+    text = `This is ${h.title}. ${h.does} Here you can ${orList(h.actions.map((a: string) => lc(a)))}.`;
     if (on) {
-      text += ` In your plan this is step ${on.n} of ${plan.steps.length}, ${lc(on.title)} (${on.status}): ${on.action}`;
-      target = on; options = on.options;
+      text += ` In your plan it is step ${on.n} of ${plan.steps.length}, ${lc(on.title)}, which is ${STATUS_WORDS[on.status]}.`;
+      if (on.status !== "done") text += ` ${on.action}`;
+      target = on; options = on.options; cites = on.citations;
     }
   } else if (kind === "choose") {
     const rec = options.find((o) => o.recommended);
-    if (!rec) text = target ? `Step ${target.n}, ${lc(target.title)}, has no choice to make: ${target.action}` : plan.position.text;
-    else {
-      const others = options.filter((o) => o !== rec).map((o) => `${o.title} (${o.risk.level} risk, ${costText(o)})`).join("; ");
-      text = `For ${lc(target!.decision)} I suggest ${rec.title}. ${rec.why} Cost: ${costText(rec)}.`;
-      if (others) text += ` The other options: ${others}.`;
+    if (!rec) {
+      text = target ? `${Where} has no choice to make. ${target.action}` : plan.position.text;
+      cites = target ? target.citations : ["journeys"];
+    } else {
+      const price = costText(rec);
+      const at = price ? `, at ${price}` : "";
+      text = target!.status === "done" && rec.in_place
+        ? `${Where} is already done (${rec.in_place}). I suggest keeping it: ${rec.title}${at}. ${rec.why}`
+        : `For ${where} I suggest ${rec.title}${at}. ${rec.why}`;
+      const others = options.filter((o) => o !== rec);
+      if (others.length) text += " You could also choose " + orList(others.map((o) => `${o.title}: ${costText(o) ?? "no amount"}, ${o.risk.level} risk`)) + ".";
+      cites = uniq(...options.map((o) => o.citations));
     }
   } else if (kind === "cost") {
-    text = options.length ? "Costs for " + (target && target.decision ? lc(target.decision) : "this step") + ": " + options.map((o) => `${o.title}: ${costText(o)}`).join("; ") + "."
-      : "This step has no priced options. " + plan.position.text;
+    if (options.length) {
+      const rec = options.find((o) => o.recommended);
+      const bases = [...new Set(options.map((o) => o.cost.basis as string))];
+      if (options.every((o) => costText(o) === null) && bases.length === 1) text = `No option for ${where} has a price: ${lc(bases[0])}.`;
+      else text = `Here is what each option for ${where} costs. ` + options.map((o) => { const p = costText(o); return p ? `${o.title}: ${p}.` : `${o.title}: ${lc(o.cost.basis)}.`; }).join(" ");
+      if (rec) text += ` I suggest ${rec.title}.`;
+      cites = uniq(...options.map((o) => o.citations));
+    } else {
+      text = (target ? `${Where} has no options to price. ` : "This step has no options to price. ") + plan.position.text;
+      cites = uniq(target ? target.citations : [], ["journeys"]);
+    }
   } else {
     const nxt = plan.current_step ? steps[plan.current_step] : null;
     const blocked = plan.steps.filter((s: Row) => s.status === "blocked");
     text = plan.position.text;
-    if (nxt) text += ` ${nxt.action} Go to ${nxt.page_label}.`;
-    if (blocked.length) text += " Blocked: " + blocked.map((s: Row) => `step ${s.n} (${s.reason})`).join("; ") + ".";
+    if (nxt) text += ` Go to ${nxt.page_label} to do it: ${lc(nxt.action)}`;
+    for (const s of blocked) text += ` Step ${s.n}, ${lc(s.title)}, is blocked: ${lc(s.reason)}`;
+    cites = uniq(["journeys"], ...[...(nxt ? [nxt] : []), ...blocked].map((s: Row) => s.citations));
   }
-  return { kind, answer: text, step_id: target ? target.id : null, options };
+  return { kind, answer: text, step_id: target ? target.id : null, options, citations: cites };
 }
 
 // ------------------------------------------------------------------ routes
@@ -1065,7 +1168,10 @@ export function register(R: Router) {
       await tb.prefetch(wid, params);
       const plan = build(tb, wid, params, body.page);
       const a = answer(plan, questionKind(body.question), body.page, body.step_id);
-      return { ...a, workflow_id: wid, current_step: plan.current_step, position: plan.position, planner: "mock", fallback: null, citations: tb.citations() };
+      // Only the sources the answer uses, in the order it uses them.
+      const known: Record<string, Row> = Object.fromEntries(tb.citations().map((c) => [c.id, c]));
+      return { ...a, workflow_id: wid, current_step: plan.current_step, position: plan.position, planner: "mock", fallback: null,
+        citations: (a.citations as string[]).filter((i) => i in known).map((i) => known[i]) };
     });
   });
 }

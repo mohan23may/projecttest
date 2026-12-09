@@ -132,7 +132,9 @@ def test_capacity_prices_come_from_the_billing_adapter(client, clock):
     billing = get_platform_billing()
     reserved = billing.price_for(org, "gpu.H200.instance_reserved").unit_price
     assert Decimal(opts["reserve"]["cost"]["amount"]) == (reserved * 8 * 730 * 3).quantize(Decimal("0.01"))
-    assert opts["reserve"]["cost"]["sku"] == "gpu.H200.instance_reserved" and opts["reserve"]["recommended"]
+    assert opts["reserve"]["cost"]["sku"] == "gpu.H200.instance_reserved"
+    # Asking to reserve is not enough: the project used almost no GPU time, so the rule keeps it on demand.
+    assert not opts["reserve"]["recommended"] and opts["on-demand"]["recommended"]
     assert {"prices", "catalogue", "capacity"} <= set(opts["reserve"]["citations"])
     # A contract price set in the billing platform changes the option at once: nothing is hard-coded.
     billing.set_contract_price(org, "gpu.H200.instance_reserved", Decimal("1.50"))
@@ -141,6 +143,61 @@ def test_capacity_prices_come_from_the_billing_adapter(client, clock):
     assert "1.50" in opts["reserve"]["cost"]["basis"]
     # Quota headroom comes from GET /v1/platform/capacity: 8 H200 held by risk-batch of a 32 quota.
     assert "quota is 32; 8 are held, so 24 more fit" in opts["reserve"]["why"]
+
+
+def fake_usage(monkeypatch, gpu_hours):
+    """The metering tool answers with a fixed 30-day total (the planner reads it through ToolBox.usage)."""
+    from app.products.assistant.tools import ToolBox
+    monkeypatch.setattr(ToolBox, "usage", lambda self: (self.cite("usage"), {
+        "totals": {"gpu_hours": gpu_hours, "tokens": 0, "amount": None}, "currency": "USD", "billing_mode": "payg", "data_as_of": None})[1])
+
+
+def test_capacity_recommendation_follows_the_expected_spend(client, clock, monkeypatch):
+    """Reserve only when the 30-day use, projected over the term, would cost more on demand than the reservation
+    commits to. The why gives the rule and the deciding numbers, and says what is assumed."""
+    p = risk_project(client, clock)
+    # Little GPU time (as on the seeded risk-models): 792 GPU-hours a month is about 2,409 over 3 months.
+    fake_usage(monkeypatch, 792.0)
+    body = plan(client, p)
+    cap = step(body, "capacity")
+    opts = {o["id"]: o for o in cap["options"]}
+    assert [o["id"] for o in cap["options"] if o["recommended"]] == ["on-demand"]
+    why = opts["on-demand"]["why"]
+    assert why.count("Rule: reserve when the use you expect would cost more on demand than the reservation commits you to") == 1
+    assert "used 792 GPU-hours in the last 30 days, about 2,409 over 3 months" in why
+    assert "8,431.50 USD on demand against 49,056.00 USD committed" in why
+    assert "pays off from 14,016 of them (80% of the term" in why and "So staying on demand costs less." in why
+    assert "The GPU count (8) and term (3 months) are assumed" in why
+    # On demand is priced for the expected use; the full-term figure stays in the basis.
+    assert Decimal(opts["on-demand"]["cost"]["amount"]) == Decimal("8431.50")
+    assert "61,320.00 USD" in opts["on-demand"]["cost"]["basis"] and "at your use" in opts["on-demand"]["cost"]["unit"]
+    assert Decimal(opts["reserve"]["cost"]["amount"]) == Decimal("49056.00")
+    # The recommended option needs no form, so Go to step suggests no values (docs/TEST-SCENARIO.md D4 step 7).
+    assert cap["draft"] == {"form": "reservation", "fields": {}}
+    # Steady use: 5,000 GPU-hours a month is about 15,208 over 3 months, past the 14,016 break-even. Reserve.
+    fake_usage(monkeypatch, 5000.0)
+    cap = step(plan(client, p), "capacity")
+    rec = next(o for o in cap["options"] if o["recommended"])
+    assert rec["id"] == "reserve" and "So reserving costs less." in rec["why"] and "53,228.00 USD on demand" in rec["why"]
+    assert decode(cap["href"].split("draft=")[1])["d"] == {"region": "au-syd-1", "gpu_type": "H200", "gpus": 8, "months": 3}
+    # Named GPU count and term: nothing is said to be assumed.
+    cap = step(plan(client, p, intent="reserve 4 H200 GPUs for 2 months for the risk data"), "capacity")
+    assert all("assumed" not in o["why"] for o in cap["options"])
+    # Cost first and no GPU type named: the cheaper on-demand GPU meets the need.
+    fake_usage(monkeypatch, 100.0)
+    cap = step(plan(client, p, intent="onboard the risk data cheaply"), "capacity")
+    assert [o["id"] for o in cap["options"] if o["recommended"]] == ["on-demand-alt"]
+    cap = step(plan(client, p, intent="onboard the risk data cheaply on H200"), "capacity")
+    assert [o["id"] for o in cap["options"] if o["recommended"]] == ["on-demand"]
+
+
+def test_capacity_rule_respects_the_quota(client, clock, monkeypatch):
+    p = risk_project(client, clock)
+    fake_usage(monkeypatch, 20000.0)
+    cap = step(plan(client, p, intent="reserve 30 H200 GPUs for the risk data"), "capacity")
+    opts = {o["id"]: o for o in cap["options"]}
+    assert not opts["reserve"]["recommended"] and opts["reserve"]["risk"]["level"] == "high"
+    assert "does not fit the quota" in opts["on-demand"]["why"]
 
 
 def test_contract_billing_shows_no_amounts(client, clock):
@@ -158,15 +215,28 @@ def test_scheduler_options_reuse_an_idle_cluster(client, clock):
     p = risk_project(client, clock)
     body = plan(client, p, intent="we need a sovereign training cluster for 3 months")
     assert body["workflow_id"] == "sovereign-cluster" and body["parameters"]["months"] == 3
-    opts = step(body, "compute")
-    # compute is done (risk-batch is ready) so it offers no options; ask about it instead.
-    assert opts["status"] == "done" and opts["options"] == []
+    compute = step(body, "compute")
+    # compute is done (risk-batch is ready): it stays done, and its options stay visible for review, reusing it first.
+    assert compute["status"] == "done" and compute["draft"] is None and "draft=" not in compute["href"]
+    opts = compute["options"]
+    assert [o["id"] for o in opts] == ["reuse", "slurm", "kubernetes"]
+    assert opts[0]["in_place"] == "already in place: risk-batch" and opts[0]["recommended"] and opts[0]["title"].startswith("Reuse risk-batch")
+    assert not any(o["recommended"] for o in opts[1:]) and all(o["in_place"] is None for o in opts[1:])
+    assert opts[1]["draft"]["form"] == "cluster"          # a new cluster can still be created from here
+    assert body["decision"]["step_id"] != "compute"       # the plan's open decision is never a done step
+    a = client.post("/v1/assistant/ask", json={"project_id": p["id"], "question": "which option should I pick?", "workflow_id": "sovereign-cluster",
+                                                "step_id": "compute", "parameters": body["parameters"]}, headers=ADMIN).json()
+    assert a["answer"].startswith("Step 3, choose the cluster and scheduler, is already done (already in place: risk-batch). I suggest keeping it")
     r = client.post("/v1/assistant/ask", json={"project_id": p["id"], "question": "which option should I pick?", "workflow_id": "sovereign-cluster",
                                                 "step_id": "capacity", "parameters": body["parameters"]}, headers=ADMIN)
     assert r.status_code == 200, r.text
     a = r.json()
     assert a["kind"] == "choose" and a["step_id"] == "capacity" and "Reserve 8 x H200 for 3 months" in a["answer"]
-    assert a["options"] and a["citations"]
+    assert a["answer"].startswith("For step 2, hold the GPU capacity, I suggest ") and "?" not in a["answer"]
+    assert "49,056.00 USD for 3 months" in a["answer"]            # amounts as the cards show them
+    # Only the sources the answer uses: those of the options it names, not every tool the plan read.
+    used = {c for o in a["options"] for c in o["citations"]}
+    assert a["options"] and {c["id"] for c in a["citations"]} == used and "journeys" not in used
 
 
 def test_missing_data_is_said_not_guessed(client):
@@ -287,11 +357,61 @@ def test_ask_explains_the_page_and_the_progress(client, clock):
     ask = lambda question, page: client.post("/v1/assistant/ask", json={"project_id": p["id"], "question": question, "page": page,
                                                                          "workflow_id": "onboard-data"}, headers=ADMIN).json()
     a = ask("what does this page do?", "/clusters?tab=kubernetes")
-    assert a["kind"] == "page" and a["answer"].startswith("Clusters:") and "step 3 of 6" in a["answer"]
+    assert a["kind"] == "page" and a["answer"].startswith("This is Clusters. ") and "step 3 of 6, choose the cluster and scheduler, which is done." in a["answer"]
+    assert "Here you can create a cluster; scale, upgrade or fail over a cluster; or launch a GPU instance." in a["answer"]
+    assert [c["id"] for c in a["citations"]] == ["clusters"]
     a = ask("where am I?", "")
     assert a["kind"] == "progress" and a["answer"].startswith("You are on step 1 of 6")
+    assert "Go to Capacity · regions to do it: make the project sovereign" in a["answer"]
+    assert [c["id"] for c in a["citations"]] == ["journeys", "sovereignty"]
     a = ask("how much will it cost?", "/capacity?tab=quotas")
-    assert a["kind"] == "cost" and "USD" in a["answer"]
+    assert a["kind"] == "cost" and a["answer"].startswith("Here is what each option for step 2, hold the GPU capacity, costs. ")
+    assert "Reserve 8 x H200 for 3 months: 49,056.00 USD for 3 months." in a["answer"] and "?:" not in a["answer"]
+    assert {c["id"] for c in a["citations"]} == {c for o in a["options"] for c in o["citations"]}
+    a = ask("how much will it cost?", "/data?tab=datasets")
+    assert a["answer"].startswith("No option for step 4, bring the data in, has a price: storage is not priced")
+    assert [c["id"] for c in a["citations"]] == ["datasets"]
+
+
+def test_data_step_finishes_the_waiting_dataset_first(client, clock):
+    """A dataset registered and waiting for its file: finishing its upload comes first; a new dataset is second."""
+    p = risk_project(client, clock)
+    ds = client.get("/v1/datasets", params=q(p), headers=ADMIN).json()["items"][0]
+    data = step(plan(client, p), "data")
+    ids = [o["id"] for o in data["options"]]
+    assert ids == ["complete", "vast", "upload"]
+    first = data["options"][0]
+    assert first["recommended"] and first["title"] == "Finish the upload of risk-features-2026q3" and ds["uri"] in first["why"]
+    assert first["draft"] == {"form": "dataset", "fields": {"mode": "complete", "dataset_id": ds["id"], "name": "risk-features-2026q3",
+                                                            "uri": ds["uri"]}}
+    assert data["options"][1]["title"].startswith("Register a new dataset") and not data["options"][1]["recommended"]
+    assert decode(data["href"].split("draft=")[1])["d"]["mode"] == "complete"
+    # Once nothing is waiting, registering from object storage is recommended again.
+    other = bank_project(client, services=("models", "k8s"), name="fresh-data")
+    opts = step(plan(client, other), "data")["options"]
+    assert [o["id"] for o in opts] == ["vast", "upload"] and opts[0]["recommended"]
+
+
+def test_wording_plurals_and_citation_labels(client, clock):
+    p = risk_project(client, clock)
+    body = plan(client, p)
+    assert body["summary"].startswith("Onboard data to the clusters: 1 of 6 steps is done.")
+    assert step(body, "capacity")["options"][0]["why"].count("8 are held, so 24 more fit") == 1
+    # A citation label holds no comma, so a list of sources reads as one link per source.
+    from app.products.assistant.tools import CITATIONS
+    assert all("," not in label for label, _, _ in CITATIONS.values())
+    # Every step names the sources its status was read from.
+    assert step(body, "compute")["citations"] == ["clusters"] and step(body, "first-job")["citations"] == ["journeys"]
+
+
+def test_xid_errors_are_a_critical_insight(client, clock):
+    from app.adapters.telemetry import get_telemetry
+    p = risk_project(client, clock)
+    cluster = client.get("/v1/platform/clusters", params=q(p), headers=ADMIN).json()["items"][0]
+    get_telemetry().set_profile(cluster["id"], xid=2)
+    body = plan(client, p)
+    crit = [i for i in body["insights"] if i["severity"] == "critical"]
+    assert crit and "Xid" in crit[0]["text"] and crit[0]["citations"] == ["utilisation"]
 
 
 def test_dataset_classification(client):

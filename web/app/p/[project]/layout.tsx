@@ -139,7 +139,10 @@ export default function ProjectLayout({ children }: { children: React.ReactNode 
           </div>
         </header>
 
-        <div className={`transition-[padding] ${!project || !access.data ? "" : side === "assistant" ? "xl:pr-[400px]" : side === "guide" ? "xl:pr-[340px]" : ""}`}>
+        {/* --side-panel: the width of the open side panel, so a side sheet (Add dataset, ...) stops at its edge from 1280 px
+            instead of covering it, as the page itself does (docs/ASSISTANT.md, "Layout"). */}
+        <div className={`transition-[padding] ${!project || !access.data ? "" : side === "assistant" ? "xl:pr-[400px]" : side === "guide" ? "xl:pr-[340px]" : ""}`}
+          style={{ "--side-panel": !project || !access.data ? "0px" : side === "assistant" ? "400px" : side === "guide" ? "340px" : "0px" } as React.CSSProperties}>
           <main className="mx-auto max-w-[1240px] px-8 py-8">
             <ErrorBox error={projects.error || access.error} />
             {project && access.data ? (

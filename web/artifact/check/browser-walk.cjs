@@ -214,6 +214,69 @@ let current = "start";
       await h.f.locator('[data-testid="assistant-done"]').waitFor({ timeout: 10000 });
       return (await h.f.locator('[data-testid="assistant-done"]').innerText()).replace(/\s+/g, " ").slice(0, 120);
     });
+    // Open one step of the stepper (a no-op when it is open already).
+    const openStep = async (title) => {
+      const b = panel().getByRole("button", { name: new RegExp(title) }).first();
+      if ((await b.getAttribute("aria-expanded")) !== "true") { await b.click(); await h.settle(); }
+      return h.f.locator(`#${await b.getAttribute("aria-controls")}`);
+    };
+    await step(h, page, "assistant: capacity recommendation follows the stated rule", async () => {
+      const box = await openStep("Hold the GPU capacity");
+      const rec = box.locator('[data-testid="assistant-option"][aria-label$="(recommended)"]');
+      if ((await rec.count()) !== 1) throw new Error(`${await rec.count()} recommended capacity options`);
+      const title = await rec.getAttribute("aria-label");
+      const text = (await rec.innerText()).replace(/\s+/g, " ");
+      // risk-models used little GPU time: on demand wins, and the why gives the rule, the numbers and what is assumed.
+      if (!/^On-demand H200/.test(title)) throw new Error(`recommended ${title}`);
+      for (const want of [/Rule: reserve when the use you expect would cost more on demand/, /GPU-hours in the last 30 days, about/,
+        /USD on demand against 49,056\.00 USD committed/, /pays off from 14,016/, /GPU count \(8\) and term \(3 months\) are assumed/])
+        if (!want.test(text)) throw new Error(`why lacks ${want}: ${text.slice(0, 300)}`);
+      return title;
+    });
+    await step(h, page, "assistant: scheduler options on the done step", async () => {
+      const box = await openStep("Choose the cluster and scheduler");
+      const cards = box.locator('[data-testid="assistant-option"]');
+      if ((await cards.count()) < 2) throw new Error(`${await cards.count()} scheduler options`);
+      const first = await cards.first().getAttribute("aria-label");
+      if (!/^Reuse risk-batch.*\(recommended\)$/.test(first)) throw new Error(`first option ${first}`);
+      const mark = (await box.locator('[data-testid="assistant-in-place"]').first().innerText()).trim();
+      if (mark !== "Already in place: risk-batch") throw new Error(`marked ${mark}`);
+      return `${first}; ${mark}`;
+    });
+    await step(h, page, "assistant: ask answers in sentences with their sources", async () => {
+      await openStep("Hold the GPU capacity");
+      await panel().getByRole("button", { name: "What will it cost?" }).click();
+      await h.settle();
+      const box = h.f.locator('[data-testid="assistant-answer"]');
+      await box.waitFor({ timeout: 10000 });
+      const text = (await box.innerText()).replace(/\s+/g, " ");
+      if (!/^Here is what each option for step 2, hold the GPU capacity, costs\./.test(text)) throw new Error(`answer: ${text.slice(0, 160)}`);
+      if (!/49,056\.00 USD for 3 months/.test(text) || /\?:/.test(text)) throw new Error(`amounts: ${text.slice(0, 300)}`);
+      const sources = (await box.locator('[data-testid="assistant-answer-sources"]').innerText()).replace(/\s+/g, " ");
+      if (!/Rate card/.test(sources) || /Project state/.test(sources)) throw new Error(`sources: ${sources}`);
+      return sources;
+    });
+    await step(h, page, "assistant: data draft finishes the waiting dataset, sheet beside the panel", async () => {
+      const box = await openStep("Bring the data in");
+      const first = await box.locator('[data-testid="assistant-option"]').first().getAttribute("aria-label");
+      if (first !== "Finish the upload of risk-features-2026q3 (recommended)") throw new Error(`first data option ${first}`);
+      await box.getByRole("button", { name: "Go to step" }).click();
+      await h.settle();
+      const sheet = h.f.getByRole("dialog", { name: "Add a dataset" });
+      await sheet.waitFor({ timeout: 10000 });
+      if ((await sheet.getByRole("radio", { name: "Finish an upload" }).getAttribute("aria-checked")) !== "true") throw new Error("not in Finish an upload");
+      const loc = (await sheet.locator('[data-testid="dataset-location"]').innerText()).trim();
+      if (!/^s3:\/\/.+\.jsonl$/.test(loc)) throw new Error(`location ${loc}`);
+      // At 1440 px the sheet ends where the assistant panel starts, so both stay usable.
+      const s = await sheet.boundingBox(), p = await panel().boundingBox();
+      if (!p || !s || s.x + s.width > p.x + 1) throw new Error(`sheet ${JSON.stringify(s)} covers panel ${JSON.stringify(p)}`);
+      await panel().getByRole("button", { name: "Where am I?" }).click();
+      await h.settle();
+      await h.f.locator('[data-testid="assistant-answer"]').waitFor({ timeout: 10000 });
+      await sheet.getByRole("button", { name: "Cancel" }).click();
+      await h.settle();
+      return `sheet right ${Math.round(s.x + s.width)} <= panel left ${Math.round(p.x)}`;
+    });
     await step(h, page, "assistant: keyboard shortcut closes the panel", async () => {
       await page.keyboard.press("Alt+Shift+A");
       await h.settle();
