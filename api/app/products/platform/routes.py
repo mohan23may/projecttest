@@ -4,6 +4,7 @@ Every query filters by the caller's organisation. Project resources (clusters, i
 permission check of SPEC.md 15.4 with their service key; tenant-level resources (reservations, marketplace
 purchases, sovereignty evidence, billing views) need an organisation admin.
 """
+import math
 import secrets
 from datetime import datetime, timedelta, timezone
 
@@ -69,19 +70,46 @@ def regions(user=Depends(current_user)):
 
 # ------------------------------------------------------------------ clusters (C.2, C.7, C.12)
 
-def cluster_out(c: core.Cluster, d: pm.PlatformCluster, live: dict | None = None) -> dict:
+def cluster_out(c: core.Cluster, d: pm.PlatformCluster, live: dict | None = None, incidents: bool = True) -> dict:
     out = {"id": c.id, "name": c.name, "type": c.type, "shape": d.shape, "sku_id": d.sku_id, "gpu_type": c.gpu_type,
            "nodes": d.node_count, "gpus": d.node_count * d.gpus_per_node, "status": c.status, "version": d.version,
            "previous_version": d.previous_version, "region": d.region, "control_plane_region": d.control_plane_region,
            "project_id": d.project_id, "created_by": d.created_by, "created_at": _iso(d.created_at),
-           "deleted_at": _iso(d.deleted_at)}
-    if live is not None:
+           "deleted_at": _iso(d.deleted_at), "ready_in_seconds": None}
+    if live is not None and live.get("busy_until") is not None and c.status in BUSY:
+        out["ready_in_seconds"] = max(0, int(math.ceil(live["busy_until"] - get_clusters().clock())))
+    if live is not None and incidents:
         out["incidents"] = [{**i, "detected_at": _iso(datetime.fromtimestamp(i["detected_at"], timezone.utc)),
                              "recovered_at": _iso(datetime.fromtimestamp(i["recovered_at"], timezone.utc)) if i["recovered_at"] else None,
                              "recovery_seconds": (i["recovered_at"] - i["detected_at"]) if i["recovered_at"] else None}
                             for i in live.get("incidents", [])]
         out["failed_nodes"] = live.get("failed_nodes", 0)
     return out
+
+
+BUSY = ("provisioning", "scaling", "upgrading", "rolling_back", "failing_over")
+
+
+def readiness(db: Session, c: core.Cluster) -> tuple[str, int | None]:
+    """A cluster's state from the ClusterAdapter (refreshed into the row when it is a managed cluster), and the seconds
+    until the operation under way ends (None when nothing is under way or the cluster is not managed here)."""
+    d = db.scalar(select(pm.PlatformCluster).where(pm.PlatformCluster.cluster_id == c.id,
+                                                   pm.PlatformCluster.organisation_id == c.organisation_id))
+    if d is None or c.status == "deleted":
+        return c.status, None
+    try:
+        live = refresh(db, c, d)
+    except Exception:                            # the orchestration system is unreachable: the stored state
+        return c.status, None
+    until = live.get("busy_until")
+    if until is None or c.status not in BUSY:
+        return c.status, None
+    return c.status, max(0, int(math.ceil(until - get_clusters().clock())))
+
+
+def eta_text(seconds: int | None) -> str:
+    """'ready in about 2 min' (at least 1 min), or '' when unknown."""
+    return "" if seconds is None else f"ready in about {max(1, math.ceil(seconds / 60))} min"
 
 
 def refresh(db: Session, c: core.Cluster, d: pm.PlatformCluster) -> dict:
@@ -176,10 +204,9 @@ def list_clusters(project_id: str, include_deleted: bool = False, user=Depends(c
     out = []
     for d in rows:
         c = db.get(core.Cluster, d.cluster_id)
-        if c.status != "deleted":
-            refresh(db, c, d)
+        live = refresh(db, c, d) if c.status != "deleted" else None
         if include_deleted or c.status != "deleted":
-            out.append(cluster_out(c, d))
+            out.append(cluster_out(c, d, live, incidents=False))
     db.commit()
     return {"items": out}
 

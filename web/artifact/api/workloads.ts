@@ -13,6 +13,7 @@ import * as Sv from "./services";
 import { defaultHyperparams, EndpointIn, Hyperparams } from "./routes_core";
 import { ad, byId, find, insert, remove, where } from "./state";
 import * as FT from "./finetuning";
+import { BUSY, etaText, readiness } from "./platform";
 import { stamp } from "./time";
 
 
@@ -39,7 +40,15 @@ function attachedKubernetes(project: Row, clusterId: string | null = null): [Row
   if (!rows.length) deny("no_cluster", clusterId ? "Cluster not found in this project" : "No Kubernetes cluster is attached to the project", clusterId ? 404 : 409);
   const [cluster, namespace] = rows[0];
   if (cluster.type !== "kubernetes") deny("invalid_request", "This needs a Kubernetes cluster", 422);
-  if (cluster.status !== "ready") deny("cluster_not_ready", `Cluster ${cluster.name} is ${cluster.status}`, 409);
+  if (cluster.status !== "ready") {
+    // A managed cluster's row is refreshed from the ClusterAdapter only when it is read: read it now.
+    const [status, eta] = readiness(cluster);
+    if (BUSY.includes(status)) {
+      const when = etaText(eta);
+      deny("cluster_not_ready", `Cluster ${cluster.name} is still ${status.replace(/_/g, " ")}` + (when ? `; ${when}` : "") + ". Try again when it is ready.", 409);
+    }
+    if (status !== "ready") deny("cluster_not_ready", `Cluster ${cluster.name} is ${status.replace(/_/g, " ")}`, 409);
+  }
   return [cluster, namespace];
 }
 

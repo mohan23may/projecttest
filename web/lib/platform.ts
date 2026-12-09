@@ -1,6 +1,12 @@
 // Shapes returned by the product packages' routes (api/app/products/*): bare metal (Project B), platform (Project C),
 // inference (A1) and AI workloads (A2). Only the fields the console reads.
 
+import { ApiError } from "./api";
+
+// The API refuses work on a cluster that is still provisioning with `cluster_not_ready` and says when it will be
+// ready. That is a wait, not a failure: the screens show it as a note and disable their actions.
+export const notReady = (e: unknown): string | null => (e instanceof ApiError && e.code === "cluster_not_ready" ? e.message : null);
+
 export const send = (method: string, body?: unknown): RequestInit =>
   ({ method, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
 
@@ -51,7 +57,7 @@ export type Regions = { default_region: string; regions: Region[] };
 export type PlatformCluster = { id: string; name: string; type: string; shape: string; sku_id: string; gpu_type: string; nodes: number;
   gpus: number; status: string; version: string; previous_version: string | null; region: string; control_plane_region: string;
   created_by: string; created_at: string; incidents?: { detected_at: string; recovered_at: string | null; recovery_seconds: number | null }[];
-  failed_nodes?: number };
+  failed_nodes?: number; ready_in_seconds?: number | null };
 export type Instance = { id: string; name: string; sku_id: string; kind: string; pricing: string; gpu_type: string; gpus: number;
   region: string; status: string; created_by: string; launched_at: string | null; released_at: string | null };
 export type Reservation = { id: string; region: string; gpu_type: string; gpus: number; months: number; starts_at: string;
@@ -69,7 +75,7 @@ export type Enclave = { id: string; name: string; sku_id: string; region: string
 export type ShadowInvoice = { period_start: string; period_end: string; currency: string; total: string; pending_events: number;
   lines: { sku: string; quantity: string; unit: string; amount: string; pending_events: number }[] };
 export type InvoiceCheck = { console_total: number; invoice_total: number | null; invoice_id: string | null; difference: number | null;
-  matches: boolean; pending_lines: number };
+  matches: boolean; pending_lines: number; difference_pct?: number; tolerance_pct?: number; tolerance_amount?: number };
 export type ReconciliationRun = { id: string; period_start: string; period_end: string; status: string; tolerance_pct: number;
   checks: unknown; created_at: string };
 export type Invoice = { invoice_id: string; period_start: string; period_end: string; currency: string; total: string;

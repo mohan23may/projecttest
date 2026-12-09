@@ -63,14 +63,14 @@ export default function Clusters() {
         ]} />
       </Section>}
       <Section title="Managed clusters in this project">
-        {list.loading ? <Loading /> : <Table rows={list.data?.items ?? []} caption="Managed clusters" onRowClick={setManage}
+        {list.loading ? <Loading /> : <Table rows={list.data?.items ?? []} caption="Managed clusters" onRowClick={setManage} maxColumns={6}
           empty={<EmptyState icon="cluster" title="No managed clusters yet" text="Create managed Kubernetes or Slurm from a catalogue shape; scale, upgrade and fail over from here."
             action={shapes.length ? <Button icon="plus" onClick={() => setCreating(true)}>New cluster</Button> : undefined} />} columns={[
           { label: "Cluster", render: (c) => <><p className="font-medium text-ink">{c.name}</p><p className="text-xs text-muted">{c.shape} · {c.type}</p></> },
+          { label: "Status", render: (c) => <ClusterStatus c={c} /> },
           { label: "Size", render: (c) => `${c.nodes} ${c.nodes === 1 ? "node" : "nodes"} · ${c.gpus} × ${c.gpu_type}` },
           { label: "Version", render: (c) => <>{c.version}{c.previous_version && <p className="text-xs text-muted">previous {c.previous_version}</p>}</> },
           { label: "Region", render: (c) => <>{c.region}<p className="text-xs text-muted">control plane {c.control_plane_region}</p></> },
-          { label: "Status", render: (c) => <Badge value={c.status} /> },
           { label: "", render: (c) => canFor(c.type) && c.status !== "deleted" && <Button variant="secondary" onClick={() => setManage(c)}>Manage</Button> },
         ]} />}
       </Section>
@@ -101,7 +101,7 @@ export default function Clusters() {
       {manage && (() => { const c = list.data?.items.find((x) => x.id === manage.id) ?? manage; return (
         <SideSheet title={c.name} subtitle={`${c.shape} · ${c.type} · created ${when(c.created_at)}`} onClose={() => setManage(null)}>
           <ErrorBox error={act.error} />
-          <KeyValue items={[["Status", <Badge key="s" value={c.status} />], ["Size", `${c.nodes} ${c.nodes === 1 ? "node" : "nodes"} · ${c.gpus} × ${c.gpu_type}`],
+          <KeyValue items={[["Status", <ClusterStatus key="s" c={c} />], ["Size", `${c.nodes} ${c.nodes === 1 ? "node" : "nodes"} · ${c.gpus} × ${c.gpu_type}`],
             ["Version", `${c.version}${c.previous_version ? ` (previous ${c.previous_version})` : ""}`], ["Region", `${c.region} · control plane ${c.control_plane_region}`], ["Created by", c.created_by]]} />
           {canFor(c.type) && c.status !== "deleted" && <div className="mt-6"><h3 className="mb-3 text-[13px] font-semibold">Change</h3>
             <ClusterActions c={c} busy={act.busy} newer={newer(c.version)}
@@ -111,6 +111,22 @@ export default function Clusters() {
         </SideSheet>); })()}
     </>
   );
+}
+
+// provisioning / ready / error, with how long an operation under way still takes.
+const STATUS_GROUP: Record<string, { label: string; tone: "warn" | "ok" | "bad" }> = {
+  provisioning: { label: "provisioning", tone: "warn" }, scaling: { label: "scaling", tone: "warn" }, upgrading: { label: "upgrading", tone: "warn" },
+  rolling_back: { label: "rolling back", tone: "warn" }, failing_over: { label: "failing over", tone: "warn" }, ready: { label: "ready", tone: "ok" },
+  degraded: { label: "degraded", tone: "warn" }, upgrade_failed: { label: "error: upgrade failed", tone: "bad" }, unavailable: { label: "error: unavailable", tone: "bad" },
+  failed: { label: "error", tone: "bad" },
+};
+export function readyIn(seconds: number | null | undefined): string {
+  return seconds == null ? "" : `ready in ~${Math.max(1, Math.ceil(seconds / 60))} min`;
+}
+function ClusterStatus({ c }: { c: PlatformCluster }) {
+  const g = STATUS_GROUP[c.status];
+  return <span data-testid={`cluster-status-${c.name}`}><Badge value={c.status} tone={g?.tone} label={g?.label} />
+    {c.ready_in_seconds != null && <span className="mt-0.5 block text-xs text-muted">{readyIn(c.ready_in_seconds)}</span>}</span>;
 }
 
 function ClusterActions({ c, busy, newer, regions, onScale, onUpgrade, onRollback, onFailover, onDelete }: {

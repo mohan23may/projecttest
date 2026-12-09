@@ -197,7 +197,7 @@ class MockClusters:
         if c["status"] != "deleted":
             self._tick(c)
         return {"status": c["status"], "version": c["version"], "previous_version": c["previous_version"],
-                "nodes": len(c["nodes"]), "failed_nodes": sum(1 for v in c["nodes"].values() if v is not None),
+                "busy_until": c["op"]["until"] if c["op"] else None, "nodes": len(c["nodes"]), "failed_nodes": sum(1 for v in c["nodes"].values() if v is not None),
                 "region": c["region"], "control_plane_region": c["control_plane_region"],
                 "incidents": [dict(i) for i in c["incidents"]]}
 

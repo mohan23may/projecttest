@@ -3,11 +3,11 @@
 import { useState } from "react";
 import { api, apiText, Page, qs } from "@/lib/api";
 import { when } from "@/lib/format";
-import { Queue, send, WorkloadJob } from "@/lib/platform";
+import { notReady, Queue, send, WorkloadJob } from "@/lib/platform";
 import { useAction } from "@/lib/useAction";
 import { useProject } from "@/lib/project";
 import { useLoad } from "@/lib/useLoad";
-import { Badge, Button, Card, Code, ErrorBox, Field, inputCls, Loading, PageHeader, Section, StatTile, Table } from "@/components/ui";
+import { Badge, Button, Card, Code, ErrorBox, Field, inputCls, Loading, Note, PageHeader, Section, StatTile, Table } from "@/components/ui";
 
 export default function Queues() {
   const { project, can } = useProject();
@@ -19,11 +19,14 @@ export default function Queues() {
   const [yaml, setYaml] = useState<string | null>(null);
   const qd = queue.data;
   const waiting = (jobs.data?.items ?? []).filter((j) => ["queued", "running"].includes(j.status));
+  // A cluster still provisioning is a wait, not an error: say when it will be ready and hold the actions until then.
+  const wait = notReady(queue.error) ?? notReady(jobs.error) ?? notReady(act.error);
 
   return (
     <>
       <PageHeader title="Queues" subtitle="Kueue admits jobs when the project's GPU quota has room, higher priority first. Jobs wait in the queue instead of failing." />
-      <ErrorBox error={queue.error || jobs.error || act.error} />
+      {wait && <div data-testid="cluster-not-ready"><Note>{wait}</Note></div>}
+      <ErrorBox error={[queue.error, jobs.error, act.error].find((e) => e && !notReady(e)) ?? null} />
       {queue.loading ? <Loading /> : qd && <>
         <div className="mb-6 grid grid-cols-2 gap-4 lg:grid-cols-4">
           <StatTile label="ClusterQueue" value={<code className="text-base">{qd.cluster_queue}</code>} note={`LocalQueue ${qd.local_queue} in ${qd.namespace}`} />
@@ -48,7 +51,7 @@ export default function Queues() {
           </Section>}
         </div>
       </>}
-      <Section title="Waiting and running" actions={<Button variant="secondary" onClick={() => act.run(async () => setYaml(await apiText(`/v1/workloads/queue/manifests${q}`)))}>Show Kueue manifests</Button>}>
+      <Section title="Waiting and running" actions={<Button variant="secondary" disabled={!!wait} onClick={() => act.run(async () => setYaml(await apiText(`/v1/workloads/queue/manifests${q}`)))}>Show Kueue manifests</Button>}>
         {jobs.loading ? <Loading /> : <Table rows={waiting} caption="Queue" empty="The queue is empty." columns={[
           { label: "Job", render: (j) => j.name }, { label: "Priority", render: (j) => j.priority_class },
           { label: "GPUs", render: (j) => j.gpus, align: "right" }, { label: "Status", render: (j) => <Badge value={j.status} /> },

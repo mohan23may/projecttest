@@ -16,7 +16,7 @@ reconciles every organisation. Run it once a day, e.g. from a Kubernetes CronJob
 """
 from collections import defaultdict
 from datetime import date, datetime, time as dtime, timedelta, timezone
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -35,6 +35,21 @@ def _pct(a: Decimal, b: Decimal) -> float:
     if a == b:
         return 0.0
     return float(abs(a - b) / max(abs(a), abs(b)) * 100)
+
+
+CENT = Decimal("0.01")
+
+
+def cents(x) -> Decimal:
+    """An amount as shown: half up to the cent."""
+    return Decimal(str(x)).quantize(CENT, ROUND_HALF_UP)
+
+
+def within(ours, theirs, tolerance: float) -> tuple[float, bool]:
+    """The one tolerance rule of the reconciliation and the invoice check: the difference as a share of the larger
+    value, within `tolerance` percent (RECONCILE_TOLERANCE_PCT). Returns (difference %, within)."""
+    pct = _pct(Decimal(str(ours)), Decimal(str(theirs)))
+    return pct, pct <= tolerance
 
 
 def _ledger_events(db: Session, org_id: str, start: datetime, end: datetime) -> list[core.UsageEvent]:
@@ -66,9 +81,8 @@ def shadow_invoice(db: Session, org_id: str, start: datetime, end: datetime) -> 
 
 def _item(name: str, ours, theirs, tolerance: float) -> dict:
     ours, theirs = Decimal(str(ours)), Decimal(str(theirs))
-    pct = _pct(ours, theirs)
-    return {"key": name, "ledger": str(ours), "other": str(theirs), "difference_pct": round(pct, 4),
-            "within_tolerance": pct <= tolerance}
+    pct, ok = within(ours, theirs, tolerance)
+    return {"key": name, "ledger": str(ours), "other": str(theirs), "difference_pct": round(pct, 4), "within_tolerance": ok}
 
 
 def reconcile(db: Session, billing, org: core.Organisation, start: datetime, end: datetime,
@@ -146,17 +160,22 @@ def run_daily(db: Session, metering, billing, day: date | None = None, org_ids: 
 
 
 def invoice_check(db: Session, billing, org: core.Organisation, start: datetime, end: datetime) -> dict:
-    """E9: the customer's usage view (GET /v1/usage for every project) against the billing platform's invoice."""
+    """E9: the customer's usage view (GET /v1/usage for every project) against the billing platform's invoice.
+    Both totals are compared as shown, rounded to the cent, and on the reconciliation's tolerance rule (`within`), so
+    the check and the daily reconciliation agree."""
+    tolerance = config.RECONCILE_TOLERANCE_PCT
     projects = set(db.scalars(select(core.Project.id).where(core.Project.organisation_id == org.id)))
     rep = usage_svc.report(db, org, projects, start, end)
-    console_total = Decimal(str(rep["totals"]["amount"] or 0))
+    console_total = cents(rep["totals"]["amount"] or 0)
     invoice = billing.issue_invoice(org.id, start, end)
-    invoice_total = Decimal(invoice["total"])
+    invoice_total = cents(invoice["total"])
     diff = abs(console_total - invoice_total)
+    pct, ok = within(console_total, invoice_total, tolerance)
     return {"organisation_id": org.id, "period_start": start.isoformat(), "period_end": end.isoformat(),
             "console_total": float(console_total), "invoice_total": float(invoice_total), "invoice_id": invoice["invoice_id"],
-            "difference": float(diff), "matches": diff <= Decimal("0.01"),
-            "pending_lines": rep["totals"]["pending_lines"]}
+            "difference": float(diff), "difference_pct": round(pct, 4), "tolerance_pct": tolerance,
+            "tolerance_amount": float(cents(max(console_total, invoice_total) * Decimal(str(tolerance)) / 100)),
+            "matches": ok, "pending_lines": rep["totals"]["pending_lines"]}
 
 
 if __name__ == "__main__":

@@ -271,3 +271,34 @@ def test_allocation_records_are_per_tenant(client, cycle):
     with SessionLocal() as db:
         orgs = set(db.scalars(select(pm.Allocation.organisation_id)))
     assert orgs == {cycle["org"]}
+
+
+def test_invoice_check_rounds_like_the_screen_and_uses_the_reconciliation_rule(client, monkeypatch):
+    """3.745 shown as 3.75 against an invoice of 3.74: a one-cent rounding gap is within the 0.5% tolerance, the same
+    rule the daily reconciliation uses; a gap over the tolerance is a mismatch in both."""
+    from datetime import datetime, timezone
+    from types import SimpleNamespace
+
+    from app import config
+    from app.products.platform import reconciliation as rc
+
+    class Billing:
+        total = "3.74"
+
+        def issue_invoice(self, org_id, start, end):
+            return {"invoice_id": "inv-1", "total": self.total}
+
+    usage = {"totals": {"amount": 3.745, "pending_lines": 0}}
+    monkeypatch.setattr(rc.usage_svc, "report", lambda *a, **k: usage)
+    start, end = datetime(2026, 11, 1, tzinfo=timezone.utc), datetime(2026, 12, 1, tzinfo=timezone.utc)
+    with SessionLocal() as db:
+        org = SimpleNamespace(id="org-x")
+        b = Billing()
+        c = rc.invoice_check(db, b, org, start, end)
+        assert (c["console_total"], c["invoice_total"], c["difference"]) == (3.75, 3.74, 0.01)
+        assert c["matches"] is True and c["tolerance_pct"] == config.RECONCILE_TOLERANCE_PCT == 0.5
+        assert c["difference_pct"] == round(rc.within(3.75, 3.74, 0.5)[0], 4) and c["tolerance_amount"] == 0.02
+        assert rc._item("x", Decimal("3.75"), Decimal("3.74"), 0.5)["within_tolerance"] is True
+        b.total = "3.70"                                                   # 1.3%: outside the rule in both
+        c = rc.invoice_check(db, b, org, start, end)
+        assert c["matches"] is False and rc._item("x", Decimal("3.75"), Decimal("3.70"), 0.5)["within_tolerance"] is False

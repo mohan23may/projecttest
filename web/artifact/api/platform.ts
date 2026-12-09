@@ -139,11 +139,11 @@ function cTick(ext: string, c: Cl) {
     for (const i of c.incidents) if (i.kind === "region_outage" && i.recovered_at === null) i.recovered_at = t;
   }
 }
-function cStatus(ext: string): Row {
+export function cStatus(ext: string): Row {
   const c = clusters().clusters[ext];
   if (!c) return { status: "deleted" };
   if (c.status !== "deleted") cTick(ext, c);
-  return { status: c.status, version: c.version, previous_version: c.previous_version, nodes: Object.keys(c.nodes).length,
+  return { status: c.status, version: c.version, previous_version: c.previous_version, busy_until: c.op ? c.op.until : null, nodes: Object.keys(c.nodes).length,
     failed_nodes: Object.values(c.nodes).filter((v) => v !== null).length, region: c.region, control_plane_region: c.control_plane_region,
     incidents: c.incidents.map((i: Row) => ({ ...i })) };
 }
@@ -363,18 +363,33 @@ function preempt(victims: Row[]) {
 
 // ------------------------------------------------------------------ views
 
-function clusterOut(c: Row, d: Row, live: Row | null = null) {
+export const BUSY = ["provisioning", "scaling", "upgrading", "rolling_back", "failing_over"];
+
+function clusterOut(c: Row, d: Row, live: Row | null = null, incidents = true) {
   const out: Row = { id: c.id, name: c.name, type: c.type, shape: d.shape, sku_id: d.sku_id, gpu_type: c.gpu_type, nodes: d.node_count,
     gpus: d.node_count * d.gpus_per_node, status: c.status, version: d.version, previous_version: d.previous_version, region: d.region,
     control_plane_region: d.control_plane_region, project_id: d.project_id, created_by: d.created_by, created_at: iso(d.created_at),
-    deleted_at: iso(d.deleted_at) };
-  if (live) {
+    deleted_at: iso(d.deleted_at), ready_in_seconds: null };
+  if (live && live.busy_until != null && BUSY.includes(c.status)) out.ready_in_seconds = Math.max(0, Math.ceil(live.busy_until - now()));
+  if (live && incidents) {
     out.incidents = (live.incidents ?? []).map((i: Row) => ({ ...i, detected_at: A.pyIso(i.detected_at),
       recovered_at: i.recovered_at ? A.pyIso(i.recovered_at) : null, recovery_seconds: i.recovered_at ? i.recovered_at - i.detected_at : null }));
     out.failed_nodes = live.failed_nodes ?? 0;
   }
   return out;
 }
+
+// A cluster's state from the ClusterAdapter (refreshed into the row for a managed cluster) and the seconds until the
+// operation under way ends (routes.py readiness).
+export function readiness(c: Row): [string, number | null] {
+  const d = find("platform_clusters", (x) => x.cluster_id === c.id && x.organisation_id === c.organisation_id);
+  if (!d || c.status === "deleted") return [c.status, null];
+  const live = refresh(c, d);
+  if (live.busy_until == null || !BUSY.includes(c.status)) return [c.status, null];
+  return [c.status, Math.max(0, Math.ceil(live.busy_until - now()))];
+}
+
+export const etaText = (seconds: number | null) => (seconds === null ? "" : `ready in about ${Math.max(1, Math.ceil(seconds / 60))} min`);
 
 export function refresh(c: Row, d: Row): Row {
   const live = cStatus(d.external_id);
@@ -435,9 +450,13 @@ function shadowInvoice(orgId: string, start: number, end: number) {
     pending_events: Object.values(bySku).reduce((n, r) => n + r.pending_events, 0) };
 }
 
+// The one tolerance rule of the reconciliation and the invoice check (reconciliation.py within).
+const within = (ours: number, theirs: number): [number, boolean] => { const p = pct(ours, theirs); return [p, p <= TOLERANCE]; };
+const cents = (x: number) => Math.floor(Math.abs(x) * 100 + 0.5 + 1e-9) / 100 * Math.sign(x || 1);
+
 const item = (key: string, ours: number, theirs: number) => {
-  const p = pct(ours, theirs);
-  return { key, ledger: dec(ours), other: dec(theirs), difference_pct: round(p, 4), within_tolerance: p <= TOLERANCE } as Row;
+  const [p, ok] = within(ours, theirs);
+  return { key, ledger: dec(ours), other: dec(theirs), difference_pct: round(p, 4), within_tolerance: ok } as Row;
 };
 
 function reconcileOrg(org: Row, start: number, end: number): Row {
@@ -478,12 +497,14 @@ function runDaily(day: number | null = null, orgIds: string[] | null = null, sta
 function invoiceCheck(org: Row, start: number, end: number) {
   const projects = new Set(where("projects", (p) => p.organisation_id === org.id).map((p) => p.id));
   const rep = Sv.usageReport(org, projects, start, end);
-  const consoleTotal = Number(rep.totals.amount ?? 0);
+  const consoleTotal = cents(Number(rep.totals.amount ?? 0));
   const invoice = issueInvoice(org.id, start, end);
-  const invoiceTotal = Number(invoice.total);
-  const diff = Math.abs(consoleTotal - invoiceTotal);
+  const invoiceTotal = cents(Number(invoice.total));
+  const diff = cents(Math.abs(consoleTotal - invoiceTotal));
+  const [p, ok] = within(consoleTotal, invoiceTotal);
   return { organisation_id: org.id, period_start: A.pyIso(start), period_end: A.pyIso(end), console_total: consoleTotal, invoice_total: invoiceTotal,
-    invoice_id: invoice.invoice_id, difference: diff, matches: diff <= 0.01, pending_lines: rep.totals.pending_lines };
+    invoice_id: invoice.invoice_id, difference: diff, difference_pct: round(p, 4), tolerance_pct: TOLERANCE,
+    tolerance_amount: cents(Math.max(consoleTotal, invoiceTotal) * TOLERANCE / 100), matches: ok, pending_lines: rep.totals.pending_lines };
 }
 
 // ------------------------------------------------------------------ routes
@@ -606,8 +627,8 @@ export function register(R: Router) {
     const out: Row[] = [];
     for (const d of where("platform_clusters", (x) => x.organisation_id === u.organisation_id && x.project_id === project.id).sort((a, b) => a.created_at - b.created_at)) {
       const c = byId("clusters", d.cluster_id)!;
-      if (c.status !== "deleted") refresh(c, d);
-      if (incl || c.status !== "deleted") out.push(clusterOut(c, d));
+      const live = c.status !== "deleted" ? refresh(c, d) : null;
+      if (incl || c.status !== "deleted") out.push(clusterOut(c, d, live, false));
     }
     return { items: out };
   });

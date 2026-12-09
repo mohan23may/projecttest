@@ -175,3 +175,22 @@ def test_rafay_cluster_adapter_is_not_built(monkeypatch):
     monkeypatch.setattr(pa, "_clusters", None)
     with pytest.raises(NotImplementedError, match="Rafay"):
         pa.get_clusters().create("o", "c", {})
+
+
+def test_a_provisioning_cluster_says_when_it_will_be_ready(client, clock):
+    """Workloads on a cluster still provisioning answer with the time left, not a bare 'not ready'; the list shows it."""
+    from .workloads_support import entitle
+    entitle(client, ADMIN)
+    p = bank_project(client, services=("k8s", "jobs"), name="queues")
+    c = make_cluster(client, p, name="q-k8s")
+    assert c["status"] == "provisioning"
+    listed = client.get("/v1/platform/clusters", params=q(p), headers=ADMIN).json()["items"]
+    assert [(x["name"], x["status"], x["ready_in_seconds"]) for x in listed] == [("q-k8s", "provisioning", 30)]
+    clock.t += 10
+    r = client.get("/v1/workloads/queue/manifests", params=q(p), headers=DEV)
+    assert r.status_code == 409 and err(r) == "cluster_not_ready"
+    assert r.json()["error"]["message"] == "Cluster q-k8s is still provisioning; ready in about 1 min. Try again when it is ready."
+    clock.t += 30
+    assert client.get("/v1/workloads/queue/manifests", params=q(p), headers=DEV).status_code == 200
+    assert get_cluster(client, p, c)["ready_in_seconds"] is None
+    assert client.get("/v1/platform/clusters", params=q(p), headers=OTHER).status_code in (403, 404)

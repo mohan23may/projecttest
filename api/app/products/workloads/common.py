@@ -45,7 +45,15 @@ def attached_kubernetes(db: Session, project: models.Project, cluster_id: str | 
     if cluster.type != "kubernetes":
         perm.deny("invalid_request", "This needs a Kubernetes cluster", 422)
     if cluster.status != "ready":
-        perm.deny("cluster_not_ready", f"Cluster {cluster.name} is {cluster.status}", 409)
+        # A managed cluster's row is refreshed from the ClusterAdapter only when it is read: read it now.
+        from ..platform.routes import BUSY, eta_text, readiness
+        status, eta = readiness(db, cluster)
+        if status in BUSY:
+            when = eta_text(eta)
+            perm.deny("cluster_not_ready", f"Cluster {cluster.name} is still {status.replace('_', ' ')}"
+                      + (f"; {when}" if when else "") + ". Try again when it is ready.", 409)
+        if status != "ready":
+            perm.deny("cluster_not_ready", f"Cluster {cluster.name} is {status.replace('_', ' ')}", 409)
     return cluster, namespace
 
 

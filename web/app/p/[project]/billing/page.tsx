@@ -38,7 +38,10 @@ export default function Billing() {
         <StatTile label="Console total" value={money(c.console_total, cur)} note="From the usage ledger" />
         <StatTile label="Invoice total" value={c.invoice_total === null ? "–" : money(c.invoice_total, cur)} note={c.invoice_id ?? "No invoice for this period"} />
         <StatTile label="Difference" value={c.difference === null ? "–" : money(c.difference, cur)} note={c.pending_lines ? `${c.pending_lines} lines not yet rated` : "All lines rated"} />
-        <StatTile label="Check" value={<Badge value={c.matches ? "matched" : "mismatch"} />} note="Usage view against the invoice (E9)" />
+        <div data-testid="invoice-check" title={c.tolerance_pct != null ? `Totals compared as shown, to the cent. Within tolerance when the difference is at most ${c.tolerance_pct}% of the larger total` +
+          `${c.tolerance_amount != null ? ` (${money(c.tolerance_amount, cur)} here)` : ""}: the same rule as the daily reconciliation.` : undefined}>
+          <StatTile label="Check" value={<Badge value={c.matches ? "matched" : "mismatch"} label={c.matches ? "within tolerance" : "mismatch"} />}
+            note={c.tolerance_pct != null ? `Tolerance ${c.tolerance_pct}%${c.difference_pct != null ? ` · difference ${c.difference_pct.toFixed(2)}%` : ""}` : "Usage view against the invoice (E9)"} /></div>
       </div>}
       <Section title="Shadow invoice">
         {shadow.loading ? <Loading /> : <Table rows={shadow.data?.lines ?? []} caption="Shadow invoice" empty="No usage in this period." columns={[
