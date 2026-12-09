@@ -12,7 +12,7 @@ It was recorded on the in-browser build (`web/artifact/dist`, built from `d955e9
 simulated back ends, so GPUs, clusters, prices, usage and partner systems are all simulated, and the data is the build's
 Harbour Bank sample (a fictitious bank). The in-browser build runs the deterministic planner (`mock`) only; the
 gateway mode, where a model words the plan, is mentioned in the narration but not shown. The voice is generated offline
-with Piper (en_US lessac voice).
+with Piper (en_US lessac voice, high-quality model) without clipping, and mixed to -16 LUFS with peaks below -3 dBFS (AAC 192 kbit/s, 48 kHz). A few clips are sped up by at most 4% so the voice stays in step with the screen.
 
 The simulated metering adds GPU-hours as the clock moves, so the page clock was held at the moment of loading for the
 recording (Playwright's fixed time; timers keep running). Before recording, the script asked the in-page API for the
