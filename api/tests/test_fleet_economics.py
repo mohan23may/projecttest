@@ -43,7 +43,19 @@ def traffic(client, fleet):
     return {"endpoint": ep, "usage": usage}
 
 
-def test_tokens_per_deployment_and_serverless_model(client, fleet, traffic):
+def test_too_little_traffic_is_not_compared(client, fleet, traffic):
+    """A dedicated GPU that served a few hundred tokens would read as a huge cost per million: the row says there is
+    too little traffic to compare and names no cheaper option. The figure stays in the row for a tooltip."""
+    from app.products.fleet import views
+    rows = {x["kind"]: x for x in client.get("/v1/utilisation/tokens", params=q(fleet["project"]), headers=ADMIN).json()["items"]}
+    d = rows["dedicated"]
+    assert d["output_tokens"] < views.MIN_COMPARE_OUTPUT_TOKENS == d["min_output_tokens"]
+    assert d["comparable"] is False and d["cheaper"] is None and d["cost_per_million_tokens"] is not None
+
+
+def test_tokens_per_deployment_and_serverless_model(client, fleet, traffic, monkeypatch):
+    from app.products.fleet import views
+    monkeypatch.setattr(views, "MIN_COMPARE_OUTPUT_TOKENS", 1)       # compare even this small amount of traffic
     r = client.get("/v1/utilisation/tokens", params=q(fleet["project"]), headers=ADMIN)
     assert r.status_code == 200, r.text
     rows = {x["kind"]: x for x in r.json()["items"]}
@@ -53,7 +65,7 @@ def test_tokens_per_deployment_and_serverless_model(client, fleet, traffic):
     assert d["tokens_per_gpu_hour"] == round(out / d["gpu_hours"]) or abs(d["tokens_per_gpu_hour"] - out / d["gpu_hours"]) < 1
     assert Decimal(d["cost_per_million_tokens"]) == (Decimal(d["cost"]) / out * 1_000_000).quantize(Decimal("0.01")) or \
         abs(Decimal(d["cost_per_million_tokens"]) - Decimal(d["cost"]) / out * 1_000_000) < Decimal("0.02")
-    assert d["serverless_model"] == "llama-3.1-8b-instruct" and d["cheaper"] == "serverless"
+    assert d["serverless_model"] == "llama-3.1-8b-instruct" and d["cheaper"] == "serverless" and d["comparable"] is True
     assert Decimal(d["serverless_cost_same_tokens"]) < Decimal(d["cost"])
     su = traffic["usage"]["serverless"]
     assert s["name"] == "llama-3.1-8b-instruct" and s["requests"] == 12

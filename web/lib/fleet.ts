@@ -25,7 +25,7 @@ export type ResourceDetail = { resource: UtilResource; days: number; window: { s
 
 export type TokenRow = { name: string; kind: string; gpu_type: string | null; gpus: number | null; gpu_hours: number | null; requests: number;
   input_tokens: number; cached_tokens: number; output_tokens: number; tokens_per_gpu_hour: number | null; output_tokens_per_sec_per_gpu: number | null;
-  cost: string; cost_per_million_tokens: string | null; serverless_cost_same_tokens: string | null; cheaper: "dedicated" | "serverless" | null;
+  cost: string; cost_per_million_tokens: string | null; serverless_cost_same_tokens: string | null; cheaper: "dedicated" | "serverless" | null; comparable?: boolean; min_output_tokens?: number;
   id: string; href_kind: string; model: string | null; serverless_model: string | null };
 export type Tokens = { project_id: string; days: number; currency: string; items: TokenRow[] };
 

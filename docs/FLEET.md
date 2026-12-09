@@ -67,7 +67,10 @@ A `recommendation` has a `code`, `severity`, `message` and `link`. A `move_to_se
 
 **Tokens row:** `name`, `kind`, `gpu_type`, `gpus`, `gpu_hours`, `requests`, `input_tokens`, `cached_tokens`,
 `output_tokens`, `tokens_per_gpu_hour`, `output_tokens_per_sec_per_gpu`, `cost`, `cost_per_million_tokens`,
-`serverless_cost_same_tokens`, `cheaper`, `id`, `href_kind`, `model` and `serverless_model`.
+`serverless_cost_same_tokens`, `cheaper`, `comparable`, `min_output_tokens`, `id`, `href_kind`, `model` and
+`serverless_model`. A row is `comparable` from `min_output_tokens` (100,000) output tokens in the window; below that,
+`cheaper` is null and the console shows "Too little traffic to compare" with the token count, and the cost per million
+tokens only in a tooltip (a dedicated GPU with almost no traffic has an alarming but meaningless figure).
 
 **Token economics row** (per pool or per model): `gpu_hours_available`, `gpu_hours_serving`, `utilisation_pct`,
 `input_tokens`, `cached_tokens`, `output_tokens`, `tokens`, `tokens_per_gpu_hour`, `tokens_per_sec_per_gpu`,

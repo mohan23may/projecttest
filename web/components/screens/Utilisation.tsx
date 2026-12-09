@@ -144,7 +144,10 @@ export function TokenEconomics() {
                     <td className="px-4 py-3 text-right tabular">{compact(r.output_tokens)}
                       <p className="whitespace-nowrap text-xs text-muted">in {compact(r.input_tokens)} · cached {compact(r.cached_tokens)}</p></td>
                     <td className="px-4 py-3 text-right tabular">{r.tokens_per_gpu_hour === null ? "–" : compact(r.tokens_per_gpu_hour)}</td>
-                    <td className="px-4 py-3 text-right tabular">{usd(r.cost_per_million_tokens)}<p className="whitespace-nowrap text-xs text-muted">{usd(r.cost)} in all</p></td>
+                    <td className="px-4 py-3 text-right tabular" data-testid="token-cost-per-million">{r.comparable === false
+                      ? <span title={`${usd(r.cost_per_million_tokens)} per million output tokens from ${compact(r.output_tokens)} tokens. A comparison needs at least ${compact(r.min_output_tokens ?? 0)} output tokens in the window.`}
+                        className="text-xs text-muted">Too little traffic to compare<span className="block">{compact(r.output_tokens)} output tokens</span></span>
+                      : usd(r.cost_per_million_tokens)}<p className="whitespace-nowrap text-xs text-muted">{usd(r.cost)} in all</p></td>
                     <td className="px-4 py-3 text-right tabular">{r.serverless_cost_same_tokens === null ? "–" : <>{usd(r.serverless_cost_same_tokens)}
                       {r.serverless_model && <p className="text-xs text-muted">{r.serverless_model}</p>}</>}</td>
                     <td className="px-4 py-3 text-right">{r.cheaper ? <Badge value={r.cheaper} tone={r.cheaper === "serverless" ? "warn" : "ok"} /> : <span className="text-xs text-muted">–</span>}</td>

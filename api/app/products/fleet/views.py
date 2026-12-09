@@ -215,13 +215,19 @@ def _rate(org_id: str, sku_prefix: str | None, rec: dict) -> Decimal:
     return total
 
 
+# Under this many output tokens in the window a cost per million tokens is mostly idle GPU time divided by a handful of
+# tokens: the row says "too little traffic to compare" and leaves out the comparison with serverless.
+MIN_COMPARE_OUTPUT_TOKENS = 100_000
+
+
 def _token_row(name, kind, gpu_type, gpus, gpu_hours, busy, recs, cost, serverless) -> dict:
     i, c, o = token_totals(recs)
+    comparable = o >= MIN_COMPARE_OUTPUT_TOKENS
     tph = o / gpu_hours if gpu_hours else None
     tps = o / (busy * 3600) if busy else None
     cpm = cost / (Decimal(o) / MILLION) if o else None
     cheaper = None
-    if serverless is not None and o and kind != "serverless":
+    if serverless is not None and comparable and kind != "serverless":
         cheaper = "dedicated" if cost <= serverless else "serverless"
     return {"name": name, "kind": kind, "gpu_type": gpu_type, "gpus": gpus, "gpu_hours": _f(gpu_hours, 2) if gpu_hours is not None else None,
             "requests": len(recs), "input_tokens": i, "cached_tokens": c, "output_tokens": o,
@@ -229,7 +235,8 @@ def _token_row(name, kind, gpu_type, gpus, gpu_hours, busy, recs, cost, serverle
             "output_tokens_per_sec_per_gpu": _f(tps, 1) if tps is not None else None,
             "cost": _money_fine(cost) if kind == "serverless" else _money(cost),
             "cost_per_million_tokens": _money(cpm) if cpm is not None else None,
-            "serverless_cost_same_tokens": _money_fine(serverless) if serverless is not None else None, "cheaper": cheaper}
+            "serverless_cost_same_tokens": _money_fine(serverless) if serverless is not None else None, "cheaper": cheaper,
+            "comparable": comparable, "min_output_tokens": MIN_COMPARE_OUTPUT_TOKENS}
 
 
 def customer_tokens(db: Session, project: core.Project, kinds: set[str], days: int) -> dict:

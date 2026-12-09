@@ -57,32 +57,36 @@ const spec = gpuSpec;
 const TENSOR_SHARE: Record<string, number> = { inference: 0.55, training: 0.7, interactive: 0.3, seeded: 0.45 };
 
 type Target = { kind: string; id: string; gpu_type: string; gpus: number; profile: string; load: Map<number, number> | null;
-  hosts: [string, number[]][]; xid: number };
+  hosts: [string, number[]][]; xid: number; seed?: string };
 type Point = { util: number; sm: number; tensor: number; mem: number; power_w: number; temp_c: number; xid: number };
 
 const telemetry = () => ad("fleet_telemetry", () => ({ overrides: {} as Record<string, Row> }));
 
+// telemetry.py MockTelemetry._key: a training job's level is its own, not the clock's.
+const sid = (t: Target) => t.seed || t.id;
+const hkey = (t: Target, hour: number): number | string => (t.profile === "training" && t.load === null ? "run" : hour);
+
 function demand(t: Target, hour: number): number {
   if (t.load !== null) return t.load.get(hour) ?? 0.0;
-  if (t.profile === "training") return 0.86 + 0.06 * (h(t.id, hour) - 0.5);
-  if (t.profile === "interactive") return 0.06 + 0.08 * h(t.id, hour);
+  if (t.profile === "training") return 0.86 + 0.06 * (h(sid(t), hkey(t, hour)) - 0.5);
+  if (t.profile === "interactive") return 0.06 + 0.08 * h(sid(t), hour);
   const level = 0.08 + 0.8 * h("level", t.id);
   const day = 0.8 + 0.2 * Math.sin((2 * Math.PI * ((Math.floor(hour / HOUR) % 24) - 6)) / 24);
-  return clip(level * day + 0.04 * (h(t.id, hour) - 0.5));
+  return clip(level * day + 0.04 * (h(sid(t), hour) - 0.5));
 }
 
 function point(t: Target, hour: number, salt = ""): Point {
   const o = telemetry().overrides[t.id] ?? {};
   const s = spec(t.gpu_type);
-  let sm = "sm" in o ? o.sm : clip(0.01 + 0.99 * demand(t, hour) * (1 + 0.04 * (h(t.id, hour, "sm") - 0.5)));
-  if (salt) sm = clip(sm * (1 + 0.12 * (h(t.id, hour, salt) - 0.5)));
+  let sm = "sm" in o ? o.sm : clip(0.01 + 0.99 * demand(t, hour) * (1 + 0.04 * (h(sid(t), hkey(t, hour), "sm") - 0.5)));
+  if (salt) sm = clip(sm * (1 + 0.12 * (h(sid(t), hkey(t, hour), salt) - 0.5)));
   const util = sm > 0.02 ? clip(sm * 1.3 + 0.03) : sm;
   const tensor = sm * (TENSOR_SHARE[t.profile] ?? 0.45);
   let mem: number;
   if ("mem" in o) mem = o.mem;
-  else if (t.profile === "inference") mem = 0.86 + 0.02 * h(t.id, "mem");
-  else if (t.profile === "training") mem = 0.55 + 0.3 * h(t.id, "mem");
-  else if (t.profile === "interactive") mem = 0.2 + 0.15 * h(t.id, "mem");
+  else if (t.profile === "inference") mem = 0.86 + 0.02 * h(sid(t), "mem");
+  else if (t.profile === "training") mem = 0.55 + 0.3 * h(sid(t), "mem");
+  else if (t.profile === "interactive") mem = 0.2 + 0.15 * h(sid(t), "mem");
   else mem = clip(0.1 + 0.65 * sm);
   const power = s.idle_w + (s.tdp_w - s.idle_w) * clip(0.15 * util + 0.85 * sm);
   const temp = 30 + (45 * power) / s.tdp_w + (o.temp_add ?? 0);
@@ -122,8 +126,8 @@ function gpusNow(t: Target, at: number): Row[] {
 
 // A training job's GPUs as the TelemetryAdapter reads them (finetuning/measures.py telemetry_for): hourly points over
 // [start, end) and the per-GPU samples at `at`.
-export function trainingTelemetry(jobId: string, gpuType: string, gpus: number, start: number, end: number, at: number): { series: Point[]; gpus: Row[] } {
-  const t: Target = { kind: "training_job", id: jobId, gpu_type: gpuType, gpus, profile: "training", load: null, hosts: [], xid: 0 };
+export function trainingTelemetry(jobId: string, gpuType: string, gpus: number, start: number, end: number, at: number, seed = ""): { series: Point[]; gpus: Row[] } {
+  const t: Target = { kind: "training_job", id: jobId, gpu_type: gpuType, gpus, profile: "training", load: null, hosts: [], xid: 0, seed };
   return { series: Array.from(series(t, start, end).values()), gpus: gpusNow(t, at) };
 }
 
@@ -573,18 +577,22 @@ function rate(orgId: string, prefix: string | null, rec: Row): number {
   return total;
 }
 
+// views.py MIN_COMPARE_OUTPUT_TOKENS: under this, a cost per million tokens is mostly idle GPU time.
+const MIN_COMPARE_OUTPUT_TOKENS = 100_000;
+
 function tokenRow(name: string, kind: string, gpu: string | null, gpus: number | null, gh: number | null, busy: number | null, recs: Row[], cost: number,
                   serverless: number | null): Row {
   const [i, c, o] = tokenTotals(recs);
   const tph = gh ? o / gh : null;
   const tps = busy ? o / (busy * 3600) : null;
   const cpm = o ? cost / (o / 1e6) : null;
+  const comparable = o >= MIN_COMPARE_OUTPUT_TOKENS;
   let cheaper: string | null = null;
-  if (serverless !== null && o && kind !== "serverless") cheaper = cost <= serverless ? "dedicated" : "serverless";
+  if (serverless !== null && comparable && kind !== "serverless") cheaper = cost <= serverless ? "dedicated" : "serverless";
   return { name, kind, gpu_type: gpu, gpus, gpu_hours: gh !== null ? f(gh, 2) : null, requests: recs.length, input_tokens: i, cached_tokens: c,
     output_tokens: o, tokens_per_gpu_hour: tph !== null ? Math.round(tph) : null, output_tokens_per_sec_per_gpu: tps !== null ? f(tps, 1) : null,
     cost: kind === "serverless" ? moneyFine(cost) : money(cost), cost_per_million_tokens: cpm !== null ? money(cpm) : null,
-    serverless_cost_same_tokens: serverless !== null ? moneyFine(serverless) : null, cheaper };
+    serverless_cost_same_tokens: serverless !== null ? moneyFine(serverless) : null, cheaper, comparable, min_output_tokens: MIN_COMPARE_OUTPUT_TOKENS };
 }
 
 function customerTokens(project: Row, kinds: Set<string>, days: number): Row {
