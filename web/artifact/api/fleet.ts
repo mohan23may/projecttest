@@ -8,6 +8,7 @@
 import * as A from "./adapters";
 import { def, deny, int, iso, num, obj, opt, Req, Router, Row, round, str, uuid } from "./core";
 import { GPU_SPEED, paramsFrom, replicaTps } from "./deploy";
+import { gpuSpec } from "./gpus";
 import { sha256 } from "./hash";
 import { CATALOGUE_PROVENANCE, publishedServerless, SERVERLESS } from "./infcatalogue";
 import * as P from "./perm";
@@ -52,13 +53,7 @@ export function hoursOf(start: number, end: number): number[] {
 
 // ------------------------------------------------------------------ telemetry (MockTelemetry)
 
-const GPU_SPECS: Record<string, { memory_gb: number; tdp_w: number; idle_w: number; model: string }> = {
-  H100: { memory_gb: 80, tdp_w: 700, idle_w: 75, model: "NVIDIA H100 80GB HBM3" },
-  H200: { memory_gb: 141, tdp_w: 700, idle_w: 80, model: "NVIDIA H200" },
-  B200: { memory_gb: 180, tdp_w: 1000, idle_w: 140, model: "NVIDIA B200" },
-  L40S: { memory_gb: 48, tdp_w: 350, idle_w: 35, model: "NVIDIA L40S" },
-};
-const spec = (gpu: string) => GPU_SPECS[gpu] ?? { memory_gb: 80, tdp_w: 700, idle_w: 75, model: "NVIDIA GPU" };
+const spec = gpuSpec;
 const TENSOR_SHARE: Record<string, number> = { inference: 0.55, training: 0.7, interactive: 0.3, seeded: 0.45 };
 
 type Target = { kind: string; id: string; gpu_type: string; gpus: number; profile: string; load: Map<number, number> | null;
@@ -123,6 +118,13 @@ function gpusNow(t: Target, at: number): Row[] {
       temp_c: f(p.temp_c), xid_errors: out.length ? 0 : xid });
   }
   return out;
+}
+
+// A training job's GPUs as the TelemetryAdapter reads them (finetuning/measures.py telemetry_for): hourly points over
+// [start, end) and the per-GPU samples at `at`.
+export function trainingTelemetry(jobId: string, gpuType: string, gpus: number, start: number, end: number, at: number): { series: Point[]; gpus: Row[] } {
+  const t: Target = { kind: "training_job", id: jobId, gpu_type: gpuType, gpus, profile: "training", load: null, hosts: [], xid: 0 };
+  return { series: Array.from(series(t, start, end).values()), gpus: gpusNow(t, at) };
 }
 
 // ------------------------------------------------------------------ resources (products/fleet/resources.py)

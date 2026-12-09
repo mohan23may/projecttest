@@ -11,7 +11,10 @@ import { loadAdapterFor } from "./inference";
 import * as P from "./perm";
 import { projectPrefix } from "./routes_core";
 import * as Sv from "./services";
-import { byId, find, insert, where } from "./state";
+import { trainingTelemetry } from "./fleet";
+import { GPU_SPECS } from "./gpus";
+import * as M from "./measures";
+import { byId, find, insert, mclock, where } from "./state";
 import { stamp } from "./time";
 import { ftOut, ftAdvance, NewEndpointIn, toYaml, wlVersionOut } from "./workloads";
 
@@ -192,7 +195,7 @@ export function resolveHp(objective: string, method: string, s: BaseSpec, given:
 // ------------------------------------------------------------------ sizing.py
 
 export const GPU_MEMORY_GB: Row = { H100: 80, H200: 141, B200: 180 };
-const GPU_BF16_TFLOPS: Row = { H100: 989, H200: 989, B200: 2250 };
+const GPU_BF16_TFLOPS: Row = Object.fromEntries(Object.keys(GPU_MEMORY_GB).map((g) => [g, GPU_SPECS[g].bf16_dense_tflops]));   // one catalogue
 const USABLE = 0.85, MFU = 0.35, MAX_GPUS_PER_NODE = 8, MAX_NODES = 8, STARTUP_HOURS = 1 / 6;
 class SizingError extends Error {}
 
@@ -667,6 +670,8 @@ export function plan(project: Row, body: Row, storedReward: Row | null = null): 
   const teacherTokens: [number, number] | null = teacher ? [Math.trunc(rows * avg), Math.trunc(rows * hp.teacher_max_tokens / 2)] : null;
   const estimate = estimateCost(project.organisation_id, body.gpu_type, hours, tokens, teacherTokens);
   estimate.hours = round(hours / gpus, 2);
+  // Wall seconds of optimizer work alone at the sizing MFU (the estimate less its start-up allowance).
+  estimate.compute_seconds = round(Math.max(hours / gpus - STARTUP_HOURS, 0) * 3600, 1);
   return { version, model, spec: s, hyperparams: hp, dataset, validation, reward, teacher, judge,
     sizing: { ...sz, gpu_count: gpus, num_nodes: nodes, gpus_per_node: gpn }, rows, total_steps: steps, estimate };
 }
@@ -700,7 +705,8 @@ export function launch(project: Row, u: Row, body: Row, resume: Row | null = nul
     return { objective: body.objective, dataset_kind: OBJECTIVES[body.objective].dataset_format, validation_uri: p.validation ? p.validation.uri : null,
       validation_split: body.validation_split, reward, teacher_model: p.teacher, num_nodes: sz.num_nodes, resume_from: resume ? resume.uri : null,
       resume_step: resume ? resume.step : 0, total_steps: Math.max(p.total_steps, resume ? resume.step + 1 : 0), namespace: namespaceOf(project),
-      queue: "default", template: p.spec.template, run_dir: runDir, params_b: p.spec.params_b };
+      queue: "default", template: p.spec.template, run_dir: runDir, params_b: p.spec.params_b,
+      training_tokens: Math.trunc(p.estimate.training_tokens || 0), training_seconds: Number(p.estimate.compute_seconds || 0) };
   };
   let job: Row;
   try {
@@ -809,6 +815,34 @@ const WeightsImportIn = obj({ name: str({ min: 2, max: 64, pattern: NAMEPAT }), 
   revision: opt(str({ pattern: "^[0-9a-f]{40}$" })), kind: def(str({ pattern: "^(full|lora)$" }), "full"), licence_id: str({ min: 1, max: 100 }),
   files: { s: list(WeightsFileIn, { max: 200 }), factory: () => [] }, description: opt(str({ max: 300 })) }, { forbid: true });
 
+// ---- training measures (products/workloads/finetuning.py measures, app/finetuning/measures.py)
+
+export function measuresOf(ft: Row): Row {
+  const job = byId("training_jobs", ft.training_job_id)!;
+  const s = specRow(ft);
+  const project = byId("projects", ft.project_id)!;
+  const baseModel = byId("models", byId("model_versions", job.base_model_version_id)!.model_id)!;
+  const base = specFor(project, baseModel);
+  const resume = s && s.resumed_from_checkpoint_id ? byId("wl_checkpoints", s.resumed_from_checkpoint_id) : undefined;
+  const points = metricRows(ft).map((m) => ({ step: m.step, ...m.values }));
+  const now = mclock();
+  let submitted: number | null = null, started: number | null = null, finished: number | null = null;
+  if (job.external_id) {
+    submitted = A.trainSubmittedAt(job.external_id);
+    const st = A.trainStatus(job.external_id);
+    started = st.started_at; finished = st.finished_at;
+  }
+  const running = job.status === "running";
+  const tel = M.telemetryFor((a, b, at) => trainingTelemetry(job.id, job.gpu_type, job.gpu_count, a, b, at), job.gpu_type, started,
+    finished !== null ? finished : now, running);
+  const hp = (s ? s.hyperparams : job.hyperparams) ?? {};
+  const objective = s ? s.objective : "sft";
+  return { fine_tune_id: ft.id, objective, method: ft.method, ...M.compute({ objective, method: ft.method, params_b: base ? base.params_b : 0.0,
+    gpu_type: job.gpu_type, gpus: job.gpu_count, state: job.status, points, first_step: resume ? resume.step : 0, total_steps: s ? s.total_steps : 0,
+    checkpoint_every: hp.checkpoint_every_steps ?? null, submitted, started, finished, now, telemetry: tel,
+    cost_now: actualCost(ft.organisation_id, job.gpu_type, job.gpu_seconds), estimate: s ? s.estimate : null }) };
+}
+
 // ------------------------------------------------------------------ finetune_routes.py
 
 const pid = (r: Req) => r.q("project_id");
@@ -906,6 +940,32 @@ export function register(R: Router) {
     ftAdvance(ft);
     const s = specRow(ft), sr = series(ft);
     return { fine_tune_id: ft.id, objective: s ? s.objective : "sft", total_steps: s ? s.total_steps : 0, keys: Object.keys(sr).sort(), series: sr };
+  });
+  R.get(`${B}/fine-tunes/{fine_tune_id}/measures`, (r) => {
+    const u = P.currentUser(r); const p0 = pid(r); r.check();
+    const project = P.require(u, p0, "read", SVC);
+    const ft = loadFt(project, r.params.fine_tune_id);
+    ftAdvance(ft);
+    return measuresOf(ft);
+  });
+  R.get(`${B}/fine-tuning/compare`, (r) => {
+    const u = P.currentUser(r); const p0 = pid(r); const limit = r.q("limit", int({ ge: 1, le: 50 }), 20); r.check();
+    const project = P.require(u, p0, "read", SVC);
+    const rows = where("wl_fine_tunes", (f) => f.organisation_id === u.organisation_id && f.project_id === project.id)
+      .sort((a, b) => (a.created_at < b.created_at ? 1 : a.created_at > b.created_at ? -1 : a.id < b.id ? -1 : 1)).slice(0, limit);
+    const items = rows.map((ft) => {
+      ftAdvance(ft);
+      const m = measuresOf(ft), o: Row = ftOut(ft);
+      const judge = (o.evaluation.judge ?? {}).results ?? {};
+      return { id: ft.id, output_model_name: o.output_model_name, objective: o.objective, method: o.method, base_model: o.base_model, status: o.status,
+        gpu_type: m.gpu.type, gpu_count: m.gpu.count, created_at: o.created_at, steps: m.throughput.steps, total_steps: m.throughput.total_steps,
+        trained_tokens: m.throughput.trained_tokens, tokens_per_second_per_gpu: m.throughput.tokens_per_second_per_gpu, step_time_s: m.throughput.step_time_s,
+        mfu: m.mfu.value, goodput: m.goodput.value, sm_active: m.telemetry.sm_active ?? null, memory_used: m.telemetry.memory_used ?? null,
+        cost_so_far: m.cost.so_far, currency: m.cost.currency, cost_per_million_training_tokens: m.cost.per_million_training_tokens,
+        held_out_loss: o.evaluation.held_out_loss, judge_win_rate: judge.win_rate ?? null, insights: m.insights.map((i: Row) => i.code) };
+    });
+    return { items, measures: ["tokens_per_second_per_gpu", "step_time_s", "mfu", "goodput", "cost_so_far", "cost_per_million_training_tokens",
+      "held_out_loss", "judge_win_rate"] };
   });
   R.get(`${B}/fine-tunes/{fine_tune_id}/checkpoints`, (r) => {
     const u = P.currentUser(r); const p0 = pid(r); r.check();

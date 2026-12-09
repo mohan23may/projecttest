@@ -7,6 +7,7 @@ import { useEffect } from "react";
 import { useProject } from "@/lib/project";
 import { loadJourneys, nextBestStep, progress, useJourneys } from "@/lib/journeys";
 import { helpFor } from "@/lib/help";
+import { measuresFor } from "@/lib/measures";
 import { locate } from "@/lib/nav";
 import { Icon } from "./icons";
 import { LinkButton, StepDot } from "./ui";
@@ -23,6 +24,7 @@ export function GuidePanel({ onClose }: { onClose: () => void }) {
   const next = j.data ? nextBestStep(j.data.journeys) : null;
   const located = locate(rel);
   const help = helpFor(rel.startsWith("/journey") ? rel : located?.entry.href ?? rel);
+  const measures = measuresFor(located?.entry.href ?? rel);
   const title = rel.startsWith("/journey") ? "Journeys" : located?.entry.label ?? "This page";
 
   return (
@@ -79,6 +81,29 @@ export function GuidePanel({ onClose }: { onClose: () => void }) {
             ))}
           </ul>
         </section>
+
+        {measures.length > 0 && (
+          <section aria-labelledby="g-measures">
+            <h3 id="g-measures" className="text-[11px] font-semibold uppercase tracking-wider text-muted">Measures that matter here</h3>
+            <div className="mt-3 space-y-4">
+              {measures.map((w) => (
+                <div key={w.key}>
+                  <p className="text-[13px] font-semibold text-ink">{w.title}</p>
+                  <ul className="mt-1.5 space-y-2">
+                    {w.measures.map((m) => (
+                      <li key={m.name} className="text-xs leading-5">
+                        <p className="flex items-baseline justify-between gap-2"><span className="font-medium text-ink">{m.name}</span>
+                          <span className="shrink-0 text-[11px] text-muted">{m.basis === "programme" ? "programme target" : m.verified ? "industry, verified" : "industry, unverified"}</span></p>
+                        <p className="text-body">{m.target}</p>
+                        <p className="text-muted">{m.formula}. Source: {m.source}{m.ref ? ` (${m.ref})` : ""}.</p>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
       </div>
     </aside>
   );

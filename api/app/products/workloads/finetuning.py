@@ -151,6 +151,8 @@ def plan(db: Session, billing: BillingAdapter, project: models.Project, body, *,
     teacher_tokens = (int(rows * avg), int(rows * hp["teacher_max_tokens"] / 2)) if teacher else None
     estimate = cost.estimate(billing, project.organisation_id, body.gpu_type, hours, tokens, teacher_tokens)
     estimate["hours"] = round(hours / gpus, 2)
+    # Wall seconds of optimizer work alone at the sizing MFU (the estimate less its start-up allowance).
+    estimate["compute_seconds"] = round(max(hours / gpus - sizing.STARTUP_HOURS, 0) * 3600, 1)
     return {"version": version, "model": model, "spec": spec, "hyperparams": hp, "dataset": dataset, "validation": validation,
             "reward": reward, "teacher": teacher, "judge": judge,
             "sizing": {**sz, "gpu_count": gpus, "num_nodes": nodes, "gpus_per_node": gpn}, "rows": rows,
@@ -201,7 +203,9 @@ def launch(db: Session, training: TrainingAdapter, registry: RegistryAdapter, st
                     resume_from=resume.uri if resume else None, resume_step=resume.step if resume else 0,
                     total_steps=max(p["total_steps"], (resume.step + 1) if resume else 0),
                     namespace=namespace_of(db, project), queue=kueue.LOCAL_QUEUE, template=p["spec"].template,
-                    run_dir=run_dir, params_b=p["spec"].params_b)
+                    run_dir=run_dir, params_b=p["spec"].params_b,
+                    training_tokens=int(p["estimate"].get("training_tokens") or 0),
+                    training_seconds=float(p["estimate"].get("compute_seconds") or 0))
 
     args = SimpleNamespace(dataset_id=p["dataset"].id, base_model_version_id=p["version"].id,
                            output_model_name=body.output_model_name, method=body.method, gpu_type=body.gpu_type,
@@ -249,7 +253,9 @@ def job_spec(db: Session, ft: FineTune) -> TrainingJobSpec:
                            resume_from=resume.uri if resume else None, resume_step=resume.step if resume else 0,
                            total_steps=s.total_steps if s else 0, namespace=namespace_of(db, project), queue=kueue.LOCAL_QUEUE,
                            template=base.template if base else "default", run_dir=s.run_dir if s else job.output_uri.rsplit("/", 1)[0],
-                           params_b=base.params_b if base else 0.0)
+                           params_b=base.params_b if base else 0.0,
+                           training_tokens=int(((s.estimate or {}).get("training_tokens") or 0) if s else 0),
+                           training_seconds=float(((s.estimate or {}).get("compute_seconds") or 0) if s else 0))
 
 
 # ---- monitoring ----
@@ -304,6 +310,44 @@ def checkpoints(db: Session, ft: FineTune) -> list[TrainingCheckpoint]:
     return list(db.scalars(select(TrainingCheckpoint).where(TrainingCheckpoint.fine_tune_id == ft.id,
                                                             TrainingCheckpoint.organisation_id == ft.organisation_id)
                            .order_by(TrainingCheckpoint.step)))
+
+
+def measures(db: Session, training: TrainingAdapter, billing: BillingAdapter, telemetry, ft: FineTune) -> dict:
+    """Training measures and insights for one fine-tune (app/finetuning/measures.py, docs/MEASUREMENTS.md)."""
+    from ...finetuning import measures as msr, trainer
+    job = db.get(models.TrainingJob, ft.training_job_id)
+    s = spec_row(db, ft)
+    project = db.get(models.Project, ft.project_id)
+    base_model = db.get(models.Model, db.get(models.ModelVersion, job.base_model_version_id).model_id)
+    base = spec_for(db, project, base_model)
+    resume = db.get(TrainingCheckpoint, s.resumed_from_checkpoint_id) if s and s.resumed_from_checkpoint_id else None
+    points = [{"step": step, **vals} for step, vals in
+              ((r.step, r.values) for r in db.scalars(select(TrainingMetric).where(
+                  TrainingMetric.fine_tune_id == ft.id, TrainingMetric.organisation_id == ft.organisation_id)
+                  .order_by(TrainingMetric.step)))]
+    now = training.clock() if hasattr(training, "clock") else datetime.now(timezone.utc).timestamp()
+    submitted = started = finished = None
+    if job.external_id:
+        try:
+            submitted = training.submitted_at(job.external_id)
+            st = training.status(job.external_id)
+            started, finished = st.started_at, st.finished_at
+        except Exception:                      # the training system is unreachable: measures from what is stored
+            started = job.started_at.timestamp() if job.started_at else None
+            finished = job.finished_at.timestamp() if job.finished_at else None
+    running = job.status == "running"
+    pod = trainer.job_name(SimpleNamespace(job_id=job.id))
+    tel = msr.telemetry_for(telemetry, job.id, pod, job.gpu_type, job.gpu_count, started,
+                            finished if finished is not None else now, running)
+    hp = (s.hyperparams if s else job.hyperparams) or {}
+    return {"fine_tune_id": ft.id, "objective": s.objective if s else "sft", "method": ft.method,
+            **msr.compute(objective=s.objective if s else "sft", method=ft.method, params_b=base.params_b if base else 0.0,
+                          gpu_type=job.gpu_type, gpus=job.gpu_count, state=job.status, points=points,
+                          first_step=resume.step if resume else 0, total_steps=s.total_steps if s else 0,
+                          checkpoint_every=hp.get("checkpoint_every_steps"), submitted=submitted, started=started,
+                          finished=finished, now=now, telemetry=tel,
+                          cost_now=cost.actual(billing, ft.organisation_id, job.gpu_type, job.gpu_seconds),
+                          estimate=s.estimate if s else None)}
 
 
 # ---- LLM-as-judge ----

@@ -161,6 +161,11 @@ class KubeTraining:
             out.append(point)
         return out
 
+    def submitted_at(self, external_id: str) -> float | None:
+        """The TrainJob's creation time: it waits suspended in its Kueue LocalQueue until admitted."""
+        obj = self._get(external_id)
+        return _ts(obj["metadata"].get("creationTimestamp")) if obj else None
+
     def checkpoints(self, external_id: str) -> list[dict]:
         run_dir = self._run_dir(external_id)
         if not run_dir:

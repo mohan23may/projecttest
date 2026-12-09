@@ -30,15 +30,27 @@ from .. import config
 
 HOUR = 3600
 
-# Per-GPU facts: memory (GB), board power limit and idle draw (W), DCGM modelName. Sources: NVIDIA H100 SXM5 and H200
-# SXM product briefs (700 W), HGX B200 (1,000 W per GPU), L40S data sheet (350 W, 48 GB).
+# Per-GPU facts: memory (GB), board power limit and idle draw (W), DCGM modelName, and the dense BF16 Tensor Core peak
+# (TFLOPS, without structured sparsity) that model FLOPs utilisation is measured against (docs/MEASUREMENTS.md). This
+# is the one catalogue of these figures; app/finetuning/sizing.py and measures.py read it. Sources: NVIDIA H100 SXM5 and
+# H200 SXM product briefs (700 W; BF16 1,979 TFLOPS "with sparsity", half without), HGX B200 (1,000 W per GPU; 36
+# PFLOPS FP16/BF16 per 8-GPU board), L40S data sheet (350 W, 48 GB). `peak_verified` says whether the dense figure was
+# checked against the vendor's own published text when it was written down.
 GPU_SPECS = {
-    "H100": {"memory_gb": 80, "tdp_w": 700, "idle_w": 75, "model": "NVIDIA H100 80GB HBM3"},
-    "H200": {"memory_gb": 141, "tdp_w": 700, "idle_w": 80, "model": "NVIDIA H200"},
-    "B200": {"memory_gb": 180, "tdp_w": 1000, "idle_w": 140, "model": "NVIDIA B200"},
-    "L40S": {"memory_gb": 48, "tdp_w": 350, "idle_w": 35, "model": "NVIDIA L40S"},
+    "H100": {"memory_gb": 80, "tdp_w": 700, "idle_w": 75, "model": "NVIDIA H100 80GB HBM3", "bf16_dense_tflops": 989,
+             "peak_source": "NVIDIA H100 datasheet: SXM BF16 Tensor Core 1,979 TFLOPS with sparsity, 1/2 without",
+             "peak_verified": True},
+    "H200": {"memory_gb": 141, "tdp_w": 700, "idle_w": 80, "model": "NVIDIA H200", "bf16_dense_tflops": 989,
+             "peak_source": "NVIDIA H200 datasheet: SXM BF16 Tensor Core 1,979 TFLOPS with sparsity, 1/2 without",
+             "peak_verified": True},
+    "B200": {"memory_gb": 180, "tdp_w": 1000, "idle_w": 140, "model": "NVIDIA B200", "bf16_dense_tflops": 2250,
+             "peak_source": "NVIDIA HGX B200: 36 PFLOPS FP16/BF16 per 8 GPUs (sparsity not labelled); 2.25 PFLOPS dense "
+                            "per GPU from Lenovo Press LP2226, not from NVIDIA's own text", "peak_verified": False},
+    "L40S": {"memory_gb": 48, "tdp_w": 350, "idle_w": 35, "model": "NVIDIA L40S", "bf16_dense_tflops": 181,
+             "peak_source": "NVIDIA L40S data sheet, 362 TFLOPS with sparsity (from memory)", "peak_verified": False},
 }
-DEFAULT_SPEC = {"memory_gb": 80, "tdp_w": 700, "idle_w": 75, "model": "NVIDIA GPU"}
+DEFAULT_SPEC = {"memory_gb": 80, "tdp_w": 700, "idle_w": 75, "model": "NVIDIA GPU", "bf16_dense_tflops": None,
+                "peak_source": None, "peak_verified": False}
 
 
 def spec(gpu_type: str) -> dict:

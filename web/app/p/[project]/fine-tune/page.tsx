@@ -5,10 +5,17 @@ import { Hub } from "@/components/Hub";
 import FineTuneList from "@/components/finetune/FineTuneList";
 import LaunchForm from "@/components/finetune/LaunchForm";
 import WeightsImport from "@/components/finetune/WeightsImport";
+import { CompareRuns } from "@/components/finetune/Measures";
+import { useProject } from "@/lib/project";
 import Jobs from "../jobs/page";
 import Training from "../training/page";
 import Experiments from "../experiments/page";
 
+function Compare() {
+  const { project } = useProject();
+  return <CompareRuns projectId={project.id} />;
+}
+
 export default function FineTuneHub() {
-  return <Hub href="/fine-tune" screens={{ "fine-tunes": FineTuneList, new: LaunchForm, weights: WeightsImport, jobs: Jobs, templates: Training, experiments: Experiments }} />;
+  return <Hub href="/fine-tune" screens={{ "fine-tunes": FineTuneList, compare: Compare, new: LaunchForm, weights: WeightsImport, jobs: Jobs, templates: Training, experiments: Experiments }} />;
 }

@@ -61,8 +61,36 @@ export const OBJECTIVE_DATA: Record<string, string> = {
 // Metric keys as chart titles; a chart has one unit and one axis.
 export const METRIC_LABEL: Record<string, string> = { loss: "Training loss", eval_loss: "Held-out loss", learning_rate: "Learning rate",
   grad_norm: "Gradient norm", tokens_per_second: "Tokens per second", reward_mean: "Mean reward", reward_std: "Reward spread (std)",
-  reward_margin: "DPO reward margin", reward_accuracy: "DPO preference accuracy", kl: "KL to the reference model", epoch: "Epoch" };
+  reward_margin: "DPO reward margin", reward_accuracy: "DPO preference accuracy", kl: "KL to the reference model", epoch: "Epoch",
+  step_time_s: "Step time (s)" };
 
 export const bytes = (n: number) => n >= 1e9 ? `${(n / 1e9).toFixed(1)} GB` : n >= 1e6 ? `${(n / 1e6).toFixed(0)} MB` : n >= 1e3 ? `${Math.round(n / 1e3)} kB` : `${n} B`;
 export const sci = (v: number) => (v !== 0 && Math.abs(v) < 0.001 ? v.toExponential(1) : Number.isInteger(v) ? String(v) : Number(v.toPrecision(4)).toString());
 export const strategyLabel = (s: string) => ({ single_gpu: "one GPU", deepspeed_zero3: "DeepSpeed ZeRO-3" } as Record<string, string>)[s] ?? s.replaceAll("_", " ");
+
+// Training measures (GET /v1/workloads/fine-tunes/{id}/measures, docs/MEASUREMENTS.md).
+export type Insight = { code: string; severity: "warn" | "info"; title: string; detail: string;
+  measure: { key: string; label: string; value: number; unit: string }; threshold: { op: string; value: number } };
+export type TrainingMeasures = { state: string;
+  gpu: { type: string; count: number; peak_bf16_dense_tflops: number | null; peak_source: string | null; peak_verified: boolean };
+  throughput: { tokens_per_second: number | null; tokens_per_second_per_gpu: number | null; recent_tokens_per_second: number | null;
+    step_time_s: number | null; trained_tokens: number; steps: number; total_steps: number };
+  mfu: { value: number | null; achieved_tflops_per_gpu: number | null; flops_per_token: string; k: number; params_b: number; formula: string };
+  goodput: { value: number | null; wall_s: number | null; running_s: number | null; productive_s: number | null; queued_s: number | null;
+    startup_s: number | null; checkpoint_s: number | null; saves: number; restart_s: number | null; restarts: number; other_s: number | null };
+  telemetry: { available: boolean; reason?: string; source?: string; sm_active?: number | null; gpu_util?: number | null; tensor_active?: number | null;
+    memory_used?: number | null; memory_used_gb?: number | null; memory_total_gb?: number;
+    gpus?: { index: number; host: string; sm_active_pct: number; mem_used_gb: number; mem_total_gb: number; power_w: number; temp_c: number }[] };
+  eta: { seconds: number | null };
+  cost: { currency: string | null; so_far: number; gpu_hours: number | null; per_million_training_tokens: number | null; estimate_total: number | null;
+    estimate_per_million: number | null; source: string };
+  insights: Insight[] };
+export type CompareRow = { id: string; output_model_name: string | null; objective: string; method: string; base_model: string; status: string;
+  gpu_type: string; gpu_count: number; created_at: string; steps: number; total_steps: number; trained_tokens: number;
+  tokens_per_second_per_gpu: number | null; step_time_s: number | null; mfu: number | null; goodput: number | null; sm_active: number | null;
+  memory_used: number | null; cost_so_far: number; currency: string | null; cost_per_million_training_tokens: number | null;
+  held_out_loss: number | null; judge_win_rate: number | null; insights: string[] };
+// Logged timing keys that feed the measures rather than a curve of their own.
+export const TIMING_KEYS = ["startup_s", "checkpoint_save_s", "restart_s"];
+export const duration = (s: number | null | undefined) => s === null || s === undefined ? "–"
+  : s < 90 ? `${Math.round(s)} s` : s < 5400 ? `${Math.round(s / 60)} min` : s < 172800 ? `${(s / 3600).toFixed(1)} h` : `${(s / 86400).toFixed(1)} d`;

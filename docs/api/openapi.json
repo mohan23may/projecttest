@@ -2765,6 +2765,41 @@
         "title": "SignupIn",
         "type": "object"
       },
+      "SloIn": {
+        "additionalProperties": false,
+        "properties": {
+          "itl_ms": {
+            "maximum": 10000.0,
+            "minimum": 1.0,
+            "title": "Itl Ms",
+            "type": "integer"
+          },
+          "ref": {
+            "default": "",
+            "maxLength": 64,
+            "title": "Ref",
+            "type": "string"
+          },
+          "scope": {
+            "pattern": "^(project|tier|key)$",
+            "title": "Scope",
+            "type": "string"
+          },
+          "ttft_ms": {
+            "maximum": 600000.0,
+            "minimum": 10.0,
+            "title": "Ttft Ms",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "scope",
+          "ttft_ms",
+          "itl_ms"
+        ],
+        "title": "SloIn",
+        "type": "object"
+      },
       "SlurmClusterIn": {
         "properties": {
           "host_cluster_id": {
@@ -6134,7 +6169,7 @@
     },
     "/v1/gateway/analytics": {
       "get": {
-        "description": "Traffic through the gateway for the project: counts and timings only.",
+        "description": "Traffic through the gateway for the project: counts and timings only. Latency in TTFT, ITL, TPOT and\nend-to-end percentiles, output tokens per second per request, goodput under the objectives of GET /slo, and the\ncost of each model's tokens at the organisation's prices (docs/MEASUREMENTS.md).",
         "operationId": "gateway_analytics_v1_gateway_analytics_get",
         "parameters": [
           {
@@ -6451,6 +6486,185 @@
           }
         },
         "summary": "Gateway Overview",
+        "tags": [
+          "ai gateway"
+        ]
+      }
+    },
+    "/v1/gateway/slo": {
+      "delete": {
+        "description": "Removes an objective; the next one in precedence (key, tier, project, default) applies again.",
+        "operationId": "delete_slo_v1_gateway_slo_delete",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "scope",
+            "required": true,
+            "schema": {
+              "pattern": "^(project|tier|key)$",
+              "title": "Scope",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "ref",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Ref",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Authorization",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Slo",
+        "tags": [
+          "ai gateway"
+        ]
+      },
+      "get": {
+        "description": "The service-level objectives goodput is measured against: the default, the project's, per tier and per key.",
+        "operationId": "get_slo_v1_gateway_slo_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Authorization",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Slo",
+        "tags": [
+          "ai gateway"
+        ]
+      },
+      "put": {
+        "description": "Sets the TTFT and ITL targets for the project, a service tier (`ref` the tier) or an API key (`ref` its id).",
+        "operationId": "set_slo_v1_gateway_slo_put",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Authorization",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SloIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Set Slo",
         "tags": [
           "ai gateway"
         ]
@@ -16725,6 +16939,66 @@
         ]
       }
     },
+    "/v1/workloads/fine-tunes/{fine_tune_id}/measures": {
+      "get": {
+        "description": "Training measures (docs/MEASUREMENTS.md): tokens per second in all and per GPU, step time, model FLOPs\nutilisation against the GPU's dense BF16 peak, goodput with the time lost to queueing, start-up, checkpoint saves\nand restarts, DCGM utilisation and memory, ETA, cost so far and per million training tokens, and rule-based\ninsights, each with the measured value that triggered it.",
+        "operationId": "measures_v1_workloads_fine_tunes__fine_tune_id__measures_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "fine_tune_id",
+            "required": true,
+            "schema": {
+              "title": "Fine Tune Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Authorization",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Measures",
+        "tags": [
+          "workloads"
+        ]
+      }
+    },
     "/v1/workloads/fine-tunes/{fine_tune_id}/metrics": {
       "get": {
         "description": "Training metrics per logged step as numeric series: {key: [[step, value], ...]}.",
@@ -16920,6 +17194,69 @@
           }
         },
         "summary": "Resume",
+        "tags": [
+          "workloads"
+        ]
+      }
+    },
+    "/v1/workloads/fine-tuning/compare": {
+      "get": {
+        "description": "The project's fine-tunes side by side on the same measures (the experiment view): throughput per GPU, MFU,\ngoodput, cost so far and per million training tokens, held-out loss and the judge's win rate. Newest first.",
+        "operationId": "compare_v1_workloads_fine_tuning_compare_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 50,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Authorization",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Compare",
         "tags": [
           "workloads"
         ]

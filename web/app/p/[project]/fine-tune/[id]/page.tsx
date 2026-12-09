@@ -6,7 +6,8 @@ import { useParams } from "next/navigation";
 import { Suspense, useEffect, useMemo, useState } from "react";
 import { api, Endpoint, Page, qs } from "@/lib/api";
 import { compact, money, num, when } from "@/lib/format";
-import { Checkpoint, FineTuneDetail, METHOD_SHORT, METRIC_LABEL, Methods, Metrics, OBJECTIVE_SHORT, bytes, sci, strategyLabel } from "@/lib/finetune";
+import { Checkpoint, FineTuneDetail, METHOD_SHORT, METRIC_LABEL, Methods, Metrics, OBJECTIVE_SHORT, TIMING_KEYS, TrainingMeasures, bytes, sci, strategyLabel } from "@/lib/finetune";
+import { MeasuresView } from "@/components/finetune/Measures";
 import { send } from "@/lib/platform";
 import { useAction } from "@/lib/useAction";
 import { useProject } from "@/lib/project";
@@ -23,7 +24,7 @@ export default function FineTunePage() {
 const ACTIVE_JOB = ["queued", "running"];
 // Charts: one measure (and one unit) each. Held-out loss shares the loss chart; everything else stands alone.
 const GROUPS: string[][] = [["reward_mean"], ["loss", "eval_loss"], ["reward_margin"], ["reward_accuracy"], ["kl"], ["learning_rate"], ["grad_norm"],
-  ["tokens_per_second"], ["reward_std"]];
+  ["tokens_per_second"], ["step_time_s"], ["reward_std"]];
 const FORMAT: Record<string, (v: number) => string> = { learning_rate: sci, tokens_per_second: compact, reward_accuracy: (v) => `${Math.round(v * 100)}%`,
   kl: sci };
 const pct = (v: number) => `${Math.round(v * 100)}%`;
@@ -36,9 +37,10 @@ function FineTuneView() {
   const ft = useLoad(() => api<FineTuneDetail>(`${B}${q}`), [B, q]);
   const metrics = useLoad(() => api<Metrics>(`${B}/metrics${q}`), [B, q]);
   const cps = useLoad(() => api<{ items: Checkpoint[] }>(`${B}/checkpoints${q}`), [B, q]);
+  const measures = useLoad(() => api<TrainingMeasures>(`${B}/measures${q}`), [B, q]);
   const f = ft.data;
   const active = !!f && (ACTIVE_JOB.includes(f.training_job.status) || !FT_DONE.includes(f.status) || ["queued", "running"].includes(f.evaluation.judge?.status ?? ""));
-  const reloadAll = () => { ft.reload(); metrics.reload(); cps.reload(); };
+  const reloadAll = () => { ft.reload(); metrics.reload(); cps.reload(); measures.reload(); };
   const act = useAction(reloadAll);
   useEffect(() => {
     if (!active) return;
@@ -61,7 +63,7 @@ function FineTuneView() {
           {canCreate && f.status === "ready_to_promote" && can("inference", "create") && <Button disabled={act.busy}
             onClick={() => act.run(() => api(`${B}/promote${q}`, send("POST", { new_endpoint: { name: `ft-${f.id.slice(0, 6)}`, gpu_type: job.gpu_type } })))}>Promote</Button>}
         </div>} />
-      <ErrorBox error={act.error || metrics.error || cps.error} />
+      <ErrorBox error={act.error || metrics.error || cps.error || measures.error} />
       {job.message && ["failed", "cancelled"].includes(job.status) && <Note tone="warn">{job.message}</Note>}
 
       <div className="mb-8 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
@@ -73,6 +75,10 @@ function FineTuneView() {
           note={`${num(f.cost.gpu_hours, 2)} GPU-hours`}>{spec && <p className="mt-0.5 text-xs text-muted">Estimate {money(spec.estimate.total, spec.estimate.currency)}</p>}</Kpi>
         <Kpi label="Compute" value={`${job.gpu_count} × ${job.gpu_type}`} note={spec ? `${spec.sizing.num_nodes} node${spec.sizing.num_nodes > 1 ? "s" : ""} · ${strategyLabel(spec.sizing.strategy)}` : undefined} />
       </div>
+
+      <Section title="Measures" description="Throughput, model FLOPs utilisation, goodput, GPU readings and cost for this run, with the findings they trigger. Formulas in docs/MEASUREMENTS.md.">
+        <MeasuresView m={measures.data} />
+      </Section>
 
       <Section title="Training curves" description="Recorded as numbers only; prompts and outputs are never stored. Hover for values, or switch a chart to its table.">
         <Curves m={metrics.data} />
@@ -96,7 +102,7 @@ function FineTuneView() {
 function Curves({ m }: { m: Metrics | null }) {
   const charts = useMemo(() => {
     if (!m) return [];
-    const keys = new Set(m.keys.filter((k) => k !== "epoch"));
+    const keys = new Set(m.keys.filter((k) => k !== "epoch" && !TIMING_KEYS.includes(k)));
     const groups = [...GROUPS.map((g) => g.filter((k) => keys.has(k))).filter((g) => g.length > 0),
       ...[...keys].filter((k) => !GROUPS.flat().includes(k)).map((k) => [k])];
     return groups.map((g) => {

@@ -1,14 +1,14 @@
 // products/gateway: guardrail switches per project, a test that runs them over a sample text without storing it, and
 // the NeMo Guardrails configuration a real gateway would load. The rails themselves are in guardrails.ts.
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { bool, def, int, iso, list, obj, Router, Row, str, uuid } from "./core";
-import { API_BASE } from "./adapters";
-import { keyNames, records, summarise } from "./analytics";
+import { bool, def, deny, int, iso, list, obj, Router, Row, str, uuid } from "./core";
+import { API_BASE, priceFor } from "./adapters";
+import { DEFAULT_SLO, keyNames, records, Slo, summarise } from "./analytics";
 import { BATCH_MULTIPLIER, CACHED_FRACTION, TIER_MULTIPLIER } from "./infcatalogue";
 import * as Rails from "./guardrails";
 import { guardrailsFor, setGuardrails } from "./inference";
 import * as P from "./perm";
-import { find, insert, where } from "./state";
+import { find, insert, remove, where } from "./state";
 import { stamp } from "./time";
 
 const SERVICES = ["inference", "serverless"];
@@ -71,7 +71,96 @@ export function renderConfig(cfg: Row, mainModel = "the deployment behind each r
   return lines.join("\n") + "\n";
 }
 
+// ---- service-level objectives (docs/MEASUREMENTS.md): routes.py SloIn, slo_out, slo_resolver, cost_by_model
+
+const SLO_TIERS = ["priority", "standard", "background", "batch"];
+const SloIn = obj({ scope: str({ pattern: "^(project|tier|key)$" }), ref: def(str({ max: 64 }), ""), ttft_ms: int({ ge: 10, le: 600_000 }),
+  itl_ms: int({ ge: 1, le: 10_000 }) }, { forbid: true });
+
+const sloRows = (project: Row) => where("gateway_slos", (x) => x.organisation_id === project.organisation_id && x.project_id === project.id)
+  .sort((a, b) => (a.scope < b.scope ? -1 : a.scope > b.scope ? 1 : a.ref < b.ref ? -1 : a.ref > b.ref ? 1 : 0));
+const projectKeys = (project: Row) => Object.fromEntries(where("api_keys", (k) => k.organisation_id === project.organisation_id && k.project_id === project.id)
+  .map((k) => [k.id, k]));
+
+export function sloOut(project: Row): Row {
+  const rows = sloRows(project), keys = projectKeys(project);
+  const one = (r: Row) => ({ ttft_ms: r.ttft_ms, itl_ms: r.itl_ms, updated_by: r.updated_by, updated_at: iso(r.updated_at) });
+  const pr = rows.find((r) => r.scope === "project");
+  return { default: { ...DEFAULT_SLO, source: "perf/guidellm/targets.yaml defaults (placeholder until the first P1 run)" },
+    project: pr ? one(pr) : null,
+    tiers: rows.filter((r) => r.scope === "tier").map((r) => ({ tier: r.ref, ...one(r) })),
+    keys: rows.filter((r) => r.scope === "key").map((r) => ({ key_id: r.ref, key: keys[r.ref] ? keys[r.ref].name : "deleted key", ...one(r) })),
+    precedence: ["key", "tier", "project", "default"] };
+}
+
+export function sloResolver(project: Row): (r: Row) => Slo {
+  const rows = sloRows(project), keys = projectKeys(project);
+  const pick = (r: Row): Slo => ({ ttft_ms: r.ttft_ms, itl_ms: r.itl_ms });
+  const byKey: Record<string, Slo> = {}, byTier: Record<string, Slo> = {};
+  for (const r of rows) {
+    if (r.scope === "key" && keys[r.ref]) byKey[keys[r.ref].external_id] = pick(r);
+    if (r.scope === "tier") byTier[r.ref] = pick(r);
+  }
+  const pr = rows.find((r) => r.scope === "project");
+  const base = pr ? pick(pr) : DEFAULT_SLO;
+  return (rec) => byKey[rec.key_id] ?? byTier[rec.service_tier ?? "standard"] ?? base;
+}
+
+function costByModel(orgId: string, recs: Row[]): Record<string, Row> {
+  const acc: Record<string, [number, number, number, string | null]> = {};
+  for (const r of recs) {
+    const a = (acc[r.model ?? ""] ??= [0, 0, 0, null]);
+    const tokens = (r.input_tokens ?? 0) + (r.cache_read_input_tokens ?? 0) + (r.output_tokens ?? 0);
+    if (!r.sku_prefix) { a[2] += tokens; continue; }
+    for (const meter of ["input_tokens", "cache_read_input_tokens", "output_tokens"]) {
+      if (!r[meter]) continue;
+      const p = priceFor(orgId, `${r.sku_prefix}.${meter}`);
+      a[0] += (r[meter] / p.units_per_pricing_unit) * p.unit_price;
+      a[3] = p.currency;
+    }
+    a[1] += tokens;
+  }
+  const out: Record<string, Row> = {};
+  for (const [m, [cost, priced, unpriced, cur]] of Object.entries(acc))
+    out[m] = { cost: priced ? cost.toFixed(6) : null, currency: cur, cost_per_million_tokens: priced ? (cost / (priced / 1e6)).toFixed(4) : null,
+      cost_basis: !priced ? "gpu_time" : !unpriced ? "token_prices" : "mixed" };
+  return out;
+}
+
 export function register(R: Router) {
+  R.get("/v1/gateway/slo", (r) => {
+    const user = P.currentUser(r); const pid = r.q("project_id"); r.check();
+    const [project] = P.requireAny(user, pid, "read", SERVICES);
+    return sloOut(project);
+  });
+
+  R.put("/v1/gateway/slo", (r) => {
+    const user = P.currentUser(r); const pid = r.q("project_id"); const body = r.body(SloIn); r.check();
+    const [project] = P.requireAny(user, pid, "create", SERVICES);
+    const ref = body.scope === "project" ? "" : body.ref;
+    if (body.scope === "tier" && !SLO_TIERS.includes(ref)) deny("invalid_request", `ref must be one of ${SLO_TIERS.join(", ")}`, 422);
+    if (body.scope === "key" && !projectKeys(project)[ref]) deny("not_found", "API key not found", 404);
+    const row = find("gateway_slos", (x) => x.organisation_id === user.organisation_id && x.project_id === project.id && x.scope === body.scope && x.ref === ref);
+    const before = row ? { ttft_ms: row.ttft_ms, itl_ms: row.itl_ms } : null;
+    if (!row) insert("gateway_slos", { id: uuid(), organisation_id: user.organisation_id, project_id: project.id, scope: body.scope, ref,
+      ttft_ms: body.ttft_ms, itl_ms: body.itl_ms, updated_by: user.email, updated_at: stamp() });
+    else Object.assign(row, { ttft_ms: body.ttft_ms, itl_ms: body.itl_ms, updated_by: user.email, updated_at: stamp() });
+    P.audit(user, "gateway.slo.set", project.id, { scope: body.scope, ref, before, after: { ttft_ms: body.ttft_ms, itl_ms: body.itl_ms } });
+    return sloOut(project);
+  });
+
+  R.del("/v1/gateway/slo", (r) => {
+    const user = P.currentUser(r); const pid = r.q("project_id"); const scope = r.q("scope", str({ pattern: "^(project|tier|key)$" }));
+    const ref0 = r.q("ref", str(), ""); r.check();
+    const [project] = P.requireAny(user, pid, "create", SERVICES);
+    const ref = scope === "project" ? "" : ref0;
+    const row = find("gateway_slos", (x) => x.organisation_id === user.organisation_id && x.project_id === project.id && x.scope === scope && x.ref === ref);
+    if (!row) deny("not_found", "No objective set for that scope", 404);
+    remove("gateway_slos", (x) => x.id === row.id);
+    P.audit(user, "gateway.slo.delete", project.id, { scope, ref });
+    return sloOut(project);
+  });
+
   R.get("/v1/gateway/guardrails", (r) => {
     const user = P.currentUser(r); const pid = r.q("project_id"); r.check();
     const [project] = P.requireAny(user, pid, "read", SERVICES);
@@ -120,7 +209,11 @@ export function register(R: Router) {
     const user = P.currentUser(r); const pid = r.q("project_id"); const days = r.q("days", int({ ge: 1, le: 90 }), 7); r.check();
     const [project] = P.requireAny(user, pid, "read", SERVICES);
     const [recs, refs] = records(project, days, user.organisation_id);
-    return { days, ...summarise(recs, refs, keyNames(project)) };
+    const out = summarise(recs, refs, keyNames(project), null, sloResolver(project));
+    const costs = costByModel(user.organisation_id, recs);
+    const none = { cost: null, currency: null, cost_per_million_tokens: null, cost_basis: "none" };
+    out.by_model = out.by_model.map((m: Row) => ({ ...m, ...(costs[m.model] ?? none) }));
+    return { days, slo: sloOut(project), ...out };
   });
 
   R.get("/v1/gateway/overview", (r) => {

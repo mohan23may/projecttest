@@ -19,8 +19,14 @@ API and to the console's **AI gateway** screen.
 | 3.6 NeMo Guardrails (option) | Content controls in front of endpoints | `/v1/gateway/guardrails`, `/guardrails/test`, `/config` | Guardrails |
 | Observability (section 14.5 tests; A1.23, F.6) | Throughput, latency, errors per model; GPU utilisation (busy = DCGM SM active) and idle cost per deployment; tokens per GPU-hour and cost per million tokens against the serverless price of the same tokens | `/v1/gateway/analytics`, `/v1/deployments/{id}/metrics`, `/v1/utilisation`, `/v1/utilisation/tokens` (operators: `/v1/internal/fleet/utilisation`, `/token-economics`; see `docs/FLEET.md`) | Overview; deployment detail |
 
-What the gateway records per request is counts and timings only (tokens, latency, time to first token, service tier,
-refusal code). Prompts and outputs are never stored (house rule 3).
+Overview also reports the inference measures of docs/MEASUREMENTS.md:
+- TTFT, inter-token latency and time per output token at p50 and p95;
+- output speed per request;
+- goodput, the share of requests that met the service-level objective set per project, tier or key (`/v1/gateway/slo`);
+- cost per 1M tokens by model from the BillingAdapter.
+
+What the gateway records per request is counts and timings only: tokens, latency, time to first token, a histogram of
+inter-token gaps, time per output token, service tier and refusal code. Prompts and outputs are never stored (house rule 3).
 
 ## How the console compares with Fireworks AI's
 

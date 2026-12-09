@@ -33,12 +33,40 @@ RETRYABLE = {"capacity_exceeded", "reservation_exceeded", "model_not_found", "mo
              "model_not_approved", "rate_limit_exceeded", "serverless_not_enabled", "runtime_error"}
 
 
-def mock_latency(n_in: int, n_cached: int, n_out: int, tier: str) -> tuple[int, int]:
-    """Deterministic timings for the mock engine: prefill grows with uncached prompt tokens, decode with output tokens;
-    Priority runs a little faster and Background slower. Real gateways report measured values."""
+# Upper bounds (ms) of the gateway's inter-token latency histogram; one overflow bucket follows. Finer than vLLM's
+# own vllm:inter_token_latency_seconds buckets, because the gateway times the gaps of the stream it relays itself.
+ITL_BUCKETS_MS = (2, 4, 6, 8, 10, 12, 14, 16, 20, 25, 30, 40, 50, 75, 100, 150, 200, 300, 500, 1000)
+
+
+def itl_bucket(gap_ms: float) -> int:
+    for i, b in enumerate(ITL_BUCKETS_MS):
+        if gap_ms <= b:
+            return i
+    return len(ITL_BUCKETS_MS)
+
+
+def mock_latency(n_in: int, n_cached: int, n_out: int, tier: str) -> dict:
+    """Deterministic timings for the mock engine, shaped like vLLM's request metrics: time to first token
+    (vllm:time_to_first_token_seconds) grows with uncached prompt tokens; each later token arrives after an
+    inter-token gap (vllm:inter_token_latency_seconds) of about 11 ms, varying a little, with a longer stall now and
+    then when another request's prefill is batched in; end-to-end latency (vllm:e2e_request_latency_seconds) is the
+    first token plus the gaps, and time per output token (vllm:request_time_per_output_token_seconds) is
+    (end-to-end - first token) / (output tokens - 1). Priority runs a little faster and Background slower. Real
+    gateways report measured values. Counts and timings only."""
     factor = {"priority": 0.85, "standard": 1.0, "background": 1.6, "batch": 2.0}.get(tier, 1.0)
     ttft = (45 + 0.08 * n_in + 0.01 * n_cached) * factor
-    return round(ttft), round(ttft + 11 * n_out * factor)
+    base = 11 * factor
+    hist = [0] * (len(ITL_BUCKETS_MS) + 1)
+    decode = 0.0
+    for i in range(1, n_out):
+        gap = base * (0.85 + 0.03 * ((i * 7 + n_in) % 11))
+        if (i + n_in) % 23 == 0:
+            gap *= 4
+        decode += gap
+        hist[itl_bucket(gap)] += 1
+    ttft_ms, latency_ms = round(ttft), round(ttft + decode)
+    tpot_us = (latency_ms - ttft_ms) * 1000 // (n_out - 1) if n_out > 1 else None
+    return {"ttft_ms": ttft_ms, "latency_ms": latency_ms, "itl_hist": hist if n_out > 1 else None, "tpot_us": tpot_us}
 
 
 @dataclass
@@ -557,9 +585,11 @@ class DataPlaneMixin:
         for bucket, what, _ in limits:
             bucket.take(1 if what == "requests_per_minute" else n_in + n_cached + n_out)
         self.pool(lane.pool).add(n_in + n_cached + n_out)
-        ttft_ms, latency_ms = mock_latency(n_in, n_cached, n_out, tier)
+        t = mock_latency(n_in, n_cached, n_out, tier)
+        ttft_ms, latency_ms = t["ttft_ms"], t["latency_ms"]
         out["timing"] = {"ttft_ms": ttft_ms, "latency_ms": latency_ms}
         self.token_records.append({"ts": self.clock(), "ttft_ms": ttft_ms, "latency_ms": latency_ms,
+                                   "itl_hist": t["itl_hist"], "tpot_us": t["tpot_us"],
                                    "organisation_id": key["organisation_id"], "project_id": key["project_id"],
                                    "key_id": key["external_id"], "resource_id": lane.resource_id, "kind": lane.kind,
                                    "sku_prefix": lane.sku_prefix, "service_key": lane.service_key, "model": target.model,

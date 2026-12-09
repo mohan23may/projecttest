@@ -82,6 +82,52 @@ def metrics(fine_tune_id: str, project_id: str, user=Depends(current_user), db: 
             "keys": sorted(s), "series": s}
 
 
+@router.get("/fine-tunes/{fine_tune_id}/measures")
+def measures(fine_tune_id: str, project_id: str, user=Depends(current_user), db: Session = Depends(get_db),
+             training: TrainingAdapter = Depends(get_training), registry: RegistryAdapter = Depends(get_registry),
+             evals: EvalAdapter = Depends(get_eval), billing: BillingAdapter = Depends(get_billing)):
+    """Training measures (docs/MEASUREMENTS.md): tokens per second in all and per GPU, step time, model FLOPs
+    utilisation against the GPU's dense BF16 peak, goodput with the time lost to queueing, start-up, checkpoint saves
+    and restarts, DCGM utilisation and memory, ETA, cost so far and per million training tokens, and rule-based
+    insights, each with the measured value that triggered it."""
+    from ...adapters.telemetry import get_telemetry
+    project = perm.require(db, user, project_id, "read", SERVICE)
+    ft = _ft(db, project, fine_tune_id)
+    advance(db, ft, training, registry, evals)
+    return fts.measures(db, training, billing, get_telemetry(), ft)
+
+
+@router.get("/fine-tuning/compare")
+def compare(project_id: str, limit: int = Query(default=20, ge=1, le=50), user=Depends(current_user), db: Session = Depends(get_db),
+            training: TrainingAdapter = Depends(get_training), registry: RegistryAdapter = Depends(get_registry),
+            evals: EvalAdapter = Depends(get_eval), billing: BillingAdapter = Depends(get_billing)):
+    """The project's fine-tunes side by side on the same measures (the experiment view): throughput per GPU, MFU,
+    goodput, cost so far and per million training tokens, held-out loss and the judge's win rate. Newest first."""
+    from ...adapters.telemetry import get_telemetry
+    project = perm.require(db, user, project_id, "read", SERVICE)
+    rows = list(db.scalars(select(FineTune).where(FineTune.organisation_id == user.organisation_id, FineTune.project_id == project.id)
+                           .order_by(FineTune.created_at.desc(), FineTune.id).limit(limit)))
+    tel = get_telemetry()
+    items = []
+    for ft in rows:
+        advance(db, ft, training, registry, evals)
+        m = fts.measures(db, training, billing, tel, ft)
+        o = ft_out(db, ft)
+        judge = (o["evaluation"]["judge"] or {}).get("results") or {}
+        items.append({"id": ft.id, "output_model_name": o["output_model_name"], "objective": o["objective"], "method": o["method"],
+                      "base_model": o["base_model"], "status": o["status"], "gpu_type": m["gpu"]["type"], "gpu_count": m["gpu"]["count"],
+                      "created_at": o["created_at"], "steps": m["throughput"]["steps"], "total_steps": m["throughput"]["total_steps"],
+                      "trained_tokens": m["throughput"]["trained_tokens"],
+                      "tokens_per_second_per_gpu": m["throughput"]["tokens_per_second_per_gpu"], "step_time_s": m["throughput"]["step_time_s"],
+                      "mfu": m["mfu"]["value"], "goodput": m["goodput"]["value"], "sm_active": m["telemetry"].get("sm_active"),
+                      "memory_used": m["telemetry"].get("memory_used"), "cost_so_far": m["cost"]["so_far"], "currency": m["cost"]["currency"],
+                      "cost_per_million_training_tokens": m["cost"]["per_million_training_tokens"],
+                      "held_out_loss": o["evaluation"]["held_out_loss"], "judge_win_rate": judge.get("win_rate"),
+                      "insights": [i["code"] for i in m["insights"]]})
+    return {"items": items, "measures": ["tokens_per_second_per_gpu", "step_time_s", "mfu", "goodput", "cost_so_far",
+                                         "cost_per_million_training_tokens", "held_out_loss", "judge_win_rate"]}
+
+
 @router.get("/fine-tunes/{fine_tune_id}/checkpoints")
 def list_checkpoints(fine_tune_id: str, project_id: str, user=Depends(current_user), db: Session = Depends(get_db),
                      training: TrainingAdapter = Depends(get_training), registry: RegistryAdapter = Depends(get_registry),
