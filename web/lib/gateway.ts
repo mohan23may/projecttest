@@ -3,8 +3,16 @@
 import { API_URL, ApiError } from "./api";
 
 export type Stats = { requests: number; errors: number; input_tokens: number; cached_tokens: number; output_tokens: number;
-  p50_latency_ms: number | null; p95_latency_ms: number | null; p50_ttft_ms: number | null; cache_hit_rate: number; error_rate: number };
-export type Analytics = { days: number; totals: Stats; by_day: (Stats & { day: string })[]; by_model: (Stats & { model: string })[];
+  p50_latency_ms: number | null; p95_latency_ms: number | null; p50_ttft_ms: number | null; cache_hit_rate: number; error_rate: number;
+  // Inference measures (docs/MEASUREMENTS.md): TTFT, inter-token latency, time per output token, output tokens per second per
+  // request, and goodput under the service-level objective in force (key, tier, project, default).
+  slo_met?: number; p95_ttft_ms?: number | null; p50_itl_ms?: number | null; p95_itl_ms?: number | null; p50_tpot_ms?: number | null;
+  p95_tpot_ms?: number | null; p50_output_tps?: number | null; goodput?: number | null };
+export type SloTarget = { ttft_ms: number; itl_ms: number; updated_by?: string; updated_at?: string | null };
+export type Slos = { default: SloTarget & { source: string }; project: SloTarget | null; tiers: (SloTarget & { tier: string })[];
+  keys: (SloTarget & { key_id: string; key: string })[]; precedence: string[] };
+export type ModelCost = { cost: string | null; currency: string | null; cost_per_million_tokens: string | null; cost_basis: string };
+export type Analytics = { days: number; slo?: Slos; totals: Stats; by_day: (Stats & { day: string })[]; by_model: (Stats & { model: string } & Partial<ModelCost>)[];
   by_key: (Stats & { key_id: string; key: string })[]; by_tier: (Stats & { tier: string })[]; errors_by_code: { code: string; count: number }[] };
 export type DeploymentMetrics = Analytics & { deployment_id: string;
   efficiency: { output_tokens_per_gpu_hour: number | null; gpu_hours_in_window: number } };

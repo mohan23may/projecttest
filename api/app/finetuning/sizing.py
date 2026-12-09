@@ -19,10 +19,11 @@ prompt (generation is about 3 x slower per token than training). These are plann
 """
 import math
 
+from ..adapters.telemetry import GPU_SPECS
 from .methods import BaseSpec
 
 GPU_MEMORY_GB = {"H100": 80, "H200": 141, "B200": 180}
-GPU_BF16_TFLOPS = {"H100": 989, "H200": 989, "B200": 2250}     # dense bf16 peak per GPU (vendor datasheets)
+GPU_BF16_TFLOPS = {g: GPU_SPECS[g]["bf16_dense_tflops"] for g in GPU_MEMORY_GB}   # dense bf16 peak: one catalogue
 USABLE = 0.85
 MFU = 0.35
 MAX_GPUS_PER_NODE = 8

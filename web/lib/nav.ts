@@ -20,6 +20,7 @@ export const NAV: NavGroup[] = [
     ] },
     { label: "Fine-tune", href: "/fine-tune", icon: "tune", description: "SFT, DPO, RFT, distillation and pre-training on open models; imported weights; jobs and experiments.", tabs: [
       { key: "fine-tunes", label: "Fine-tunes", services: ["models"] },
+      { key: "compare", label: "Compare runs", services: ["models"] },
       { key: "new", label: "New fine-tune", services: ["models"] },
       { key: "weights", label: "Import weights", services: ["models"] },
       { key: "jobs", label: "Jobs", services: ["models"], legacy: "/jobs" },

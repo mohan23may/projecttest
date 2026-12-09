@@ -47,12 +47,28 @@ function pyRound(x: number): number {
   return Math.round(x);
 }
 
-// Deterministic timings for the mock engine: prefill grows with uncached prompt tokens, decode with output tokens;
-// Priority runs a little faster and Background slower. Real gateways report measured values.
-export function mockLatency(nIn: number, nCached: number, nOut: number, tier: string): [number, number] {
+// Upper bounds (ms) of the gateway's inter-token latency histogram; one overflow bucket follows (gateway_dataplane.py).
+export const ITL_BUCKETS_MS = [2, 4, 6, 8, 10, 12, 14, 16, 20, 25, 30, 40, 50, 75, 100, 150, 200, 300, 500, 1000];
+const itlBucket = (gap: number) => { const i = ITL_BUCKETS_MS.findIndex((b) => gap <= b); return i < 0 ? ITL_BUCKETS_MS.length : i; };
+
+// Deterministic timings for the mock engine, shaped like vLLM's request metrics (gateway_dataplane.py mock_latency): time
+// to first token grows with uncached prompt tokens; each later token follows an inter-token gap of about 11 ms with a
+// longer stall now and then; end-to-end is the first token plus the gaps; TPOT is (end-to-end - TTFT) / (tokens - 1).
+export function mockLatency(nIn: number, nCached: number, nOut: number, tier: string): { ttft_ms: number; latency_ms: number; itl_hist: number[] | null; tpot_us: number | null } {
   const factor = ({ priority: 0.85, standard: 1.0, background: 1.6, batch: 2.0 } as Record<string, number>)[tier] ?? 1.0;
   const ttft = (45 + 0.08 * nIn + 0.01 * nCached) * factor;
-  return [pyRound(ttft), pyRound(ttft + 11 * nOut * factor)];
+  const base = 11 * factor;
+  const hist = new Array(ITL_BUCKETS_MS.length + 1).fill(0);
+  let decode = 0.0;
+  for (let i = 1; i < nOut; i++) {
+    let gap = base * (0.85 + 0.03 * ((i * 7 + nIn) % 11));
+    if ((i + nIn) % 23 === 0) gap *= 4;
+    decode += gap;
+    hist[itlBucket(gap)] += 1;
+  }
+  const ttftMs = pyRound(ttft), latencyMs = pyRound(ttft + decode);
+  const tpotUs = nOut > 1 ? Math.floor(((latencyMs - ttftMs) * 1000) / (nOut - 1)) : null;
+  return { ttft_ms: ttftMs, latency_ms: latencyMs, itl_hist: nOut > 1 ? hist : null, tpot_us: tpotUs };
 }
 
 export function dp() {
@@ -370,9 +386,10 @@ function serve(key: Row, req: InfReq, allowed: boolean): Row {
   const total = out.input_tokens + out.cache_read_input_tokens + out.output_tokens;
   for (const [b, what] of limits) bucketTake(b, what === "requests_per_minute" ? 1 : total);
   poolOf(lane.pool).events.push([now(), total]);
-  const [ttftMs, latencyMs] = mockLatency(out.input_tokens, out.cache_read_input_tokens, out.output_tokens, tier);
+  const tm = mockLatency(out.input_tokens, out.cache_read_input_tokens, out.output_tokens, tier);
+  const ttftMs = tm.ttft_ms, latencyMs = tm.latency_ms;
   out.timing = { ttft_ms: ttftMs, latency_ms: latencyMs };
-  g.token_records.push({ ts: now(), ttft_ms: ttftMs, latency_ms: latencyMs, organisation_id: key.organisation_id, project_id: key.project_id, key_id: key.external_id, resource_id: lane.resource_id,
+  g.token_records.push({ ts: now(), ttft_ms: ttftMs, latency_ms: latencyMs, itl_hist: tm.itl_hist, tpot_us: tm.tpot_us, organisation_id: key.organisation_id, project_id: key.project_id, key_id: key.external_id, resource_id: lane.resource_id,
     kind: lane.kind, sku_prefix: lane.sku_prefix, service_key: lane.service_key, model: target.model, service_tier: tier,
     input_tokens: out.input_tokens, cache_read_input_tokens: out.cache_read_input_tokens, output_tokens: out.output_tokens });
   return { id: String(g.seq).padStart(10, "0"), created: Math.trunc(now()), model: req.model, served_model: target.model, kind: req.kind,

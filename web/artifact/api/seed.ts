@@ -85,9 +85,10 @@ export function seedBase(orgQuota = 32) {
 type Handle = (req: ApiRequest) => Promise<{ status: number; body?: any; text?: string }>;
 
 function caller(handle: Handle) {
-  return async (method: string, path: string, o: { as?: string | null; operator?: boolean; params?: Row; json?: any; raw?: Uint8Array; ok?: number[] } = {}) => {
+  return async (method: string, path: string, o: { as?: string | null; operator?: boolean; bearer?: string; params?: Row; json?: any; raw?: Uint8Array; ok?: number[] } = {}) => {
     const headers: Record<string, string> = {};
-    if (o.operator) headers["x-operator-key"] = OPERATOR_KEY;
+    if (o.bearer) headers.authorization = `Bearer ${o.bearer}`;
+    else if (o.operator) headers["x-operator-key"] = OPERATOR_KEY;
     else if (o.as !== null) headers.authorization = `Bearer dev:${o.as ?? USERS.admin}`;
     let body: Uint8Array | null = o.raw ?? null;
     if (o.json !== undefined) { body = new TextEncoder().encode(JSON.stringify(o.json)); headers["content-type"] = "application/json"; }
@@ -132,6 +133,9 @@ export async function seedDemo(handle: Handle) {
   await call("POST", `/v1/endpoints/${chat.id}/deploy`, { params: q, json: { model_version_id: cat["llama-3.1-8b-instruct"] } });
   const faq = await call("POST", "/v1/endpoints", { params: q, json: { name: "faq", type: "serverless" } });
   await call("POST", `/v1/endpoints/${faq.id}/deploy`, { params: q, json: { model_version_id: cat["qwen2.5-7b-instruct"] } });
+  const webKey = await call("POST", "/v1/api-keys", { params: q, json: { name: "support-web-app" } });
+  const agentKey = await call("POST", "/v1/api-keys", { params: q, json: { name: "support-agent" } });
+  const GW_TIERS = ["standard", "standard", "priority", "standard", "background"];
   for (let day = 7; day >= 0; day--) {
     for (let hour = 0; hour < 20; hour += 4) {
       if (day - hour / 24 < 0) break;
@@ -141,6 +145,19 @@ export async function seedDemo(handle: Handle) {
         for (const ep of [chat, faq])
           await call("POST", "/v1/playground/chat", { params: q, json: { endpoint_id: ep.id, messages: [{ role: "user", content: text }] } });
       }
+      // Application traffic through the gateway with the two keys: chat on two serverless models, the agent's longer
+      // questions, some priority and background traffic, and an unknown model refused now and then. Only counts and
+      // timings are kept (docs/MEASUREMENTS.md).
+      for (let i = 0; i < 2 + ((day + hour) % 3); i++) {
+        const agent = i % 3 === 2;
+        const text = QUESTIONS[(day + hour + i) % QUESTIONS.length] + (agent ? " Check my recent transactions and explain each fee.".repeat(1 + (i % 2)) : "");
+        await call("POST", "/v1/inference/chat/completions", { bearer: (agent ? agentKey : webKey).secret,
+          json: { model: i % 2 ? "qwen2.5-7b-instruct" : "llama-3.1-8b-instruct", service_tier: GW_TIERS[(day + hour / 4 + i) % GW_TIERS.length],
+            max_tokens: agent ? 400 : 160, messages: [{ role: "system", content: SYSTEM_PROMPT }, { role: "user", content: text }] } });
+      }
+      if ((day + hour / 4) % 5 === 0)
+        await call("POST", "/v1/inference/chat/completions", { bearer: webKey.secret, ok: [400, 403, 404],
+          json: { model: "no-such-model", messages: [{ role: "user", content: "Hello" }] } });
     }
   }
 
@@ -166,7 +183,10 @@ export async function seedDemo(handle: Handle) {
   if (!ev.gate_passed) throw new Error(`seed: the demo evaluation did not pass: ${JSON.stringify(ev)}`);
   await call("POST", `/v1/model-versions/${versionId}/approve`, { params: q });
   await call("POST", `/v1/endpoints/${chat.id}/deploy`, { params: q, json: { model_version_id: versionId, strategy: "canary", traffic_percent: 10 } });
-  await call("POST", "/v1/api-keys", { params: q, json: { name: "support-web-app" } });
+  // Service-level objectives for goodput (docs/MEASUREMENTS.md): a tighter project objective than the default, and a
+  // looser one for background traffic.
+  await call("PUT", "/v1/gateway/slo", { params: q, json: { scope: "project", ttft_ms: 800, itl_ms: 11 } });
+  await call("PUT", "/v1/gateway/slo", { params: q, json: { scope: "tier", ref: "background", ttft_ms: 3000, itl_ms: 40 } });
 
   const org = await call("POST", "/v1/internal/organisations", { operator: true, ok: [201, 409],
     json: { name: "Northwind Labs", gpu_quota_total: 16, billing_mode: "contract", admin_email: "admin@northwind.test" } });

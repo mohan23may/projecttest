@@ -13,7 +13,7 @@ from ...adapters.guardrails import get_rails, merged
 from ...auth import current_user
 from ...db import get_db
 from ...routers.common import audit
-from .tables import GuardrailConfig
+from .tables import GatewaySlo, GuardrailConfig
 
 router = APIRouter(prefix="/v1/gateway", tags=["ai gateway"])
 SERVICES = ["inference", "serverless"]
@@ -175,14 +175,147 @@ def _key_names(db: Session, project) -> dict[str, str]:
         models.ApiKey.organisation_id == project.organisation_id, models.ApiKey.project_id == project.id))}
 
 
+# ---- service-level objectives (docs/MEASUREMENTS.md) ----
+
+SLO_TIERS = ("priority", "standard", "background", "batch")
+
+
+class SloIn(BaseModel):
+    model_config = {"extra": "forbid"}
+    scope: str = Field(pattern="^(project|tier|key)$")
+    ref: str = Field(default="", max_length=64)
+    ttft_ms: int = Field(ge=10, le=600_000)
+    itl_ms: int = Field(ge=1, le=10_000)
+
+
+def _slo_rows(db: Session, project) -> list[GatewaySlo]:
+    return list(db.scalars(select(GatewaySlo).where(GatewaySlo.organisation_id == project.organisation_id,
+                                                    GatewaySlo.project_id == project.id)
+                           .order_by(GatewaySlo.scope, GatewaySlo.ref)))
+
+
+def _keys(db: Session, project) -> dict:
+    from ... import models
+    return {k.id: k for k in db.scalars(select(models.ApiKey).where(
+        models.ApiKey.organisation_id == project.organisation_id, models.ApiKey.project_id == project.id))}
+
+
+def slo_out(db: Session, project) -> dict:
+    from .analytics import DEFAULT_SLO
+    rows, keys = _slo_rows(db, project), _keys(db, project)
+    one = lambda r: {"ttft_ms": r.ttft_ms, "itl_ms": r.itl_ms, "updated_by": r.updated_by,
+                     "updated_at": r.updated_at.isoformat() if r.updated_at else None}
+    project_row = next((r for r in rows if r.scope == "project"), None)
+    return {"default": {**DEFAULT_SLO, "source": "perf/guidellm/targets.yaml defaults (placeholder until the first P1 run)"},
+            "project": one(project_row) if project_row else None,
+            "tiers": [{"tier": r.ref, **one(r)} for r in rows if r.scope == "tier"],
+            "keys": [{"key_id": r.ref, "key": keys[r.ref].name if r.ref in keys else "deleted key", **one(r)}
+                     for r in rows if r.scope == "key"],
+            "precedence": ["key", "tier", "project", "default"]}
+
+
+def slo_resolver(db: Session, project):
+    """record -> the objective in force for it: the key's, else the tier's, else the project's, else the default."""
+    from .analytics import DEFAULT_SLO
+    rows, keys = _slo_rows(db, project), _keys(db, project)
+    pick = lambda r: {"ttft_ms": r.ttft_ms, "itl_ms": r.itl_ms}
+    by_key = {keys[r.ref].external_id: pick(r) for r in rows if r.scope == "key" and r.ref in keys}
+    by_tier = {r.ref: pick(r) for r in rows if r.scope == "tier"}
+    base = next((pick(r) for r in rows if r.scope == "project"), DEFAULT_SLO)
+    return lambda rec: by_key.get(rec.get("key_id")) or by_tier.get(rec.get("service_tier", "standard")) or base
+
+
+@router.get("/slo")
+def get_slo(project_id: str, user=Depends(current_user), db: Session = Depends(get_db)):
+    """The service-level objectives goodput is measured against: the default, the project's, per tier and per key."""
+    project, _ = perm.require_any(db, user, project_id, "read", SERVICES)
+    return slo_out(db, project)
+
+
+@router.put("/slo")
+def set_slo(project_id: str, body: SloIn, user=Depends(current_user), db: Session = Depends(get_db)):
+    """Sets the TTFT and ITL targets for the project, a service tier (`ref` the tier) or an API key (`ref` its id)."""
+    project, _ = perm.require_any(db, user, project_id, "create", SERVICES)
+    ref = "" if body.scope == "project" else body.ref
+    if body.scope == "tier" and ref not in SLO_TIERS:
+        perm.deny("invalid_request", f"ref must be one of {', '.join(SLO_TIERS)}", 422)
+    if body.scope == "key" and ref not in _keys(db, project):
+        perm.deny("not_found", "API key not found", 404)
+    row = db.scalar(select(GatewaySlo).where(GatewaySlo.organisation_id == user.organisation_id, GatewaySlo.project_id == project.id,
+                                             GatewaySlo.scope == body.scope, GatewaySlo.ref == ref))
+    before = None if row is None else {"ttft_ms": row.ttft_ms, "itl_ms": row.itl_ms}
+    if row is None:
+        row = GatewaySlo(organisation_id=user.organisation_id, project_id=project.id, scope=body.scope, ref=ref,
+                         ttft_ms=body.ttft_ms, itl_ms=body.itl_ms, updated_by=user.email)
+        db.add(row)
+    else:
+        row.ttft_ms, row.itl_ms, row.updated_by = body.ttft_ms, body.itl_ms, user.email
+        row.updated_at = datetime.now(timezone.utc)
+    audit(db, user, "gateway.slo.set", project.id, {"scope": body.scope, "ref": ref, "before": before,
+                                                    "after": {"ttft_ms": body.ttft_ms, "itl_ms": body.itl_ms}})
+    db.commit()
+    return slo_out(db, project)
+
+
+@router.delete("/slo")
+def delete_slo(project_id: str, scope: str = Query(pattern="^(project|tier|key)$"), ref: str = "", user=Depends(current_user),
+               db: Session = Depends(get_db)):
+    """Removes an objective; the next one in precedence (key, tier, project, default) applies again."""
+    project, _ = perm.require_any(db, user, project_id, "create", SERVICES)
+    ref = "" if scope == "project" else ref
+    row = db.scalar(select(GatewaySlo).where(GatewaySlo.organisation_id == user.organisation_id, GatewaySlo.project_id == project.id,
+                                             GatewaySlo.scope == scope, GatewaySlo.ref == ref))
+    if row is None:
+        perm.deny("not_found", "No objective set for that scope", 404)
+    db.delete(row)
+    audit(db, user, "gateway.slo.delete", project.id, {"scope": scope, "ref": ref})
+    db.commit()
+    return slo_out(db, project)
+
+
+def cost_by_model(org_id: str, recs: list[dict]) -> dict[str, dict]:
+    """Cost of each model's tokens at the organisation's per-token prices (BillingAdapter), and per million tokens.
+    Dedicated deployments are billed on GPU time, not per token: their models report `gpu_time` and no amount here
+    (Utilisation shows their cost per million tokens from GPU-hours)."""
+    from decimal import Decimal
+    from ...adapters.billing import get_billing
+    b = get_billing()
+    acc: dict[str, list] = {}
+    for r in recs:
+        a = acc.setdefault(r.get("model", ""), [Decimal(0), 0, 0, None])     # cost, priced tokens, unpriced tokens, currency
+        tokens = r.get("input_tokens", 0) + r.get("cache_read_input_tokens", 0) + r.get("output_tokens", 0)
+        if not r.get("sku_prefix"):
+            a[2] += tokens
+            continue
+        for meter in ("input_tokens", "cache_read_input_tokens", "output_tokens"):
+            if r.get(meter):
+                p = b.price_for(org_id, f"{r['sku_prefix']}.{meter}")
+                a[0] += Decimal(r[meter]) / p.units_per_pricing_unit * p.unit_price
+                a[3] = p.currency
+        a[1] += tokens
+    out = {}
+    for m, (cost, priced, unpriced, cur) in acc.items():
+        basis = "gpu_time" if not priced else "token_prices" if not unpriced else "mixed"
+        out[m] = {"cost": str(cost.quantize(Decimal("0.000001"))) if priced else None, "currency": cur,
+                  "cost_per_million_tokens": str((cost / (Decimal(priced) / 1_000_000)).quantize(Decimal("0.0001"))) if priced else None,
+                  "cost_basis": basis}
+    return out
+
+
 @router.get("/analytics")
 def gateway_analytics(project_id: str, days: int = Query(default=7, ge=1, le=90), user=Depends(current_user),
                       db: Session = Depends(get_db)):
-    """Traffic through the gateway for the project: counts and timings only."""
+    """Traffic through the gateway for the project: counts and timings only. Latency in TTFT, ITL, TPOT and
+    end-to-end percentiles, output tokens per second per request, goodput under the objectives of GET /slo, and the
+    cost of each model's tokens at the organisation's prices (docs/MEASUREMENTS.md)."""
     from .analytics import summarise
     project, _ = perm.require_any(db, user, project_id, "read", SERVICES)
     recs, refs = _records(project, days, user.organisation_id)
-    return {"days": days, **summarise(recs, refs, {}, _key_names(db, project))}
+    out = summarise(recs, refs, {}, _key_names(db, project), slo_for=slo_resolver(db, project))
+    costs = cost_by_model(user.organisation_id, recs)
+    none = {"cost": None, "currency": None, "cost_per_million_tokens": None, "cost_basis": "none"}
+    out["by_model"] = [{**m, **costs.get(m["model"], none)} for m in out["by_model"]]
+    return {"days": days, "slo": slo_out(db, project), **out}
 
 
 @router.get("/overview")

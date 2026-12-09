@@ -157,7 +157,9 @@ Memory needed sets the GPU count:
 | Route (under `/v1/workloads`) | What it does |
 |---|---|
 | `GET fine-tunes/{id}` | Status, progress (step of total), latest metrics, spec, actual cost, evaluation summary |
-| `GET fine-tunes/{id}/metrics` | Per-step numeric series: loss, eval_loss, learning_rate, grad_norm, tokens_per_second, plus reward_margin and reward_accuracy (DPO) or reward_mean, reward_std and kl (RFT) |
+| `GET fine-tunes/{id}/metrics` | Per-step numeric series: loss, eval_loss, learning_rate, grad_norm, tokens_per_second, step_time_s (and the timing points startup_s, checkpoint_save_s, restart_s that feed the measures), plus reward_margin and reward_accuracy (DPO) or reward_mean, reward_std and kl (RFT) |
+| `GET fine-tunes/{id}/measures` | Training measures (docs/MEASUREMENTS.md): tokens/s in all and per GPU, step time, MFU with its formula and the GPU peak used (and whether that peak is verified), goodput with time lost to queueing, start-up, checkpoint saves and restarts, DCGM utilisation and memory, ETA, cost so far and per 1M training tokens, and rule-based insights, each with the measured value and threshold that triggered it |
+| `GET fine-tuning/compare?project_id=&limit=` | The project's fine-tunes side by side on the same measures, plus held-out loss and judge win rate (the console's Compare runs tab) |
 | `GET fine-tunes/{id}/checkpoints` | Step, held-out loss, size, URI, registered version |
 | `POST fine-tunes/{id}/checkpoints/{cid}/register` | Registers that checkpoint as a model version |
 | `POST fine-tunes/{id}/checkpoints/{cid}/deploy` | A LoRA checkpoint hot-loads onto `endpoint_id`, a running deployment of its base, and returns 409 `max_loras_reached` when it is full. Full and merged QLoRA weights go to `endpoint_id` or a `new_endpoint` |

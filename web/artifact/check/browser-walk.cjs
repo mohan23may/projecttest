@@ -180,6 +180,18 @@ let current = "start";
       await h.expect("Tokens per GPU-hour");
       await h.expect("support-chat");
     });
+    await step(h, page, "support-assistant gateway latency, goodput and objectives", async () => {
+      await h.go(`/p/${await projectId(h, "support-assistant")}/gateway?tab=overview`);
+      for (const t of ["Latency and goodput", "Inter-token latency p95", "Models: latency, goodput and cost", "Service-level objectives", /Tier: Background/]) await h.expect(t);
+      const good = await kpi(h, "Goodput"), itl = await kpi(h, "Inter-token latency p95");
+      if (!/\d%/.test(good) || !/\d+ ms/.test(itl)) throw new Error(`goodput ${good}, ITL ${itl}`);
+      return `goodput ${good}, ITL p95 ${itl}`;
+    });
+    await step(h, page, "guide panel lists the measures for the gateway", async () => {
+      const g = h.f.getByRole("button", { name: "Guide", exact: true }).first();
+      if ((await g.getAttribute("aria-pressed")) !== "true") { await g.click(); await h.settle(); }
+      for (const t of ["Measures that matter here", "Interactive chat and agents", "industry, verified"]) await h.expect(t);
+    });
     // Fine-tuning on support-assistant's seeded runs (seed.ts seedFineTuning).
     const sa = await projectId(h, "support-assistant");
     const fts = (await apiGet(h, `/v1/workloads/fine-tunes?project_id=${sa}`)).items ?? [];
@@ -247,6 +259,22 @@ let current = "start";
       await h.go(`/p/${sa}/fine-tune/${ftId("support-70b-qlora")}`);
       await h.expect(/SFT QLoRA/);
       await h.expect("Held-out loss");
+    });
+    await step(h, page, "fine-tune: measures and insights", async () => {
+      await h.go(`/p/${sa}/fine-tune/${ftId("support-70b-qlora")}`);
+      for (const t of ["Measures", "Training throughput", "Model FLOPs utilisation", "Goodput", "Where the time went", "GPUs (DCGM)", "Per 1M training tokens", /MFU = /]) await h.expect(t);
+      const mfu = await kpi(h, "Model FLOPs utilisation"), good = await kpi(h, "Goodput");
+      if (!/\d%/.test(mfu) || !/\d%/.test(good)) throw new Error(`MFU ${mfu}, goodput ${good}`);
+      const insights = await h.f.locator('ul[aria-label="Insights"] li').count();
+      return `MFU ${mfu}, goodput ${good}, ${insights} insight(s)`;
+    });
+    await step(h, page, "fine-tune: compare runs", async () => {
+      await h.go(`/p/${sa}/fine-tune?tab=compare`);
+      for (const t of ["support-tone-dpo", "support-70b-qlora", "Tokens/s per GPU"]) await h.expect(t);
+      await h.click("tab", "MFU");
+      await h.expect("MFU by run");
+      await h.click("tab", "Cost per 1M training tokens");
+      await h.expect("Cost per 1M training tokens by run");
     });
     await step(h, page, "fine-tune: list and promote pipeline", async () => {
       await h.go(`/p/${sa}/fine-tune?tab=fine-tunes`);
@@ -398,7 +426,7 @@ let current = "start";
           const bubbles = document.querySelectorAll(".rounded-tl-md");
           const t = bubbles.length > n ? bubbles[bubbles.length - 1].innerText.trim() : "";
           if (t && seen[seen.length - 1] !== t.length) seen.push(t.length);
-          if (/TTFT/.test(document.body.innerText) && bubbles.length > n) break;
+          if (/TTFT \d+ ms/.test(document.body.innerText) && bubbles.length > n) break;
           await new Promise((r) => setTimeout(r, 10));
         }
         return seen;

@@ -227,7 +227,7 @@ export function trainCancel(id: string) {
 // ---- monitoring (adapters/training.py mock_point, MockTraining.metrics and checkpoints): numbers only
 
 export const METRIC_KEYS = ["epoch", "loss", "eval_loss", "learning_rate", "grad_norm", "tokens_per_second", "reward_mean", "reward_std",
-  "reward_margin", "reward_accuracy", "kl"];
+  "reward_margin", "reward_accuracy", "kl", "step_time_s", "startup_s", "checkpoint_save_s", "restart_s"];
 const noise = (jobId: string, step: number, key: string) => parseInt(sha256(`${jobId}:${step}:${key}`).slice(0, 6), 16) / 0xffffff - 0.5;
 const rnd = (x: number, d: number) => Math.round(x * 10 ** d) / 10 ** d;
 const g4 = (x: number) => Number(x.toPrecision(4));
@@ -238,8 +238,7 @@ export function mockPoint(spec: Row, step: number, total: number, withEval: bool
   const lr0 = Number(hp.learning_rate ?? 2e-4), warm = Math.max(Number(hp.warmup_ratio ?? 0.1), 1e-9);
   const lr = lr0 * (x < warm ? x / warm : 0.5 * (1 + Math.cos(Math.PI * (x - warm) / (1 - warm))));
   const n = (k: string, a: number) => a * noise(spec.job_id, step, k);
-  const p: Row = { step, epoch: rnd(x * Number(hp.epochs ?? 1), 3), learning_rate: g4(lr), grad_norm: rnd(0.35 + 1.1 * Math.exp(-5 * x) + n("g", 0.12), 4),
-    tokens_per_second: rnd((spec.method !== "full" ? 2600 : 1500) * Math.max(spec.gpu_count, 1) * (1 + n("t", 0.08)), 1) };
+  const p: Row = { step, epoch: rnd(x * Number(hp.epochs ?? 1), 3), learning_rate: g4(lr), grad_norm: rnd(0.35 + 1.1 * Math.exp(-5 * x) + n("g", 0.12), 4) };
   if (spec.objective === "dpo") {
     p.loss = rnd(0.25 + 0.443 * Math.exp(-3.2 * x) + n("l", 0.04), 4);
     p.reward_margin = rnd(3.1 * (1 - Math.exp(-3 * x)) + n("m", 0.25), 4);
@@ -255,6 +254,57 @@ export function mockPoint(spec: Row, step: number, total: number, withEval: bool
   }
   if (withEval && spec.objective !== "rft") p.eval_loss = rnd(p.loss + 0.05 + 0.12 * x ** 3 + n("e", 0.01), 4);
   return p;
+}
+
+export const checkpointBytes = (spec: Row) =>
+  spec.method === "lora" ? Number((spec.hyperparams ?? {}).lora_rank ?? 16) * 2_621_440 : Math.trunc((spec.params_b || 8) * 2e9);
+
+// adapters/training.py mock_timeline: start-up, checkpoint saves, one restart for long runs on 8+ GPUs, and the steps.
+const saveSeconds = (spec: Row) => checkpointBytes(spec) / 1.5e9 + 4.0;
+
+export function mockTimeline(spec: Row, total: number, running: number): Row {
+  const first = spec.resume_step ?? 0;
+  const steps = Math.max(total - first, 1);
+  const every = Number((spec.hyperparams ?? {}).checkpoint_every_steps ?? 100);
+  let saves = 0;
+  for (let s = every; s <= total; s += every) if (s > first) saves++;
+  let startup = Math.min(600.0, 0.05 * running);
+  let save = saveSeconds(spec);
+  const restartAt = spec.gpu_count >= 8 && steps >= 20 ? first + Math.floor((steps * 3) / 5) : null;
+  const lost = restartAt !== null ? restartAt - Math.max(first, Math.floor(restartAt / every) * every) : 0;
+  let restartFixed = restartAt !== null ? 0.5 * startup : 0.0;
+  const fixed = startup + saves * save + restartFixed;
+  const k = fixed > 0 ? Math.min(1.0, (0.5 * running) / fixed) : 1.0;
+  startup *= k; save *= k; restartFixed *= k;
+  let stepTime = Math.max(running - startup - saves * save - restartFixed, 1e-6) / (steps + lost);
+  if (spec.training_seconds && total) {
+    // A run as long as its estimate: steps at the sizing throughput (within 5% either way), and start-up takes the rest.
+    const st = (spec.training_seconds / total) * (1 + 0.1 * noise(spec.job_id, 0, "mfu"));
+    const rest = running - st * (steps + lost) - saveSeconds(spec) * saves - (restartAt !== null ? 60.0 : 0.0);
+    if (rest >= 1.0) {
+      stepTime = st; save = saveSeconds(spec); startup = rest;
+      restartFixed = restartAt !== null ? 60.0 : 0.0;
+    }
+  }
+  const hp = spec.hyperparams ?? {};
+  const perStep = spec.training_tokens && total ? spec.training_tokens / total
+    : Math.floor((Number(hp.batch_size ?? 16) * Math.min(Number(hp.max_seq_length ?? 2048), 1024)) / 2);
+  return { startup_s: startup, save_s: save, step_time_s: stepTime, tokens_per_step: perStep, every, restart_at: restartAt,
+    restart_s: restartFixed + lost * stepTime };
+}
+
+function mockTiming(spec: Row, step: number, t: Row, firstLogged: boolean): Row {
+  const st = t.step_time_s * (1 + 0.06 * noise(spec.job_id, step, "st"));
+  const out: Row = { step_time_s: rnd(st, 3), tokens_per_second: rnd(t.tokens_per_step / st, 1) };
+  if (firstLogged) out.startup_s = rnd(t.startup_s, 1);
+  if (step % t.every === 0) out.checkpoint_save_s = rnd(t.save_s, 1);
+  if (step === t.restart_at) out.restart_s = rnd(t.restart_s, 1);
+  return out;
+}
+
+export function trainSubmittedAt(id: string): number | null {
+  const j = training().jobs[id];
+  return j ? j.submitted : null;
 }
 
 const trainTotal = (j: Row) => Math.max(j.spec.total_steps || 10, (j.spec.resume_step ?? 0) + 1);
@@ -274,9 +324,11 @@ export function trainMetrics(id: string): Row[] {
   const spec = j.spec, total = trainTotal(j), step = trainStep(j), first = spec.resume_step ?? 0;
   const every = Math.max(1, Math.floor(total / 60));
   const ckpt = Number((spec.hyperparams ?? {}).checkpoint_every_steps ?? 100);
+  const t = mockTimeline(spec, total, j.running ?? TRAIN_RUNNING);
   const out: Row[] = [];
   for (let s = first + 1; s <= step; s++)
-    if (s % every === 0 || s % ckpt === 0 || s === total) out.push(mockPoint(spec, s, total, withEval(spec) && (s % ckpt === 0 || s === total)));
+    if (s % every === 0 || s % ckpt === 0 || s === total || s === t.restart_at)
+      out.push({ ...mockPoint(spec, s, total, withEval(spec) && (s % ckpt === 0 || s === total)), ...mockTiming(spec, s, t, out.length === 0) });
   return out;
 }
 
@@ -289,8 +341,7 @@ export function trainCheckpoints(id: string): Row[] {
   for (let s = every; s <= step; s += every) if (s > (spec.resume_step ?? 0)) steps.push(s);
   if (step === total && trainStatus(id).state === "succeeded" && !steps.includes(total)) steps.push(total);
   const base = spec.run_dir || spec.output_uri.slice(0, spec.output_uri.lastIndexOf("/"));
-  const rank = Number((spec.hyperparams ?? {}).lora_rank ?? 16);
-  const size = spec.method === "lora" ? rank * 2_621_440 : Math.trunc((spec.params_b || 8) * 2e9);
+  const size = checkpointBytes(spec);
   return steps.map((s) => ({ step: s, uri: `${base}/checkpoints/checkpoint-${s}`, size_bytes: size,
     eval_loss: mockPoint(spec, s, total, withEval(spec)).eval_loss ?? null }));
 }

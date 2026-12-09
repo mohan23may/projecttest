@@ -36,6 +36,8 @@ class TrainingJobSpec:
     template: str = "default"
     run_dir: str = ""                # config, logs, metrics and checkpoints of the run
     params_b: float = 0.0            # base model size, for checkpoint sizes
+    training_tokens: int = 0
+    training_seconds: float = 0.0    # the estimate's optimizer seconds at the sizing MFU (the mock's step time)         # tokens the trainer is expected to process (the estimate), for the mock's timings
 
 
 @dataclass
@@ -57,10 +59,14 @@ class TrainingAdapter(Protocol):
     # Monitoring (docs/FINE-TUNING.md): numeric series only, and the checkpoints written so far.
     def metrics(self, external_id: str) -> list[dict]: ...        # [{step, loss, eval_loss, learning_rate, ...}]
     def checkpoints(self, external_id: str) -> list[dict]: ...    # [{step, uri, size_bytes, eval_loss}]
+    def submitted_at(self, external_id: str) -> float | None: ...  # when the job was handed to the queue (epoch seconds)
 
 
 METRIC_KEYS = ("epoch", "loss", "eval_loss", "learning_rate", "grad_norm", "tokens_per_second", "reward_mean", "reward_std",
-               "reward_margin", "reward_accuracy", "kl")
+               "reward_margin", "reward_accuracy", "kl",
+               # timings for the training measures (docs/MEASUREMENTS.md): mean seconds per optimizer step since the last
+               # logged point, and seconds spent on start-up (image pull, weights load), a checkpoint save or a restart
+               "step_time_s", "startup_s", "checkpoint_save_s", "restart_s")
 
 
 def _noise(job_id: str, step: int, key: str) -> float:
@@ -78,8 +84,7 @@ def mock_point(spec: TrainingJobSpec, step: int, total: int, with_eval: bool) ->
     lr = lr0 * (x / warm if x < warm else 0.5 * (1 + math.cos(math.pi * (x - warm) / (1 - warm))))
     n = lambda k, a: a * _noise(spec.job_id, step, k)
     p = {"step": step, "epoch": round(x * float(hp.get("epochs", 1)), 3), "learning_rate": float(f"{lr:.4g}"),
-         "grad_norm": round(0.35 + 1.1 * math.exp(-5 * x) + n("g", 0.12), 4),
-         "tokens_per_second": round((2600 if spec.method != "full" else 1500) * max(spec.gpu_count, 1) * (1 + n("t", 0.08)), 1)}
+         "grad_norm": round(0.35 + 1.1 * math.exp(-5 * x) + n("g", 0.12), 4)}
     if spec.objective == "dpo":
         p["loss"] = round(0.25 + 0.443 * math.exp(-3.2 * x) + n("l", 0.04), 4)
         p["reward_margin"] = round(3.1 * (1 - math.exp(-3 * x)) + n("m", 0.25), 4)
@@ -95,6 +100,60 @@ def mock_point(spec: TrainingJobSpec, step: int, total: int, with_eval: bool) ->
     if with_eval and spec.objective != "rft":
         p["eval_loss"] = round(p["loss"] + 0.05 + 0.12 * x ** 3 + n("e", 0.01), 4)
     return p
+
+
+def checkpoint_bytes(spec: TrainingJobSpec) -> int:
+    rank = int((spec.hyperparams or {}).get("lora_rank", 16))
+    return rank * 2_621_440 if spec.method == "lora" else int((spec.params_b or 8) * 2e9)
+
+
+def save_seconds(spec: TrainingJobSpec) -> float:
+    return checkpoint_bytes(spec) / 1.5e9 + 4.0
+
+
+def mock_timeline(spec: TrainingJobSpec, total: int, running: float) -> dict:
+    """How the mock spends a run's `running` seconds: start-up (image pull, weights load), one save per checkpoint (its
+    size at 1.5 GB/s plus 4 s), one restart for a long run on 8 or more GPUs (half a start-up plus the steps since the
+    last checkpoint, done again), and the optimizer steps. Overheads are capped at half the run so that the short runs
+    of tests stay sensible. Numbers only."""
+    first = spec.resume_step
+    steps = max(total - first, 1)
+    every = int((spec.hyperparams or {}).get("checkpoint_every_steps", 100))
+    saves = sum(1 for s in range(every, total + 1, every) if s > first)
+    startup = min(600.0, 0.05 * running)
+    save = save_seconds(spec)
+    restart_at = first + steps * 3 // 5 if spec.gpu_count >= 8 and steps >= 20 else None
+    lost = (restart_at - max(first, restart_at // every * every)) if restart_at is not None else 0
+    restart_fixed = 0.5 * startup if restart_at is not None else 0.0
+    fixed = startup + saves * save + restart_fixed
+    k = min(1.0, 0.5 * running / fixed) if fixed > 0 else 1.0
+    startup, save, restart_fixed = startup * k, save * k, restart_fixed * k
+    step_time = max(running - startup - saves * save - restart_fixed, 1e-6) / (steps + lost)
+    if spec.training_seconds and total:
+        # A run as long as its estimate: steps at the sizing throughput (within 5% either way), and start-up takes the rest.
+        st = spec.training_seconds / total * (1 + 0.1 * _noise(spec.job_id, 0, "mfu"))
+        rest = running - st * (steps + lost) - save_seconds(spec) * saves - (60.0 if restart_at is not None else 0.0)
+        if rest >= 1.0:
+            step_time, save, startup = st, save_seconds(spec), rest
+            restart_fixed = 60.0 if restart_at is not None else 0.0
+    hp = spec.hyperparams or {}
+    per_step = spec.training_tokens / total if spec.training_tokens and total else \
+        int(hp.get("batch_size", 16)) * min(int(hp.get("max_seq_length", 2048)), 1024) // 2
+    return {"startup_s": startup, "save_s": save, "step_time_s": step_time, "tokens_per_step": per_step, "every": every,
+            "restart_at": restart_at, "restart_s": restart_fixed + lost * step_time}
+
+
+def mock_timing(spec: TrainingJobSpec, step: int, t: dict, first_logged: bool) -> dict:
+    """The timing keys the mock trainer logs at one step (see mock_timeline)."""
+    st = t["step_time_s"] * (1 + 0.06 * _noise(spec.job_id, step, "st"))
+    out = {"step_time_s": round(st, 3), "tokens_per_second": round(t["tokens_per_step"] / st, 1)}
+    if first_logged:
+        out["startup_s"] = round(t["startup_s"], 1)
+    if step % t["every"] == 0:
+        out["checkpoint_save_s"] = round(t["save_s"], 1)
+    if step == t["restart_at"]:
+        out["restart_s"] = round(t["restart_s"], 1)
+    return out
 
 
 class MockTraining:
@@ -170,8 +229,14 @@ class MockTraining:
         every = max(1, total // 60)
         with_eval = bool(spec.validation_uri or spec.validation_split)
         ckpt = int((spec.hyperparams or {}).get("checkpoint_every_steps", 100))
-        steps = [s for s in range(first + 1, step + 1) if s % every == 0 or s % ckpt == 0 or s == total]
-        return [mock_point(spec, s, total, with_eval and (s % ckpt == 0 or s == total)) for s in steps]
+        t = mock_timeline(spec, total, j.get("running", self.running))
+        steps = [s for s in range(first + 1, step + 1) if s % every == 0 or s % ckpt == 0 or s == total or s == t["restart_at"]]
+        return [{**mock_point(spec, s, total, with_eval and (s % ckpt == 0 or s == total)), **mock_timing(spec, s, t, i == 0)}
+                for i, s in enumerate(steps)]
+
+    def submitted_at(self, external_id):
+        j = self.jobs.get(external_id)
+        return j["submitted"] if j else None
 
     def checkpoints(self, external_id):
         j = self.jobs.get(external_id)
@@ -185,8 +250,7 @@ class MockTraining:
             steps.append(total)
         base = spec.run_dir or spec.output_uri.rsplit("/", 1)[0]
         with_eval = bool(spec.validation_uri or spec.validation_split)
-        rank = int((spec.hyperparams or {}).get("lora_rank", 16))
-        size = rank * 2_621_440 if spec.method == "lora" else int((spec.params_b or 8) * 2e9)
+        size = checkpoint_bytes(spec)
         out = []
         for s in steps:
             p = mock_point(spec, s, total, with_eval)
@@ -342,6 +406,11 @@ class LocalTraining:
 
     def checkpoints(self, external_id):
         return []                     # the local trainer saves only the final adapter
+
+    def submitted_at(self, external_id):
+        import json
+        d = self._dir(external_id)
+        return json.loads((d / "job.json").read_text())["started_at"] if (d / "job.json").exists() else None
 
     def cancel(self, external_id):
         d = self._dir(external_id)

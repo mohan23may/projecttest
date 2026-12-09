@@ -12,6 +12,7 @@ import { useLoad } from "@/lib/useLoad";
 import { SERIES, Sparkline, StackedColumns } from "@/components/ColumnChart";
 import { Badge, CopyId, EmptyState, ErrorBox, Kpi, LinkButton, Loading, Panel, Segmented } from "@/components/ui";
 import { Icon, IconName } from "@/components/icons";
+import { LatencyCharts, LatencyKpis, ModelMeasures, SloEditor } from "@/components/gateway/Latency";
 
 const WINDOWS = [{ key: "1", label: "24 hours" }, { key: "7", label: "7 days" }, { key: "30", label: "30 days" }] as const;
 type Win = (typeof WINDOWS)[number]["key"];
@@ -95,6 +96,17 @@ export default function GatewayOverviewTab() {
                 format={(v) => num(v)} compactAxis={compact} />
             </Panel>
           </div>
+
+          <div className="flex items-baseline justify-between gap-3 pt-2">
+            <h2 className="text-[15px] font-semibold">Latency and goodput</h2>
+            <p className="text-xs text-muted">Measured at the gateway per request; vLLM reports the same as vllm:time_to_first_token_seconds and vllm:inter_token_latency_seconds.</p>
+          </div>
+          <LatencyKpis a={d!} />
+          <LatencyCharts a={d!} />
+          <Panel title="Models: latency, goodput and cost" padded={false} description="Cost from the billing rate card: token prices on serverless, GPU time on dedicated deployments.">
+            <ModelMeasures a={d!} />
+          </Panel>
+          <SloEditor slo={d!.slo} onSaved={a.reload} />
 
           <div className="grid gap-4 xl:grid-cols-3">
             <Panel title="Top models" padded={false} className="xl:col-span-2" description="By requests in the window. Routes show under the model they resolved to.">
