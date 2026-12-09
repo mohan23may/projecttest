@@ -42,8 +42,10 @@ module "cluster" {
 }
 
 module "keycloak" {
-  source       = "../../modules/keycloak"
-  console_host = "console.${local.zone}"
+  source         = "../../modules/keycloak"
+  console_host   = "console.${local.zone}"
+  keycloak_host  = "keycloak.${local.zone}"
+  webauthn_rp_id = local.zone
   app_clients = {
     grafana = { name = "Grafana", redirect_uris = ["https://grafana.${local.zone}/login/generic_oauth"] }
     mlflow  = { name = "MLflow", redirect_uris = ["https://mlflow.${local.zone}/*"] }

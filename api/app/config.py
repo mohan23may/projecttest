@@ -2,8 +2,15 @@ import os
 
 DATABASE_URL = os.getenv("DATABASE_URL", "sqlite:///./console.db")
 AUTH_MODE = os.getenv("AUTH_MODE", "mock")
+# Where this process runs: dev | test | staging | production. AUTH_MODE=mock is refused in staging and production
+# (app/security.py startup_guard).
+ENVIRONMENT = os.getenv("ENVIRONMENT", "dev").strip().lower()
 ORCHESTRATION_ADAPTER = os.getenv("ORCHESTRATION_ADAPTER", "mock")
-OPERATOR_KEY = os.getenv("OPERATOR_KEY", "dev-operator-key")
+# The shared operator key (X-Operator-Key) exists only with AUTH_MODE=mock. Outside mock mode, operators sign in to the
+# Keycloak operator realm (OPERATOR_OIDC_*) and setting OPERATOR_KEY stops the API from starting.
+DEFAULT_OPERATOR_KEY = "dev-operator-key"
+OPERATOR_KEY_SET = "OPERATOR_KEY" in os.environ
+OPERATOR_KEY = os.getenv("OPERATOR_KEY", DEFAULT_OPERATOR_KEY)
 SEED_ON_START = os.getenv("SEED_ON_START", "1") == "1"
 REGISTRY_ADAPTER = os.getenv("REGISTRY_ADAPTER", "mock")  # mock | mlflow
 MLFLOW_TRACKING_URI = os.getenv("MLFLOW_TRACKING_URI", "http://localhost:5000")
@@ -31,7 +38,9 @@ RUNTIME_URLS = os.getenv("RUNTIME_URLS", "")
 RUNTIME_KEY_ENVS = os.getenv("RUNTIME_KEY_ENVS", "")
 # With GATEWAY_ADAPTER=openai, the runtime kind that answers console and playground chats (default vllm).
 GATEWAY_RUNTIME = os.getenv("GATEWAY_RUNTIME", "vllm")
-CORS_ORIGINS = [o for o in os.getenv("CORS_ORIGINS", "http://localhost:3000").split(",") if o]
+# Console origin(s) allowed to call the API from a browser (comma-separated, exact origins; "*" is refused outside
+# AUTH_MODE=mock). Behind oauth2-proxy the console and the API share one origin and CORS is not used at all.
+CORS_ORIGINS = [o.strip().rstrip("/") for o in os.getenv("CORS_ORIGINS", "http://localhost:3000").split(",") if o.strip()]
 
 # Local development runtimes (STORAGE_ADAPTER=local, TRAINING_ADAPTER=local, GATEWAY_ADAPTER=local): files, real
 # fine-tuning with examples/qwen-finetune/train_lora.py, and real answers from the trained model, on this machine.
@@ -81,12 +90,38 @@ VECTOR_STORE = os.getenv("VECTOR_STORE", "sql")                    # sql (JSON v
 # Identity (programme F.3): AUTH_MODE=oidc validates Keycloak-issued bearer JWTs (RS256) against the issuer's JWKS.
 OIDC_ISSUER = os.getenv("OIDC_ISSUER", "").rstrip("/")           # e.g. https://keycloak.example/realms/console
 OIDC_AUDIENCE = os.getenv("OIDC_AUDIENCE", "")                   # the console API's client id in Keycloak
+# Optional: the discovery document's URL when OIDC_ISSUER is not reachable from the API (e.g. docker compose, where the
+# browser uses localhost and the API uses the service name). The document must still name OIDC_ISSUER as issuer.
+OIDC_DISCOVERY_URL = os.getenv("OIDC_DISCOVERY_URL", "")
 OIDC_EMAIL_CLAIM = os.getenv("OIDC_EMAIL_CLAIM", "email")
 OIDC_TENANT_CLAIM = os.getenv("OIDC_TENANT_CLAIM", "tenant_id")  # holds the organisation (tenant) id
 OIDC_GROUPS_CLAIM = os.getenv("OIDC_GROUPS_CLAIM", "groups")
 OIDC_ADMIN_GROUP = os.getenv("OIDC_ADMIN_GROUP", "org-admins")   # members are organisation admins
 OIDC_JWKS_TTL = float(os.getenv("OIDC_JWKS_TTL", "300"))          # seconds the discovery document and keys are cached
 OIDC_LEEWAY = float(os.getenv("OIDC_LEEWAY", "60"))               # clock skew allowed on exp and nbf, seconds
+# Longest access-token lifetime (exp - iat) accepted, seconds. Keycloak issues 5-minute tokens (infra/modules/keycloak);
+# a longer-lived token means a misconfigured client and is refused. 0 turns the check off.
+OIDC_MAX_TOKEN_LIFETIME = float(os.getenv("OIDC_MAX_TOKEN_LIFETIME", "3600"))
+# Behind oauth2-proxy (the console's backend-for-frontend) the browser holds only an HttpOnly session cookie; the proxy
+# forwards the user's access token in this header (oauth2-proxy pass_access_token). Empty: only Authorization is read.
+OIDC_FORWARDED_TOKEN_HEADER = os.getenv("OIDC_FORWARDED_TOKEN_HEADER", "X-Forwarded-Access-Token")
+# Operator access outside mock mode: access tokens from the Keycloak operator realm carrying OPERATOR_ROLE (realm role).
+OPERATOR_OIDC_ISSUER = os.getenv("OPERATOR_OIDC_ISSUER", "").rstrip("/")    # e.g. https://keycloak.example/realms/operators
+OPERATOR_OIDC_DISCOVERY_URL = os.getenv("OPERATOR_OIDC_DISCOVERY_URL", "")
+OPERATOR_OIDC_AUDIENCE = os.getenv("OPERATOR_OIDC_AUDIENCE", "operator-api")
+OPERATOR_ROLE = os.getenv("OPERATOR_ROLE", "platform-operator")
+# If set, the operator token's `acr` must be one of these (comma-separated), e.g. the level Keycloak gives after MFA.
+OPERATOR_REQUIRED_ACR = [a.strip() for a in os.getenv("OPERATOR_REQUIRED_ACR", "").split(",") if a.strip()]
+# Per-user and per-organisation request limits on console API routes (token buckets; app/ratelimit.py). In-process:
+# with N API replicas the effective limit is up to N times these. 0 turns a limit off.
+RATE_LIMIT_USER_PER_MINUTE = float(os.getenv("RATE_LIMIT_USER_PER_MINUTE", "600"))
+RATE_LIMIT_USER_BURST = float(os.getenv("RATE_LIMIT_USER_BURST", "300"))
+RATE_LIMIT_ORG_PER_MINUTE = float(os.getenv("RATE_LIMIT_ORG_PER_MINUTE", "3000"))
+RATE_LIMIT_ORG_BURST = float(os.getenv("RATE_LIMIT_ORG_BURST", "1000"))
+# Schema: AUTH_MODE=mock creates tables with create_all (development and tests). Everywhere else the schema comes from
+# Alembic migrations (api/migrations, run by the pre-sync Job) and the API only checks it is at head. "1" forces
+# create_all (never use outside development).
+DB_CREATE_ALL = os.getenv("DB_CREATE_ALL", "1" if AUTH_MODE == "mock" else "0") == "1"
 
 # Project C platform (app/products/platform).
 SKU_CATALOGUE_PATH = os.getenv("SKU_CATALOGUE_PATH", "")       # empty: the catalogue in the repository (F.4)

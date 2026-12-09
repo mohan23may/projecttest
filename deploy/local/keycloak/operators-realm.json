@@ -1,0 +1,55 @@
+{
+  "realm": "operators",
+  "displayName": "Cloud console operators (local)",
+  "enabled": true,
+  "sslRequired": "none",
+  "registrationAllowed": false,
+  "loginWithEmailAllowed": true,
+  "resetPasswordAllowed": false,
+  "rememberMe": false,
+  "bruteForceProtected": true,
+  "permanentLockout": false,
+  "failureFactor": 3,
+  "waitIncrementSeconds": 300,
+  "maxFailureWaitSeconds": 3600,
+  "accessTokenLifespan": 300,
+  "ssoSessionIdleTimeout": 900,
+  "ssoSessionMaxLifespan": 28800,
+  "revokeRefreshToken": true,
+  "refreshTokenMaxReuse": 0,
+  "passwordPolicy": "length(16) and notUsername and notEmail",
+  "otpPolicyType": "totp",
+  "otpPolicyAlgorithm": "HmacSHA256",
+  "requiredActions": [
+    {"alias": "CONFIGURE_TOTP", "name": "Configure OTP", "providerId": "CONFIGURE_TOTP", "enabled": true,
+     "defaultAction": true, "priority": 10, "config": {}}
+  ],
+  "roles": {
+    "realm": [{"name": "platform-operator", "description": "Operates the platform: the console API's operator routes"}]
+  },
+  "clients": [
+    {
+      "clientId": "operator-api",
+      "name": "Console API (operator routes; audience only)",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "bearerOnly": true,
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": false
+    }
+  ],
+  "users": [
+    {
+      "username": "ops@platform.test",
+      "email": "ops@platform.test",
+      "emailVerified": true,
+      "enabled": true,
+      "firstName": "Olga",
+      "lastName": "Operator",
+      "credentials": [{"type": "password", "value": "${LOCAL_OPERATOR_PASSWORD}", "temporary": false}],
+      "realmRoles": ["platform-operator"],
+      "requiredActions": ["CONFIGURE_TOTP"]
+    }
+  ]
+}

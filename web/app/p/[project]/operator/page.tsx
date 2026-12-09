@@ -5,7 +5,7 @@
 // is typed here, kept for this browser tab only (sessionStorage) and sent as X-Operator-Key.
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
-import { api, qs } from "@/lib/api";
+import { api, AUTH_MODE, qs } from "@/lib/api";
 import { when } from "@/lib/format";
 import { BmHostDetail, BmOperatorHost, BmTicket, send } from "@/lib/platform";
 import { useAction } from "@/lib/useAction";
@@ -38,7 +38,23 @@ const SUBTITLE: Record<View, string> = {
 };
 
 export default function Operator() {
+  if (AUTH_MODE === "oidc") return <OperatorSignIn />;
   return <Suspense fallback={<Loading />}><OperatorInner /></Suspense>;
+}
+
+// With single sign-on the shared operator key does not exist: operator routes take only a token from the Keycloak
+// operator realm (MFA for everyone), which this customer sign-in never carries (docs/SECURITY.md).
+function OperatorSignIn() {
+  const url = process.env.NEXT_PUBLIC_OPERATOR_CONSOLE_URL;
+  return (
+    <>
+      <PageHeader title="Operator" subtitle="Platform staff only." />
+      <Card className="max-w-xl">
+        <p className="text-sm">Operator views need an operator sign-in (the operator realm, with multi-factor authentication). Customer accounts cannot open them.</p>
+        {url && <p className="mt-3 text-sm"><a className="text-accent underline" href={url}>Open the operator console</a></p>}
+      </Card>
+    </>
+  );
 }
 
 function OperatorInner() {

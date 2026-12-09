@@ -11,7 +11,9 @@ Two kinds of credential, for two planes:
 account. What a token may do is decided by that identity's roles: organisation admin (creates projects), and per
 project `project_admin`, `developer`, `inference_user` or `viewer`, limited to the services enabled in the project
 (`docs/IDENTITY-AND-ROLES.md`). On a development API started with `AUTH_MODE=mock` the token `dev:<email>` signs in as
-that seeded user; it is refused on any other API.
+that seeded user; it is refused on any other API. In the browser console no token is used at all: oauth2-proxy keeps
+the session in an HttpOnly cookie and forwards the token to the API (`docs/SECURITY.md`). Console API routes are
+rate-limited per user and per organisation; a 429 answer carries `Retry-After`.
 
 **API keys** belong to a project. Create them with `POST /v1/api-keys` (SDK `api_keys.create`, CLI `keys create`,
 provider `aicloud_api_key`). The secret is returned **once**; the platform keeps only the name, the last four

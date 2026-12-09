@@ -58,16 +58,20 @@ module "harbor" {
 }
 
 module "keycloak" {
-  source       = "../../modules/keycloak"
-  console_host = "console.${local.zone}"
+  source         = "../../modules/keycloak"
+  console_host   = "console.${local.zone}"
+  keycloak_host  = "keycloak.${local.zone}"
+  webauthn_rp_id = local.zone
   app_clients = {
     grafana    = { name = "Grafana", redirect_uris = ["https://grafana.${local.zone}/login/generic_oauth"] }
     jupyterhub = { name = "Notebooks", redirect_uris = ["https://notebooks.${local.zone}/hub/oauth_callback"] }
     harbor     = { name = "Harbor", redirect_uris = ["https://harbor.${local.zone}/c/oidc/callback"] }
     mlflow     = { name = "MLflow", redirect_uris = ["https://mlflow.${local.zone}/*"] }
   }
-  identity_providers        = var.staff_identity_providers
-  identity_provider_secrets = var.staff_identity_provider_secrets
+  identity_providers                 = var.staff_identity_providers
+  identity_provider_secrets          = var.staff_identity_provider_secrets
+  customer_identity_providers        = var.customer_identity_providers
+  customer_identity_provider_secrets = var.customer_identity_provider_secrets
 }
 
 module "dns" {
@@ -106,6 +110,19 @@ variable "staff_identity_providers" {
 
 variable "staff_identity_provider_secrets" {
   description = "Client secrets for staff_identity_providers (TF_VAR_ from the secret store)."
+  type        = map(string)
+  default     = {}
+  sensitive   = true
+}
+
+variable "customer_identity_providers" {
+  description = "Customer SSO (OIDC or SAML) brokered in the customer realm, by alias; see modules/keycloak/variables.tf."
+  type        = any
+  default     = {}
+}
+
+variable "customer_identity_provider_secrets" {
+  description = "Client secrets for customer_identity_providers (TF_VAR_ from the secret store)."
   type        = map(string)
   default     = {}
   sensitive   = true

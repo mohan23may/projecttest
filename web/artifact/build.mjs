@@ -146,6 +146,10 @@ async function buildJs() {
     alias: { "@": web },
     define: {
       "process.env.NEXT_PUBLIC_API_URL": JSON.stringify(API_URL),
+      // The artifact is always the development (mock) sign-in over the in-browser API; no single sign-on.
+      "process.env.NEXT_PUBLIC_AUTH_MODE": JSON.stringify("mock"),
+      "process.env.NEXT_PUBLIC_SIGN_OUT_URL": JSON.stringify(""),
+      "process.env.NEXT_PUBLIC_OPERATOR_CONSOLE_URL": JSON.stringify(""),
       "process.env.NODE_ENV": JSON.stringify("production"),
       "__ARTIFACT_API_URL__": JSON.stringify(API_URL),
     },

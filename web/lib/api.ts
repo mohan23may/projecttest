@@ -1,5 +1,14 @@
-// Typed fetch wrapper for the console API. Development sign-in sends `Bearer dev:<email>` (AUTH_MODE=mock only).
+// Typed fetch wrapper for the console API. Two sign-in modes, chosen at build time (NEXT_PUBLIC_AUTH_MODE):
+// - "mock" (default; the API runs with AUTH_MODE=mock): development sign-in. The chosen sample user's email is kept in
+//   localStorage and sent as `Bearer dev:<email>`. Never used against a real deployment.
+// - "oidc": the console and the API sit behind oauth2-proxy (deploy/components/oauth2-proxy) on one origin. The browser
+//   holds only the proxy's HttpOnly session cookie: no token or email is stored in the browser. Who is signed in comes
+//   from GET /v1/me; sign-out goes through the proxy's sign-out URL, which also ends the Keycloak session.
 export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
+export const AUTH_MODE: "mock" | "oidc" = process.env.NEXT_PUBLIC_AUTH_MODE === "oidc" ? "oidc" : "mock";
+// oauth2-proxy's sign-out; in production its `rd` parameter names Keycloak's end-session URL (docs/IDENTITY-AND-ROLES.md).
+export const SIGN_OUT_URL = process.env.NEXT_PUBLIC_SIGN_OUT_URL || "/oauth2/sign_out";
+export const SIGN_IN_URL = "/oauth2/start";
 const USER_KEY = "console.user";
 
 export class ApiError extends Error {
@@ -8,21 +17,63 @@ export class ApiError extends Error {
   }
 }
 
-export function currentUser(): string | null {
-  return typeof window === "undefined" ? null : window.localStorage.getItem(USER_KEY);
+// ---- who is signed in
+
+export type Me = { email: string; organisation: { id: string; name: string }; is_org_admin: boolean; auth_mode: string;
+  token_expires_at: number | null };
+let me: Me | null = null;                       // oidc: in memory only, from /v1/me
+const meListeners = new Set<() => void>();
+
+export function onUserChange(listener: () => void): () => void {
+  meListeners.add(listener);
+  return () => { meListeners.delete(listener); };
 }
 
+export async function loadMe(): Promise<Me | null> {
+  try {
+    me = await api<Me>("/v1/me");
+  } catch {
+    me = null;
+  }
+  meListeners.forEach((l) => l());
+  return me;
+}
+
+export function currentUser(): string | null {
+  if (typeof window === "undefined") return null;
+  if (AUTH_MODE === "oidc") return me?.email ?? null;
+  return window.localStorage.getItem(USER_KEY);
+}
+
+// Development sign-in only (AUTH_MODE=mock). With single sign-on the user signs in at the identity provider.
 export function signIn(email: string) {
+  if (AUTH_MODE !== "mock") throw new Error("Development sign-in is only available in mock mode");
   window.localStorage.setItem(USER_KEY, email);
 }
 
-export function signOut() {
+// Writes the sign-out to the audit log, then ends the session. In oidc mode the browser leaves for the proxy's sign-out
+// URL and the returned promise does not settle.
+export function signOut(): Promise<void> {
+  const recorded = fetch(`${API_URL}/v1/auth/sign-out`, { method: "POST", headers: headers() }).catch(() => undefined);
+  if (AUTH_MODE === "oidc") {
+    me = null;
+    return recorded.then(() => { window.location.assign(SIGN_OUT_URL); return new Promise<void>(() => undefined); });
+  }
   window.localStorage.removeItem(USER_KEY);
+  return Promise.resolve();
 }
 
 function headers(extra?: HeadersInit): HeadersInit {
+  if (AUTH_MODE === "oidc") return { "X-Console-Request": "1", ...(extra ?? {}) };
   const user = currentUser();
   return { ...(user ? { Authorization: `Bearer dev:${user}` } : {}), ...(extra ?? {}) };
+}
+
+// oidc: an expired session sends the browser through the sign-in again, back to the same page.
+function reauthenticate(res: Response) {
+  if (AUTH_MODE === "oidc" && res.status === 401 && typeof window !== "undefined") {
+    window.location.assign(`${SIGN_IN_URL}?rd=${encodeURIComponent(window.location.pathname + window.location.search)}`);
+  }
 }
 
 export async function api<T>(path: string, init?: RequestInit): Promise<T> {
@@ -31,6 +82,7 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
     headers: headers({ ...(init?.body ? { "Content-Type": "application/json" } : {}), ...(init?.headers ?? {}) }),
   });
   if (!res.ok) {
+    if (path !== "/v1/me") reauthenticate(res);
     let code = "error", message = res.statusText, errors;
     try {
       const body = await res.json();

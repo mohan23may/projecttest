@@ -88,6 +88,19 @@ components:
   keycloak:
     namespace: keycloak
     chart: {repoURL: https://codecentric.github.io/helm-charts, name: keycloakx, version: 7.0.1}
+  # Console sign-in (docs/SECURITY.md): oauth2-proxy as the console's backend-for-frontend against the Keycloak
+  # customer realm, and a second release for operators against the operator realm. Chart oauth2-proxy 10.7.4 ships
+  # oauth2-proxy v7.15.6 (github.com/oauth2-proxy/manifests, helm/oauth2-proxy/Chart.yaml at tag oauth2-proxy-10.7.4).
+  oauth2-proxy:
+    namespace: console
+    chart: {repoURL: https://oauth2-proxy.github.io/manifests, name: oauth2-proxy, version: 10.7.4}
+  oauth2-proxy-operator:
+    namespace: console
+    chart: {repoURL: https://oauth2-proxy.github.io/manifests, name: oauth2-proxy, version: 10.7.4}
+  # The console itself; holds the Alembic migration PreSync Job (deploy/components/console).
+  console:
+    namespace: console
+    path: deploy/components/console/manifests
 
   # --- AI workload orchestration (section 3.5) -----------------------------------------------------------------
   kueue:

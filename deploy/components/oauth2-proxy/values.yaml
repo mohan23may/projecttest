@@ -1,0 +1,132 @@
+# oauth2-proxy (MIT; chart oauth2-proxy/manifests, pinned in deploy/argocd/platform-apps/values.yaml): the console's
+# backend-for-frontend (docs/SECURITY.md, docs/IDENTITY-AND-ROLES.md).
+#
+# Browser -> Envoy Gateway (TLS) -> oauth2-proxy -> console web (Next.js, /) and console API (/v1/, /healthz)
+#
+# - Sign-in: authorisation code flow with PKCE (S256) against the Keycloak customer realm, client `console`
+#   (confidential; infra/modules/keycloak).
+# - The browser holds one thing: an encrypted, HttpOnly, Secure, SameSite=Lax session cookie named with the `__Host-`
+#   prefix (no Domain, Path=/, so no other host can set or read it). No token reaches the browser or its storage.
+# - The user's access token is forwarded to the API in X-Forwarded-Access-Token; the API validates it (RS256, issuer,
+#   audience console-api, tenant claim) exactly as a bearer token (OIDC_FORWARDED_TOKEN_HEADER).
+# - /v1/ is an API route: an expired session gets 401 (the console sends the browser through sign-in again), not a
+#   redirect. /healthz needs no sign-in.
+# - Sign-out (/oauth2/sign_out) clears the cookie and ends the Keycloak session through the end-session endpoint
+#   (backend_logout_url with the session's id_token_hint).
+#
+# Session store: cookie. The repository has no Redis or Valkey. Sizing (an estimate, not measured on a live realm):
+# Keycloak access, ID and refresh tokens for a console user come to roughly 3-4 KB together (the console client has full_scope_allowed=false, so no role lists), which
+# oauth2-proxy encrypts and splits into two cookies (__Host-console_0, _1) under the 4 KB per-cookie limit; Envoy's
+# request-header limit (60 KiB) leaves ample room. If tokens grow (many groups), move to Redis/Valkey
+# (sessionStorage.type: redis) rather than raising limits.
+#
+# Lifetimes follow the realm (infra/modules/keycloak `session`): access tokens live 5 minutes and oauth2-proxy
+# refreshes them after 4 (cookie_refresh); the cookie expires after 10 hours, the realm's SSO maximum.
+# Hosts below are production's; deploy/environments/<env>/values/oauth2-proxy.yaml overrides them per environment.
+
+replicaCount: 2
+
+config:
+  # client-id, client-secret and cookie-secret come from the secret store (ExternalSecret below), never from Git.
+  existingSecret: oauth2-proxy-console
+  cookieName: "__Host-console"
+  configFile: |-
+    provider = "keycloak-oidc"
+    provider_display_name = "single sign-on"
+    oidc_issuer_url = "https://keycloak.platform.example/realms/platform"
+    scope = "openid email profile"
+    code_challenge_method = "S256"
+    email_domains = ["*"]
+    insecure_oidc_allow_unverified_email = false
+    skip_provider_button = true
+    reverse_proxy = true
+    proxy_prefix = "/oauth2"
+
+    # Session cookie
+    session_store_type = "cookie"
+    cookie_name = "__Host-console"
+    cookie_secure = true
+    cookie_httponly = true
+    cookie_samesite = "lax"
+    cookie_path = "/"
+    cookie_domains = []
+    cookie_expire = "10h"
+    cookie_refresh = "4m"
+    cookie_csrf_per_request = true
+    cookie_csrf_expire = "15m"
+
+    # Upstreams: the API's /v1 routes and health check, everything else to the console web.
+    upstreams = [
+      "http://console-api.console.svc.cluster.local:8000/v1/",
+      "http://console-api.console.svc.cluster.local:8000/healthz",
+      "http://console-web.console.svc.cluster.local:3000/",
+    ]
+    pass_access_token = true
+    pass_authorization_header = false
+    set_authorization_header = false
+    set_xauthrequest = false
+    pass_user_headers = false
+    pass_host_header = true
+    skip_jwt_bearer_tokens = false
+    api_routes = ["^/v1/"]
+    skip_auth_routes = ["GET=^/healthz$"]
+
+    # Sign-out: only redirects to Keycloak are allowed after sign-out; Keycloak's session ends server-side too.
+    whitelist_domains = ["keycloak.platform.example"]
+    backend_logout_url = "https://keycloak.platform.example/realms/platform/protocol/openid-connect/logout?id_token_hint={id_token}"
+
+    # Logs: sign-ins and sign-outs (auth log) and requests, without tokens or cookies.
+    auth_logging = true
+    request_logging = true
+    standard_logging = true
+    silence_ping_logging = true
+    show_debug_on_error = false
+
+sessionStorage:
+  type: cookie
+
+gatewayApi:
+  enabled: true
+  gatewayRef:
+    name: platform-gateway
+    namespace: platform-system
+    sectionName: https
+  hostnames:
+    - console.platform.example
+
+resources:
+  requests: {cpu: 50m, memory: 64Mi}
+  limits: {memory: 256Mi}
+
+podDisruptionBudget:
+  enabled: true
+  minAvailable: 1
+
+metrics:
+  enabled: true
+  serviceMonitor:
+    enabled: true
+    labels:
+      release: kube-prometheus-stack
+
+extraObjects:
+  - apiVersion: external-secrets.io/v1
+    kind: ExternalSecret
+    metadata:
+      name: oauth2-proxy-console
+    spec:
+      refreshInterval: 1h
+      secretStoreRef:
+        kind: ClusterSecretStore
+        name: platform-vault
+      target:
+        name: oauth2-proxy-console
+      data:
+        # client-secret: output console_client_secret of infra/modules/keycloak, written to Vault by the pipeline.
+        # cookie-secret: 32 random bytes (openssl rand -base64 32 | head -c 32), AES-256 for the session cookie.
+        - secretKey: client-id
+          remoteRef: {key: console/oauth2-proxy, property: client-id}
+        - secretKey: client-secret
+          remoteRef: {key: console/oauth2-proxy, property: client-secret}
+        - secretKey: cookie-secret
+          remoteRef: {key: console/oauth2-proxy, property: cookie-secret}

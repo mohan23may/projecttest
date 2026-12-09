@@ -13,22 +13,41 @@ A user seen for the first time is created in the tenant (just-in-time provisioni
 
 RS256 (RSASSA-PKCS1-v1_5 with SHA-256, RFC 7518 3.3) is verified with the `cryptography` package; keys under 2048 bits
 are refused.
+
+The browser console never holds a token: oauth2-proxy (deploy/components/oauth2-proxy) keeps the session in an
+HttpOnly `__Host-` cookie and forwards the user's access token in `OIDC_FORWARDED_TOKEN_HEADER`. A state-changing
+request authenticated that way must carry `X-Console-Request: 1`, which a cross-site form cannot send (CSRF defence in
+depth on top of SameSite=Lax). The first request of a Keycloak session (`sid`) is written to the audit log as
+`auth.sign_in`; `POST /v1/auth/sign-out` writes `auth.sign_out`.
+
+Operator routes (/v1/internal) take, outside mock mode, an access token from the Keycloak operator realm
+(`OPERATOR_OIDC_ISSUER`) with the realm role `OPERATOR_ROLE`; the shared `X-Operator-Key` is accepted only with
+AUTH_MODE=mock and is compared in constant time. Every state-changing operator request is written to
+`operator_audit_log`.
 """
 import base64
+import hashlib
+import hmac
 import json
+import logging
 import threading
 import time
+from collections import OrderedDict
+from dataclasses import dataclass
 
 import httpx
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import padding, rsa
-from fastapi import Depends, Header, HTTPException
+from fastapi import Depends, Header, HTTPException, Request
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from . import config, models
-from .db import get_db
+from .db import SessionLocal, get_db
+from .ratelimit import limiter
+
+log = logging.getLogger("console.auth")
 
 # ------------------------------------------------------------------ JWT and JWKS (OIDC)
 
@@ -71,15 +90,19 @@ class JWKSCache:
     """The issuer's signing keys, from its discovery document. Cached for `ttl` seconds; an unknown `kid` refetches
     at most once every `min_refresh` seconds (key rotation without letting tokens force a fetch per request)."""
 
-    def __init__(self, issuer: str, fetch=_http_json, ttl: float = 300, min_refresh: float = 30, clock=time.time) -> None:
+    def __init__(self, issuer: str, fetch=_http_json, ttl: float = 300, min_refresh: float = 30, clock=time.time,
+                 discovery_url: str = "") -> None:
         self.issuer, self.fetch, self.ttl, self.min_refresh, self.clock = issuer, fetch, ttl, min_refresh, clock
+        # Where to read the discovery document when the issuer URL is not reachable from the API (a container network);
+        # the document must still name the issuer as its `issuer`.
+        self.discovery_url = discovery_url or f"{issuer}/.well-known/openid-configuration"
         self.keys: dict[str, tuple[int, int]] = {}
         self.fetched_at = float("-inf")
         self.fetches = 0
         self._lock = threading.Lock()
 
     def _refresh(self) -> None:
-        discovery = self.fetch(f"{self.issuer}/.well-known/openid-configuration")
+        discovery = self.fetch(self.discovery_url)
         if discovery.get("issuer", "").rstrip("/") != self.issuer:
             raise TokenError("discovery document names another issuer")
         jwks = self.fetch(discovery["jwks_uri"])
@@ -103,7 +126,8 @@ class JWKSCache:
             return self.keys[kid]
 
 
-def decode_token(token: str, jwks: JWKSCache, issuer: str, audience: str, leeway: float = 60, now: float | None = None) -> dict:
+def decode_token(token: str, jwks: JWKSCache, issuer: str, audience: str, leeway: float = 60, now: float | None = None,
+                 max_lifetime: float = 0) -> dict:
     """Verify a compact JWS and return its claims. Raises TokenError."""
     parts = token.split(".")
     if len(parts) != 3:
@@ -132,6 +156,9 @@ def decode_token(token: str, jwks: JWKSCache, issuer: str, audience: str, leeway
     nbf = claims.get("nbf")
     if isinstance(nbf, (int, float)) and now + leeway < nbf:
         raise TokenError("token not yet valid")
+    iat = claims.get("iat")
+    if max_lifetime > 0 and (not isinstance(iat, (int, float)) or exp - iat > max_lifetime):
+        raise TokenError("token lifetime too long")
     return claims
 
 
@@ -141,7 +168,7 @@ _jwks: JWKSCache | None = None
 def get_jwks() -> JWKSCache:
     global _jwks
     if _jwks is None or _jwks.issuer != config.OIDC_ISSUER:
-        _jwks = JWKSCache(config.OIDC_ISSUER, ttl=config.OIDC_JWKS_TTL)
+        _jwks = JWKSCache(config.OIDC_ISSUER, ttl=config.OIDC_JWKS_TTL, discovery_url=config.OIDC_DISCOVERY_URL)
     return _jwks
 
 
@@ -183,35 +210,183 @@ def user_from_claims(db: Session, claims: dict) -> models.User:
     return user
 
 
-def _oidc_user(authorization: str, db: Session) -> models.User:
+UNSAFE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
+
+
+def _bearer(request: Request, authorization: str) -> tuple[str, bool]:
+    """The access token and whether it came from oauth2-proxy (a cookie session) rather than from the client."""
+    if authorization:
+        if not authorization.startswith("Bearer ") or authorization.startswith("Bearer dev:"):
+            _unauthenticated("Send Authorization: Bearer <token>")
+        return authorization[len("Bearer "):].strip(), False
+    header = config.OIDC_FORWARDED_TOKEN_HEADER
+    forwarded = request.headers.get(header, "").strip() if header else ""
+    if not forwarded:
+        _unauthenticated("Send Authorization: Bearer <token>")
+    return forwarded, True
+
+
+class _SeenSessions:
+    """Session references already written as sign-ins (bounded, per process; the audit log is checked on a miss)."""
+
+    def __init__(self, size=50_000):
+        self.size, self.items, self.lock = size, OrderedDict(), threading.Lock()
+
+    def add(self, key: str) -> bool:
+        """True when the key was not seen before."""
+        with self.lock:
+            if key in self.items:
+                self.items.move_to_end(key)
+                return False
+            self.items[key] = True
+            if len(self.items) > self.size:
+                self.items.popitem(last=False)
+            return True
+
+    def clear(self) -> None:
+        with self.lock:
+            self.items.clear()
+
+
+_seen_sessions = _SeenSessions()
+
+
+def session_ref(claims: dict) -> str | None:
+    """A reference to the Keycloak session for the audit log: a hash of `sid` (the session id itself is not stored)."""
+    sid = claims.get("sid") or claims.get("session_state")
+    if not isinstance(sid, str) or not sid:
+        return None
+    return "session:" + hashlib.sha256(sid.encode()).hexdigest()[:24]
+
+
+def _record_sign_in(db: Session, user: models.User, claims: dict, via_console: bool) -> None:
+    ref = session_ref(claims)
+    if ref is None or not _seen_sessions.add(f"{user.organisation_id}:{ref}"):
+        return
+    exists = db.scalar(select(models.AuditLog.id).where(models.AuditLog.organisation_id == user.organisation_id,
+                                                         models.AuditLog.action == "auth.sign_in",
+                                                         models.AuditLog.target == ref).limit(1))
+    if exists:
+        return
+    amr = claims.get("amr") if isinstance(claims.get("amr"), list) else None
+    db.add(models.AuditLog(organisation_id=user.organisation_id, actor=user.email, action="auth.sign_in", target=ref,
+                           detail={"client": claims.get("azp"), "via": "console" if via_console else "api",
+                                   "acr": claims.get("acr"), "amr": amr, "idp": claims.get("identity_provider")}))
+    db.commit()
+
+
+def _oidc_user(request: Request, authorization: str, db: Session) -> models.User:
     if not config.OIDC_ISSUER or not config.OIDC_AUDIENCE:
         raise HTTPException(501, detail={"code": "auth_not_configured", "message": "Set OIDC_ISSUER and OIDC_AUDIENCE"})
-    if not authorization.startswith("Bearer ") or authorization.startswith("Bearer dev:"):
-        _unauthenticated("Send Authorization: Bearer <token>")
+    token, via_console = _bearer(request, authorization)
     try:
-        claims = decode_token(authorization[len("Bearer "):].strip(), get_jwks(), config.OIDC_ISSUER,
-                              config.OIDC_AUDIENCE, config.OIDC_LEEWAY)
+        claims = decode_token(token, get_jwks(), config.OIDC_ISSUER, config.OIDC_AUDIENCE, config.OIDC_LEEWAY,
+                              max_lifetime=config.OIDC_MAX_TOKEN_LIFETIME)
     except TokenError as e:
         _unauthenticated(f"Invalid token: {e}")
-    return user_from_claims(db, claims)
+    if via_console and request.method in UNSAFE_METHODS and request.headers.get("x-console-request") != "1":
+        raise HTTPException(403, detail={"code": "csrf", "message": "Console requests must send X-Console-Request: 1"})
+    user = user_from_claims(db, claims)
+    request.state.token_claims = claims
+    _record_sign_in(db, user, claims, via_console)
+    return user
 
 
 # ------------------------------------------------------------------ the dependency
 
-def current_user(authorization: str = Header(default=""), db: Session = Depends(get_db)) -> models.User:
+def current_user(request: Request, authorization: str = Header(default=""), db: Session = Depends(get_db)) -> models.User:
     if config.AUTH_MODE == "oidc":
-        return _oidc_user(authorization, db)
-    if config.AUTH_MODE != "mock":
-        raise HTTPException(501, detail={"code": "auth_not_configured", "message": "OIDC sign-in is not built yet"})
-    prefix = "Bearer dev:"
-    if not authorization.startswith(prefix):
-        raise HTTPException(401, detail={"code": "unauthenticated", "message": "Send Authorization: Bearer dev:<email>"})
-    user = db.scalar(select(models.User).where(models.User.email == authorization[len(prefix):]))
-    if user is None:
-        raise HTTPException(401, detail={"code": "unauthenticated", "message": "Unknown user"})
+        user = _oidc_user(request, authorization, db)
+    elif config.AUTH_MODE != "mock":
+        raise HTTPException(501, detail={"code": "auth_not_configured", "message": "AUTH_MODE must be mock or oidc"})
+    else:
+        prefix = "Bearer dev:"
+        if not authorization.startswith(prefix):
+            raise HTTPException(401, detail={"code": "unauthenticated", "message": "Send Authorization: Bearer dev:<email>"})
+        user = db.scalar(select(models.User).where(models.User.email == authorization[len(prefix):]))
+        if user is None:
+            raise HTTPException(401, detail={"code": "unauthenticated", "message": "Unknown user"})
+    limiter.check(user.id, user.organisation_id)
     return user
 
 
-def operator(x_operator_key: str = Header(default="")) -> None:
-    if x_operator_key != config.OPERATOR_KEY:
-        raise HTTPException(403, detail={"code": "operator_only", "message": "Operator key required"})
+# ------------------------------------------------------------------ operators
+
+@dataclass(frozen=True)
+class Operator:
+    actor: str
+    via: str   # "operator-realm" | "dev-key"
+
+
+_operator_jwks: JWKSCache | None = None
+
+
+def get_operator_jwks() -> JWKSCache:
+    global _operator_jwks
+    if _operator_jwks is None or _operator_jwks.issuer != config.OPERATOR_OIDC_ISSUER:
+        _operator_jwks = JWKSCache(config.OPERATOR_OIDC_ISSUER, ttl=config.OIDC_JWKS_TTL,
+                                   discovery_url=config.OPERATOR_OIDC_DISCOVERY_URL)
+    return _operator_jwks
+
+
+def _operator_only(message: str):
+    raise HTTPException(403, detail={"code": "operator_only", "message": message})
+
+
+def operator_from_token(token: str) -> Operator:
+    """An operator-realm access token: right issuer and audience, the OPERATOR_ROLE realm role, and the MFA level
+    (`acr`) when OPERATOR_REQUIRED_ACR is set."""
+    if not config.OPERATOR_OIDC_ISSUER:
+        raise HTTPException(501, detail={"code": "auth_not_configured", "message": "Set OPERATOR_OIDC_ISSUER"})
+    try:
+        claims = decode_token(token, get_operator_jwks(), config.OPERATOR_OIDC_ISSUER, config.OPERATOR_OIDC_AUDIENCE,
+                              config.OIDC_LEEWAY, max_lifetime=config.OIDC_MAX_TOKEN_LIFETIME)
+    except TokenError as e:
+        _operator_only(f"Operator token refused: {e}")
+    realm_access = claims.get("realm_access")
+    roles = realm_access.get("roles", []) if isinstance(realm_access, dict) else []
+    if not isinstance(roles, list) or config.OPERATOR_ROLE not in roles:
+        _operator_only(f"The token does not carry the {config.OPERATOR_ROLE} role")
+    if config.OPERATOR_REQUIRED_ACR and str(claims.get("acr", "")) not in config.OPERATOR_REQUIRED_ACR:
+        _operator_only("Sign in again with multi-factor authentication")
+    actor = claims.get("preferred_username") or claims.get("email") or claims.get("sub")
+    if not isinstance(actor, str) or not actor:
+        _operator_only("The token names no operator")
+    return Operator(actor=f"operator:{actor}", via="operator-realm")
+
+
+def _audit_operator(request: Request, op: Operator) -> None:
+    """One row per state-changing operator request: who, the route and the path. No body, key or token."""
+    if request.method not in UNSAFE_METHODS:
+        return
+    route = getattr(request.scope.get("route"), "path", None) or request.url.path
+    org = request.path_params.get("org_id") or request.path_params.get("organisation_id")
+    with SessionLocal() as db:
+        db.add(models.OperatorAuditLog(organisation_id=org if isinstance(org, str) else None, actor=op.actor,
+                                       method=request.method, route=route, path=request.url.path))
+        db.commit()
+
+
+def operator(request: Request, x_operator_key: str = Header(default=""), authorization: str = Header(default="")) -> Operator:
+    if config.AUTH_MODE == "mock":
+        # Development only: the shared key, compared in constant time. An operator-realm token works here too.
+        if x_operator_key:
+            if not hmac.compare_digest(x_operator_key.encode(), config.OPERATOR_KEY.encode()):
+                _operator_only("Operator key required")
+            op = Operator(actor="dev-operator", via="dev-key")
+        elif authorization.startswith("Bearer ") and config.OPERATOR_OIDC_ISSUER:
+            op = operator_from_token(authorization[len("Bearer "):].strip())
+        else:
+            _operator_only("Operator key required")
+    else:
+        if x_operator_key:
+            log.warning("operator key sent outside AUTH_MODE=mock (%s); refused", request.url.path)
+            _operator_only("The operator key is not accepted here; sign in to the operator realm")
+        token = authorization[len("Bearer "):].strip() if authorization.startswith("Bearer ") else ""
+        if not token and config.OIDC_FORWARDED_TOKEN_HEADER:
+            token = request.headers.get(config.OIDC_FORWARDED_TOKEN_HEADER, "").strip()
+        if not token:
+            _operator_only("Send an operator-realm access token (Authorization: Bearer <token>)")
+        op = operator_from_token(token)
+    _audit_operator(request, op)
+    return op
