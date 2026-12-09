@@ -33,6 +33,11 @@ checkpoints, the evaluation gate, a LoRA checkpoint loaded onto the deployment o
 bare metal, deployment profiles, usage and billing through the adapters, and what is still open. It was recorded on
 the in-browser build with its simulated back ends.
 
+**Assistant video:** `docs/video/assistant-journey.mp4` (about 6 minutes, narrated; script in
+`docs/video/assistant-journey.md`, steps in `docs/TEST-SCENARIO.md` section D4) shows the platform assistant planning
+risk data onboarding on risk-models: the plan, options with cost, risk and sources, a pre-filled form, the person's
+commit, and the safety model.
+
 Earlier versions: `docs/video/training-inference-cloud.mp4` (narrated, training, the inference platform and the
 virtual cloud; script in `docs/video/training-inference-cloud.md`), `docs/video/journey-demo.mp4` (narrated, the
 journeys through the redesigned console; script in `docs/video/journey-demo.md`, steps in `docs/TEST-SCENARIO.md`
