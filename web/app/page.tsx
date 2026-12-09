@@ -2,7 +2,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { AUTH_MODE, loadMe, SIGN_IN_URL, signIn } from "@/lib/api";
-import { Button, Card } from "@/components/ui";
+import { Button, Card, TextLink } from "@/components/ui";
 import { Logo } from "@/components/icons";
 
 const USERS = [
@@ -45,6 +45,7 @@ function DevSignIn() {
           <Button type="submit">Sign in</Button>
         </form>
       </Card>
+      <p className="mt-4 text-sm text-muted" data-testid="sign-in-plan">New to AI Cloud? <TextLink href="/plan">Plan your organisation</TextLink></p>
     </main>
   );
 }
@@ -67,6 +68,7 @@ function SingleSignOn() {
       <Card className="mt-6">
         <Button onClick={start} disabled={checking}>Sign in with single sign-on</Button>
       </Card>
+      <p className="mt-4 text-sm text-muted" data-testid="sign-in-plan">New to AI Cloud? <TextLink href="/plan">Plan your organisation</TextLink></p>
     </main>
   );
 }

@@ -83,7 +83,8 @@ function transform(file, src) {
     imports.push(`import { showDownload as __showDownload } from ${JSON.stringify(downloadModule)};`);
   }
   if (rel === "app/page.tsx") {
-    out = must(out, "      </Card>\n    </main>", "      </Card>\n      <__SimNote />\n    </main>", rel);
+    const plan = `      </Card>\n      <p className="mt-4 text-sm text-muted" data-testid="sign-in-plan">`;
+    out = must(out, plan, plan.replace("</Card>\n", "</Card>\n      <__SimNote />\n"), rel);
     imports.push(`import { SimNote as __SimNote } from ${JSON.stringify(simNoteModule)};`);
   }
   if (rel === "app/p/[project]/layout.tsx") {
