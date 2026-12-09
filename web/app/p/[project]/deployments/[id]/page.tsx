@@ -13,7 +13,8 @@ import { useProject } from "@/lib/project";
 import { useLoad } from "@/lib/useLoad";
 import { loadJourneys } from "@/lib/journeys";
 import { SERIES, StackedColumns } from "@/components/ColumnChart";
-import { Badge, Button, CodeBlock, CopyId, EmptyState, ErrorBox, Field, inputCls, Kpi, LinkButton, Loading, Panel, Segmented, Tabs, TextLink } from "@/components/ui";
+import { Badge, Button, CopyId, EmptyState, ErrorBox, Field, inputCls, Kpi, LinkButton, Loading, Panel, Segmented, TextLink } from "@/components/ui";
+import { ServingManifests } from "@/components/ServingManifests";
 import { Icon } from "@/components/icons";
 
 const TIER_TONE: Record<string, "accent" | "info" | "ok" | "neutral"> = { serverless: "info", dedicated: "accent", shared: "ok", bare_metal: "neutral" };
@@ -27,7 +28,6 @@ export default function DeploymentDetail() {
   const [win, setWin] = useState<"1" | "7" | "30">("7");
   const m = useLoad(() => api<DeploymentMetrics>(`/v1/deployments/${id}/metrics${qs({ project_id: project.id, days: win })}`), [id, q, win]);
   const ep = useLoad(() => d.data?.endpoint_id ? api<Endpoint & { gpus_per_replica?: number; engine?: string }>(`/v1/endpoints/${d.data.endpoint_id}${q}`).catch(() => null) : Promise.resolve(null), [d.data?.endpoint_id, q]);
-  const [mtab, setMtab] = useState("0");
   const [confirm, setConfirm] = useState(false);
   const [err, setErr] = useState<unknown>(null);
   const base = `/p/${project.id}`;
@@ -45,7 +45,6 @@ export default function DeploymentDetail() {
     try { await api(`/v1/deployments/${x.id}${q}`, { method: "DELETE" }); loadJourneys(project.id, can, true); router.push(`${base}/deployments?tab=list`); }
     catch (e) { setErr(e); }
   };
-  const manifest = x.manifests[Number(mtab)] ?? x.manifests[0];
 
   return (
     <>
@@ -73,7 +72,8 @@ export default function DeploymentDetail() {
         {[["Model name", x.model ? <CopyId key="m" value={x.model} chars={30} /> : "–"], ["Engine", plan?.engine ?? tier?.engine ?? "–"],
           ["GPUs per replica", plan?.gpu_type ? `${Math.max(1, Math.round(plan.gpu_count / Math.max(1, plan.replicas)))} × ${plan.gpu_type}${plan.precision ? ` · ${plan.precision}` : ""}` : "Shared pool"],
           ["Replicas", ep.data ? `${ep.data.min_replicas} – ${ep.data.max_replicas}` : x.tier === "serverless" ? "Managed" : plan ? String(plan.replicas) : "–"],
-          ["Tensor parallel", plan?.tensor_parallel ? String(plan.tensor_parallel) : "–"],
+          (plan?.nodes_per_replica ?? 1) > 1 ? ["Multi-node", `${plan!.nodes_per_replica} nodes · TP ${plan!.tensor_parallel} × PP ${plan!.pipeline_parallel}`]
+            : ["Tensor parallel", plan?.tensor_parallel ? String(plan.tensor_parallel) : "–"],
           ["Monthly estimate", cost === null ? (x.tier === "serverless" ? "Per token" : "–") : money(cost, plan?.currency ?? "USD")]].map(([k, v]) => (
           <div key={k as string} className="min-w-0 bg-white px-4 py-3"><p className="text-xs text-muted">{k}</p><div className="mt-1 truncate text-[14px] font-semibold text-ink">{v}</div></div>))}
       </div>
@@ -100,10 +100,10 @@ export default function DeploymentDetail() {
                 series={[{ key: "in", label: "Input", color: SERIES[0] }, { key: "out", label: "Output", color: SERIES[2] }]} format={(v) => num(v)} compactAxis={compact} /></Panel>
             </div>
           </>}
-          {x.manifests.length > 0 && <Panel title="Kubernetes objects" description="What the platform applies for this tier. Read only.">
-            <Tabs label="Manifests" value={mtab} onChange={setMtab} tabs={x.manifests.map((mm, i) => ({ key: String(i), label: mm.kind }))} />
-            <p className="-mt-3 mb-2 text-xs text-muted">{manifest.kind} <code>{manifest.name}</code></p>
-            <CodeBlock code={manifest.yaml} />
+          {x.manifests.length > 0 && <Panel title="Kubernetes objects" description={x.serving
+            ? "Production applies the Argo CD Application, which installs the pinned vllm-endpoint chart with these values. The chart's objects are a preview. Read only."
+            : "What the platform applies for this tier. Read only."}>
+            <ServingManifests manifests={x.manifests} serving={x.serving} />
           </Panel>}
         </div>
         <aside className="space-y-4">

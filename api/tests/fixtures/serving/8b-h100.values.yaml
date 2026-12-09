@@ -1,0 +1,16 @@
+tenant: org-parity
+model:
+  servedName: chat-8b
+  uri: s3://models/meta-llama/Llama-3.1-8B-Instruct
+engine:
+  maxModelLen: 32768
+  kvCacheDtype: fp8
+lora:
+  enabled: true
+  maxLoras: 8
+  maxLoraRank: 64
+  runtimeUpdates: true
+streamer:
+  enabled: true
+autoscaling:
+  enabled: false

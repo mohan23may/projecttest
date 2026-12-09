@@ -9,6 +9,11 @@ revision: main
 environment: dev
 argocdNamespace: argocd
 
+# Tenant endpoints (templates/appproject-endpoints.yaml): the OCI repository the deploy workflow pushes the vllm-endpoint
+# chart to. The console API's VLLM_CHART_REPOSITORY (api/app/config.py) names the same repository.
+tenantEndpoints:
+  chartRepository: harbor.platform.example/charts
+
 # Clusters registered in Argo CD with this label receive the environment's components.
 clusterSelector:
   platform.example/environment: dev

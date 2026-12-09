@@ -1,0 +1,22 @@
+tenant: org-parity
+model:
+  servedName: fleet-8b
+  uri: s3://models/meta-llama/Llama-3.1-8B-Instruct
+engine:
+  maxModelLen: 32768
+  kvCacheDtype: fp8
+lora:
+  enabled: true
+  maxLoras: 8
+  maxLoraRank: 64
+  runtimeUpdates: true
+streamer:
+  enabled: true
+replicas: 7
+autoscaling:
+  enabled: false
+gateway:
+  backend: inferencePool
+  inferencePoolName: tenant-parity-pool
+podLabels:
+  llm-d.ai/inference-pool: tenant-parity-pool

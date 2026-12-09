@@ -1,0 +1,29 @@
+# Tenant inference endpoints (docs/SERVING.md): the console's deployment wizard produces one Argo CD Application per
+# vLLM deployment, installing the pinned vllm-endpoint chart from Harbor with that deployment's values. They live in
+# this project, which may install only that chart repository and only the namespaced kinds the chart renders.
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: tenant-endpoints-{{ .Values.environment }}
+  namespace: {{ .Values.argocdNamespace }}
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  description: Tenant vLLM endpoints for the {{ .Values.environment }} environment (vllm-endpoint chart)
+  sourceRepos:
+    - {{ .Values.tenantEndpoints.chartRepository }}
+  destinations:
+    - name: "*"
+      namespace: "*"
+  clusterResourceWhitelist: []
+  namespaceResourceWhitelist:
+    - {group: apps, kind: Deployment}
+    - {group: argoproj.io, kind: Rollout}
+    - {group: argoproj.io, kind: AnalysisTemplate}
+    - {group: leaderworkerset.x-k8s.io, kind: LeaderWorkerSet}
+    - {group: "", kind: Service}
+    - {group: keda.sh, kind: ScaledObject}
+    - {group: gateway.networking.k8s.io, kind: HTTPRoute}
+    - {group: monitoring.coreos.com, kind: PodMonitor}
+  orphanedResources:
+    warn: true

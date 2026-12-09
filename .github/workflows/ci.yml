@@ -161,7 +161,7 @@ jobs:
         run: |
           go install "github.com/yannh/kubeconform/cmd/kubeconform@${KUBECONFORM_VERSION}"
           go install "github.com/rhysd/actionlint/cmd/actionlint@${ACTIONLINT_VERSION}"
-          python -m pip install pyyaml==6.0.2
+          python -m pip install -r api/requirements.txt    # PyYAML, and the API package for scripts/check-serving-parity.sh
           mkdir -p "$RUNNER_TEMP/k8s"
           for bin in kubectl kube-apiserver; do
             curl -fsSLo "$RUNNER_TEMP/k8s/$bin" "https://dl.k8s.io/release/${K8S_VERSION}/bin/linux/amd64/$bin"

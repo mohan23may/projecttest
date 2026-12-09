@@ -66,8 +66,11 @@ def test_bare_metal_needs_servers(client, project):
 def test_hf_source_plans_but_must_be_registered(client, project):
     body = {"source": {"kind": "hf", "id": "Qwen/Qwen2.5-7B-Instruct"}, "tier": "dedicated"}
     p = client.post("/v1/deployments/plan", params=q(project), json=body, headers=ADMIN)
-    assert p.status_code == 200 and p.json()["manifests"][0]["kind"] == "Deployment"
-    assert "--tensor-parallel-size" in p.json()["manifests"][0]["yaml"]
+    assert p.status_code == 200, p.text
+    kinds = [(m["kind"], m["role"]) for m in p.json()["manifests"]]
+    assert kinds[:3] == [("Application", "gitops"), ("Values", "gitops"), ("Deployment", "chart")], kinds
+    assert "--tensor-parallel-size=1" in p.json()["manifests"][2]["yaml"]
+    assert p.json()["serving"]["values"]["model"] == {"servedName": "qwen2-5-7b-instruct", "uri": "Qwen/Qwen2.5-7B-Instruct"}
     r = client.post("/v1/deployments", params=q(project), json={**body, "name": "qwen"}, headers=ADMIN)
     assert r.status_code == 422 and r.json()["error"]["code"] == "register_first"
 

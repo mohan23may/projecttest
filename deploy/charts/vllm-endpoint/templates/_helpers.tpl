@@ -23,7 +23,8 @@ platform.example/model: {{ include "vllm.servedName" . | quote }}
 {{- default (printf "%s.inference.platform.example" (include "vllm.fullname" .)) .Values.gateway.hostname -}}
 {{- end -}}
 
-{{/* Arguments to `vllm serve`, one per line, shared by the Deployment, Rollout and LeaderWorkerSet leader. */}}
+{{/* Arguments to `vllm serve` (vLLM v0.35), one per line, shared by the Deployment, Rollout and both LeaderWorkerSet
+templates. Flags checked against vllm/engine/arg_utils.py and vllm/entrypoints/common/cli_args.py of the pinned release. */}}
 {{- define "vllm.args" -}}
 {{- $e := .Values.engine -}}
 - {{ required "model.uri is required" .Values.model.uri | quote }}
@@ -47,9 +48,8 @@ platform.example/model: {{ include "vllm.servedName" . | quote }}
 {{- end }}
 {{- if $e.chunkedPrefill }}
 - --enable-chunked-prefill
-{{- end }}
-{{- if $e.disableLogRequests }}
-- --disable-log-requests
+{{- else }}
+- --no-enable-chunked-prefill
 {{- end }}
 {{- if .Values.lora.enabled }}
 - --enable-lora
@@ -64,8 +64,8 @@ platform.example/model: {{ include "vllm.servedName" . | quote }}
 - --load-format=runai_streamer
 - '--model-loader-extra-config={"concurrency":{{ .Values.streamer.concurrency }}}'
 {{- end }}
-{{- if .Values.multiNode.enabled }}
-- --distributed-executor-backend=ray
+{{- if has "--enable-log-requests" $e.extraArgs }}
+{{- fail "engine.extraArgs must not turn on --enable-log-requests: prompts are never logged" }}
 {{- end }}
 {{- range $e.extraArgs }}
 - {{ . | quote }}

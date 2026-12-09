@@ -50,6 +50,12 @@ if have "$HELM"; then
     "! '$HELM' template x '$ROOT/deploy/charts/vllm-endpoint' -f '$ROOT/deploy/charts/vllm-endpoint/values/qwen2.5-7b-instruct-l40s.yaml' >/dev/null 2>&1"
   run "vllm-endpoint refuses multi-node canary" bash -c \
     "! '$HELM' template x '$ROOT/deploy/charts/vllm-endpoint' --set tenant=t --set rollout.enabled=true -f '$ROOT/deploy/charts/vllm-endpoint/values/llama-3.1-405b-instruct-h100-multinode.yaml' >/dev/null 2>&1"
+  run "vllm-endpoint refuses a multi-node shape that does not add up" bash -c \
+    "! '$HELM' template x '$ROOT/deploy/charts/vllm-endpoint' --set tenant=t --set multiNode.size=3 -f '$ROOT/deploy/charts/vllm-endpoint/values/llama-3.1-405b-instruct-h100-multinode.yaml' >/dev/null 2>&1"
+  run "vllm-endpoint refuses request logging" bash -c \
+    "! '$HELM' template x '$ROOT/deploy/charts/vllm-endpoint' --set tenant=t --set 'engine.extraArgs={--enable-log-requests}' -f '$ROOT/deploy/charts/vllm-endpoint/values/qwen2.5-7b-instruct-l40s.yaml' >/dev/null 2>&1"
+  # The console's Python renderer of the chart against `helm template` (docs/SERVING.md).
+  run "serving parity (console renderer vs helm template)" env HELM="$HELM" "$ROOT/scripts/check-serving-parity.sh"
 else
   skip "helm checks" "helm not found"
 fi

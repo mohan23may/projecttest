@@ -5,5 +5,5 @@ description: >-
   models or an Argo Rollouts canary; Service; HTTPRoute on the platform gateway; PodMonitor; KEDA ScaledObject on
   queue depth and time to first token with optional scale to zero.
 type: application
-version: 0.1.0
-appVersion: v0.9.2
+version: 0.2.0
+appVersion: v0.35.0

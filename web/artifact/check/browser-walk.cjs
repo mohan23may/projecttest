@@ -479,7 +479,17 @@ let current = "start";
       await h.expect(/Holds 0 GPUs when idle/);
       const d = await apiGet(h, `/v1/deployments/${id}?project_id=${pid}`);
       if (d.plan.replicas !== 2 || d.plan.min_replicas !== 0) throw new Error(`plan after save: ${JSON.stringify(d.plan)}`);
-      return `replicas ${d.plan.min_replicas}-${d.plan.replicas}, ${d.plan.gpu_count} GPUs`;
+      // vLLM deployments show the chart-based serving definition (docs/SERVING.md): the Argo CD Application first, and
+      // the saved autoscaling bounds turn into scale to zero in the chart values and a ScaledObject.
+      let served = "";
+      if (d.serving) {
+        await h.expect(/vllm-endpoint chart/, "the chart and vLLM version line");
+        await h.expect("Applied by Argo CD");
+        if (!d.serving.values.autoscaling?.scaleToZero || !d.manifests.some((x) => x.kind === "ScaledObject"))
+          throw new Error(`autoscaling not in the chart values: ${JSON.stringify(d.serving.values.autoscaling)}`);
+        served = `, chart ${d.serving.chart_version}, vLLM ${d.serving.vllm_version}, ${d.manifests.length} manifests`;
+      }
+      return `replicas ${d.plan.min_replicas}-${d.plan.replicas}, ${d.plan.gpu_count} GPUs${served}`;
     });
 
     await step(h, host, "iframe: guardrails save and test", async () => {

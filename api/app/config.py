@@ -130,6 +130,18 @@ TRAINING_S3_SECRET = os.getenv("TRAINING_S3_SECRET", "training-s3")           # 
 TRAINING_HF_SECRET = os.getenv("TRAINING_HF_SECRET", "hf-token")              # key HF_TOKEN (optional)
 TRAINING_GATEWAY_SECRET = os.getenv("TRAINING_GATEWAY_SECRET", "aicloud-gateway-key")   # key API_KEY: judges and teachers
 S3_ENDPOINT_URL = os.getenv("S3_ENDPOINT_URL", "")
+# The one vLLM release every vLLM-served deployment uses (docs/SERVING.md lists the sources it was checked against).
+# deploy/charts/vllm-endpoint pins the same image tag and chart version; api/tests/test_serving_chart.py fails when the
+# chart and these differ. Not environment settings: a version change is a reviewed change to code and chart together.
+VLLM_VERSION = "v0.35.0"
+VLLM_IMAGE_REPOSITORY = "harbor.platform.example/inference/vllm-openai"   # Harbor mirror of docker.io/vllm/vllm-openai
+VLLM_IMAGE = f"{VLLM_IMAGE_REPOSITORY}:{VLLM_VERSION}"
+VLLM_PUBLIC_IMAGE = f"docker.io/vllm/vllm-openai:{VLLM_VERSION}"           # bare metal: the customer's servers pull it
+VLLM_CHART_VERSION = "0.2.0"                                               # deploy/charts/vllm-endpoint/Chart.yaml version
+VLLM_CHART_REPOSITORY = "harbor.platform.example/charts"                   # OCI repository the deploy workflow pushes it to
+# The Argo CD that installs tenant endpoints: its namespace and the AppProject deploy/argocd/platform-apps makes for them.
+ARGOCD_NAMESPACE = os.getenv("ARGOCD_NAMESPACE", "argocd")
+ARGOCD_ENDPOINT_PROJECT = os.getenv("ARGOCD_ENDPOINT_PROJECT", "tenant-endpoints-dev")
 # vLLM runtime LoRA: adapters loaded at once on one base deployment (--max-loras) and the largest rank (--max-lora-rank).
 VLLM_MAX_LORAS = int(os.getenv("VLLM_MAX_LORAS", "8"))
 VLLM_MAX_LORA_RANK = int(os.getenv("VLLM_MAX_LORA_RANK", "64"))

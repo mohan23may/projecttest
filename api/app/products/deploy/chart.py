@@ -1,0 +1,383 @@
+"""A Python reproduction of the `vllm-endpoint` Helm chart (deploy/charts/vllm-endpoint).
+
+The console previews the Kubernetes objects a dedicated or shared (llm-d pool) deployment gets without running Helm:
+`render(release, namespace, values)` returns the same objects `helm template` renders from the chart with those values
+(values are deep-merged over `DEFAULTS`, a copy of the chart's values.yaml). Production does not use this module: the
+Argo CD Application installs the pinned chart version with the same values (manifests.py).
+
+Parity is tested both ways: api/tests/test_serving_chart.py checks that `DEFAULTS` equals the chart's values.yaml and
+that the image and chart versions match app/config.py, and compares `render` with golden `helm template` outputs in
+api/tests/fixtures/serving/ (scripts/check-serving-parity.sh regenerates and compares them where Helm is installed).
+"""
+import copy
+from decimal import Decimal
+
+from ... import config
+
+CHART_NAME = "vllm-endpoint"
+
+# deploy/charts/vllm-endpoint/values.yaml, key for key (test_chart_defaults_match_values_yaml).
+DEFAULTS: dict = {
+    "tenant": "",
+    "nameOverride": "",
+    "model": {"servedName": "", "uri": ""},
+    "image": {"repository": config.VLLM_IMAGE_REPOSITORY, "tag": config.VLLM_VERSION, "pullPolicy": "IfNotPresent"},
+    "gpu": {"product": "NVIDIA-H100-80GB-HBM3", "count": 1},
+    "resources": {"limits": {"memory": "64Gi"}, "requests": {"cpu": "8", "memory": "48Gi"}},
+    "shmSize": "16Gi",
+    "engine": {"port": 8000, "tensorParallelSize": 1, "pipelineParallelSize": 1, "maxModelLen": 8192,
+               "gpuMemoryUtilization": 0.90, "maxNumSeqs": 256, "dtype": "auto", "quantization": "", "kvCacheDtype": "auto",
+               "prefixCaching": True, "chunkedPrefill": True, "extraArgs": []},
+    "lora": {"enabled": False, "maxLoras": 4, "maxLoraRank": 16, "maxCpuLoras": 32, "adapters": [], "runtimeUpdates": False},
+    "streamer": {"enabled": False, "concurrency": 16, "s3Endpoint": "https://s3.storage.platform.example",
+                 "credentialsSecret": "model-store-s3"},
+    "storage": {"pvc": ""},
+    "multiNode": {"enabled": False, "size": 2},
+    "replicas": 1,
+    "autoscaling": {"enabled": True, "minReplicas": 1, "maxReplicas": 4, "scaleToZero": False, "pollingInterval": 15,
+                    "cooldownPeriod": 300, "prometheusAddress": "http://kube-prometheus-stack-prometheus.monitoring.svc:9090",
+                    "waitingRequestsPerReplica": 8, "ttftP95Seconds": 1.5},
+    "gateway": {"enabled": True, "parentRef": {"name": "platform-gateway", "namespace": "platform-system", "sectionName": "https-inference"},
+                "hostname": "", "backend": "service", "inferencePoolName": "", "requestTimeout": "600s"},
+    "monitoring": {"podMonitor": True, "interval": "15s"},
+    "rollout": {
+        "enabled": False,
+        "steps": [
+            {"setWeight": 10}, {"pause": {"duration": "10m"}},
+            {"analysis": {"templates": [{"templateName": "ttft-and-errors"}],
+                          "args": [{"name": "canary-hash", "valueFrom": {"podTemplateHashValue": "Latest"}}]}},
+            {"setWeight": 50}, {"pause": {"duration": "10m"}},
+            {"analysis": {"templates": [{"templateName": "ttft-and-errors"}],
+                          "args": [{"name": "canary-hash", "valueFrom": {"podTemplateHashValue": "Latest"}}]}},
+        ],
+        "analysis": {"maxTtftP95Seconds": 2, "maxErrorRate": 0.01},
+    },
+    "nodeSelector": {},
+    "tolerations": [{"key": "nvidia.com/gpu", "operator": "Exists", "effect": "NoSchedule"}],
+    "podLabels": {},
+    "podAnnotations": {},
+}
+
+
+class ChartError(ValueError):
+    """What `helm template` stops with (a `required` or `fail` in the chart)."""
+
+
+def merge(base: dict, over: dict) -> dict:
+    """Helm's values merge: maps merge recursively, anything else (lists included) replaces."""
+    out = copy.deepcopy(base)
+    for k, v in (over or {}).items():
+        out[k] = merge(out[k], v) if isinstance(v, dict) and isinstance(out.get(k), dict) else copy.deepcopy(v)
+    return out
+
+
+def diff(full: dict, base: dict | None = None) -> dict:
+    """The keys of `full` that differ from the chart defaults: what a values file needs to set."""
+    base = DEFAULTS if base is None else base
+    out = {}
+    for k, v in full.items():
+        if isinstance(v, dict) and isinstance(base.get(k), dict):
+            d = diff(v, base[k])
+            if d:
+                out[k] = d
+        elif k not in base or base[k] != v or type(base[k]) is not type(v):
+            out[k] = copy.deepcopy(v)
+    return out
+
+
+def go(v) -> str:
+    """A value as Go's text/template prints it. Helm reads every number in values as float64, so 3.0 prints as 3 and
+    1000000 as 1e+06."""
+    if isinstance(v, bool):
+        return "true" if v else "false"
+    if isinstance(v, (int, float)):
+        f = float(v)
+        if f == 0:
+            return "0"
+        sign, digits, exp = Decimal(repr(f)).normalize().as_tuple()
+        ds, neg = "".join(map(str, digits)), "-" if sign else ""
+        e = len(ds) + exp - 1                      # decimal exponent of the first digit
+        if e < -4 or e >= 6:                       # strconv 'g', shortest: %e outside [-4, 6)
+            return f"{neg}{ds[0]}{'.' + ds[1:] if len(ds) > 1 else ''}e{'-' if e < 0 else '+'}{abs(e):02d}"
+        if e >= 0:
+            return neg + ds[: e + 1].ljust(e + 1, "0") + ("." + ds[e + 1:] if len(ds) > e + 1 else "")
+        return f"{neg}0.{'0' * (-e - 1)}{ds}"
+    return "" if v is None else str(v)
+
+
+def _gostr(s: str) -> str:
+    """printf "%q" for the plain strings used in label selectors."""
+    return '"' + s.replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+
+# ---------------------------------------------------------------------------------------------------- _helpers.tpl
+
+class _Ctx:
+    def __init__(self, release: str, namespace: str, values: dict):
+        self.release, self.ns, self.v = release, namespace, values
+        if not values.get("tenant"):
+            raise ChartError("tenant is required (organisation id, F.7)")
+        if not values["model"].get("servedName"):
+            raise ChartError("model.servedName is required")
+        name = values.get("nameOverride") or release
+        self.fullname = name[:50].rstrip("-")
+        self.served = values["model"]["servedName"]
+        self.chart = f"{CHART_NAME}-{config.VLLM_CHART_VERSION}"
+
+    def selector_labels(self) -> dict:
+        return {"app.kubernetes.io/name": "vllm", "app.kubernetes.io/instance": self.fullname}
+
+    def labels(self) -> dict:
+        return {**self.selector_labels(), "app.kubernetes.io/managed-by": "Helm", "helm.sh/chart": self.chart,
+                "platform.example/tenant": str(self.v["tenant"]), "platform.example/model": self.served}
+
+    def hostname(self) -> str:
+        return self.v["gateway"]["hostname"] or f"{self.fullname}.inference.platform.example"
+
+    def args(self) -> list[str]:
+        v, e = self.v, self.v["engine"]
+        if not v["model"].get("uri"):
+            raise ChartError("model.uri is required")
+        a = [str(v["model"]["uri"]), f"--served-model-name={self.served}", "--host=0.0.0.0", f"--port={go(e['port'])}",
+             f"--tensor-parallel-size={go(e['tensorParallelSize'])}", f"--pipeline-parallel-size={go(e['pipelineParallelSize'])}",
+             f"--max-model-len={go(e['maxModelLen'])}", f"--gpu-memory-utilization={go(e['gpuMemoryUtilization'])}",
+             f"--max-num-seqs={go(e['maxNumSeqs'])}", f"--dtype={go(e['dtype'])}", f"--kv-cache-dtype={go(e['kvCacheDtype'])}"]
+        if e["quantization"]:
+            a.append(f"--quantization={go(e['quantization'])}")
+        a.append("--enable-prefix-caching" if e["prefixCaching"] else "--no-enable-prefix-caching")
+        a.append("--enable-chunked-prefill" if e["chunkedPrefill"] else "--no-enable-chunked-prefill")
+        lora = v["lora"]
+        if lora["enabled"]:
+            a += ["--enable-lora", f"--max-loras={go(lora['maxLoras'])}", f"--max-lora-rank={go(lora['maxLoraRank'])}",
+                  f"--max-cpu-loras={go(lora['maxCpuLoras'])}"]
+            a += [f"--lora-modules={go(ad['name'])}={go(ad['uri'])}" for ad in lora["adapters"] or []]
+        if v["streamer"]["enabled"]:
+            a += ["--load-format=runai_streamer", '--model-loader-extra-config={"concurrency":' + go(v["streamer"]["concurrency"]) + "}"]
+        if "--enable-log-requests" in (e["extraArgs"] or []):
+            raise ChartError("engine.extraArgs must not turn on --enable-log-requests: prompts are never logged")
+        a += [go(x) for x in e["extraArgs"] or []]
+        return a
+
+    def env(self) -> list[dict]:
+        v = self.v
+        out = [{"name": "VLLM_NO_USAGE_STATS", "value": "1"}, {"name": "HF_HUB_OFFLINE", "value": "1"}]
+        if v["lora"]["enabled"] and v["lora"]["runtimeUpdates"]:
+            out.append({"name": "VLLM_ALLOW_RUNTIME_LORA_UPDATING", "value": "True"})
+        if v["streamer"]["enabled"]:
+            out += [{"name": "AWS_ENDPOINT_URL", "value": str(v["streamer"]["s3Endpoint"])},
+                    {"name": "RUNAI_STREAMER_S3_USE_VIRTUAL_ADDRESSING", "value": "0"},
+                    {"name": "AWS_EC2_METADATA_DISABLED", "value": "true"}]
+        return out
+
+    def container_common(self) -> dict:
+        v = self.v
+        c: dict = {"env": self.env()}
+        if v["streamer"]["enabled"]:
+            c["envFrom"] = [{"secretRef": {"name": v["streamer"]["credentialsSecret"]}}]
+        return c
+
+    def resources(self) -> dict:
+        n = go(self.v["gpu"]["count"])
+        return {"limits": {**copy.deepcopy(self.v["resources"]["limits"] or {}), "nvidia.com/gpu": n},
+                "requests": {**copy.deepcopy(self.v["resources"]["requests"] or {}), "nvidia.com/gpu": n}}
+
+    @staticmethod
+    def security() -> dict:
+        return {"allowPrivilegeEscalation": False, "capabilities": {"drop": ["ALL"]}}
+
+    def volume_mounts(self) -> list[dict]:
+        m = [{"name": "dshm", "mountPath": "/dev/shm"}]
+        if self.v["storage"]["pvc"]:
+            m.append({"name": "models", "mountPath": "/models", "readOnly": True})
+        return m
+
+    def volumes(self) -> list[dict]:
+        vols = [{"name": "dshm", "emptyDir": {"medium": "Memory", "sizeLimit": self.v["shmSize"]}}]
+        if self.v["storage"]["pvc"]:
+            vols.append({"name": "models", "persistentVolumeClaim": {"claimName": self.v["storage"]["pvc"], "readOnly": True}})
+        return vols
+
+    def scheduling(self) -> dict:
+        out: dict = {"nodeSelector": {"nvidia.com/gpu.product": self.v["gpu"]["product"], **copy.deepcopy(self.v["nodeSelector"] or {})}}
+        if self.v["tolerations"]:
+            out["tolerations"] = copy.deepcopy(self.v["tolerations"])
+        return out
+
+    @staticmethod
+    def probes() -> dict:
+        return {"startupProbe": {"httpGet": {"path": "/health", "port": "http"}, "periodSeconds": 10, "failureThreshold": 180},
+                "readinessProbe": {"httpGet": {"path": "/health", "port": "http"}, "periodSeconds": 5},
+                "livenessProbe": {"httpGet": {"path": "/health", "port": "http"}, "periodSeconds": 15, "failureThreshold": 4}}
+
+    def image(self) -> str:
+        return f"{self.v['image']['repository']}:{self.v['image']['tag']}"
+
+    def pod_template(self) -> dict:
+        v = self.v
+        meta: dict = {"labels": {**self.labels(), **copy.deepcopy(v["podLabels"] or {})}}
+        if v["podAnnotations"]:
+            meta["annotations"] = copy.deepcopy(v["podAnnotations"])
+        container = {"name": "vllm", "image": self.image(), "imagePullPolicy": v["image"]["pullPolicy"],
+                     "command": ["vllm", "serve"], "args": self.args(), **self.container_common(),
+                     "ports": [{"name": "http", "containerPort": v["engine"]["port"]}], **self.probes(),
+                     "resources": self.resources(), "securityContext": self.security(), "volumeMounts": self.volume_mounts()}
+        return {"metadata": meta, "spec": {**self.scheduling(), "terminationGracePeriodSeconds": 120,
+                                           "containers": [container], "volumes": self.volumes()}}
+
+    def scale_target(self) -> dict:
+        if self.v["multiNode"]["enabled"]:
+            api, kind = "leaderworkerset.x-k8s.io/v1", "LeaderWorkerSet"
+        elif self.v["rollout"]["enabled"]:
+            api, kind = "argoproj.io/v1alpha1", "Rollout"
+        else:
+            api, kind = "apps/v1", "Deployment"
+        return {"apiVersion": api, "kind": kind, "name": self.fullname}
+
+    def selector(self) -> str:
+        return f"namespace={_gostr(self.ns)},model_name={_gostr(self.served)}"
+
+
+# ---------------------------------------------------------------------------------------------------- templates
+
+def _workload(c: _Ctx) -> dict:
+    v = c.v
+    if v["multiNode"]["enabled"] and v["rollout"]["enabled"]:
+        raise ChartError("rollout.enabled works with single-node endpoints only; multi-node endpoints use LeaderWorkerSet rolling updates")
+    spec: dict = {}
+    if not v["autoscaling"]["enabled"]:
+        spec["replicas"] = v["replicas"]
+    if not v["multiNode"]["enabled"]:
+        rollout = v["rollout"]["enabled"]
+        spec |= {"revisionHistoryLimit": 5, "selector": {"matchLabels": c.selector_labels()}}
+        if rollout:
+            spec["strategy"] = {"canary": {
+                "stableService": f"{c.fullname}-stable", "canaryService": f"{c.fullname}-canary",
+                "trafficRouting": {"plugins": {"argoproj-labs/gatewayAPI": {"httpRoute": c.fullname, "namespace": c.ns}}},
+                "steps": copy.deepcopy(v["rollout"]["steps"])}}
+        else:
+            spec["strategy"] = {"type": "RollingUpdate", "rollingUpdate": {"maxSurge": 1, "maxUnavailable": 0}}
+        spec["template"] = c.pod_template()
+        return {"apiVersion": "argoproj.io/v1alpha1" if rollout else "apps/v1", "kind": "Rollout" if rollout else "Deployment",
+                "metadata": {"name": c.fullname, "labels": c.labels()}, "spec": spec}
+    e = v["engine"]
+    if float(e["tensorParallelSize"]) * float(e["pipelineParallelSize"]) != float(v["gpu"]["count"]) * float(v["multiNode"]["size"]):
+        raise ChartError("multi-node: engine.tensorParallelSize x engine.pipelineParallelSize must equal gpu.count x multiNode.size")
+    launch = ["--nnodes=$(LWS_GROUP_SIZE)", "--node-rank=$(LWS_WORKER_INDEX)", "--master-addr=$(LWS_LEADER_ADDRESS)"]
+    common = {"image": c.image(), "imagePullPolicy": v["image"]["pullPolicy"], "command": ["vllm", "serve"]}
+    leader = {"name": "vllm-leader", **common, "args": c.args() + launch, **c.container_common(),
+              "ports": [{"name": "http", "containerPort": e["port"]}], **c.probes(), "resources": c.resources(),
+              "securityContext": c.security(), "volumeMounts": c.volume_mounts()}
+    worker = {"name": "vllm-worker", **common, "args": c.args() + launch + ["--headless"], **c.container_common(),
+              "resources": c.resources(), "securityContext": c.security(), "volumeMounts": c.volume_mounts()}
+    pod_spec = lambda ctr: {**c.scheduling(), "terminationGracePeriodSeconds": 120, "containers": [ctr], "volumes": c.volumes()}
+    spec |= {
+        "startupPolicy": "LeaderCreated",
+        "rolloutStrategy": {"type": "RollingUpdate", "rollingUpdateConfiguration": {"maxUnavailable": 0, "maxSurge": 1}},
+        "leaderWorkerTemplate": {
+            "size": v["multiNode"]["size"], "restartPolicy": "RecreateGroupOnPodRestart",
+            "leaderTemplate": {"metadata": {"labels": {**c.labels(), **copy.deepcopy(v["podLabels"] or {}), "role": "leader"}},
+                               "spec": pod_spec(leader)},
+            "workerTemplate": {"metadata": {"labels": {**c.labels(), "role": "worker"}}, "spec": pod_spec(worker)},
+        }}
+    return {"apiVersion": "leaderworkerset.x-k8s.io/v1", "kind": "LeaderWorkerSet",
+            "metadata": {"name": c.fullname, "labels": c.labels()}, "spec": spec}
+
+
+def _services(c: _Ctx) -> list[dict]:
+    names = [f"{c.fullname}-stable", f"{c.fullname}-canary"] if c.v["rollout"]["enabled"] else [c.fullname]
+    sel = c.selector_labels() | ({"role": "leader"} if c.v["multiNode"]["enabled"] else {})
+    return [{"apiVersion": "v1", "kind": "Service", "metadata": {"name": n, "labels": c.labels()},
+             "spec": {"type": "ClusterIP", "selector": dict(sel), "ports": [{"name": "http", "port": 80, "targetPort": "http"}]}}
+            for n in names]
+
+
+def _scaled_object(c: _Ctx) -> dict | None:
+    a = c.v["autoscaling"]
+    if not a["enabled"]:
+        return None
+    sel, prom = c.selector(), a["prometheusAddress"]
+    triggers = [
+        {"type": "prometheus", "name": "waiting-requests", "metricType": "AverageValue", "metadata": {
+            "serverAddress": prom, "query": f"sum(vllm:num_requests_waiting{{{sel}}}) or vector(0)",
+            "threshold": go(a["waitingRequestsPerReplica"]), "activationThreshold": "0"}},
+        {"type": "prometheus", "name": "ttft-p95", "metricType": "Value", "metadata": {
+            "serverAddress": prom,
+            "query": f"histogram_quantile(0.95, sum by (le) (rate(vllm:time_to_first_token_seconds_bucket{{{sel}}}[2m]))) or vector(0)",
+            "threshold": go(a["ttftP95Seconds"]), "activationThreshold": go(a["ttftP95Seconds"])}},
+    ]
+    if a["scaleToZero"]:
+        cluster = f'envoy_cluster_name=~"httproute/{c.ns}/{c.fullname}/.*"'
+        triggers.append({"type": "prometheus", "name": "gateway-requests", "metricType": "AverageValue", "metadata": {
+            "serverAddress": prom,
+            "query": f"sum(rate(envoy_cluster_upstream_rq_total{{{cluster}}}[2m])) + "
+                     f"sum(rate(envoy_cluster_upstream_cx_none_healthy{{{cluster}}}[2m])) or vector(0)",
+            "threshold": "5", "activationThreshold": "0"}})
+    return {"apiVersion": "keda.sh/v1alpha1", "kind": "ScaledObject", "metadata": {"name": c.fullname, "labels": c.labels()},
+            "spec": {"scaleTargetRef": c.scale_target(), "minReplicaCount": 0 if a["scaleToZero"] else a["minReplicas"],
+                     "maxReplicaCount": a["maxReplicas"], "pollingInterval": a["pollingInterval"], "cooldownPeriod": a["cooldownPeriod"],
+                     "advanced": {"horizontalPodAutoscalerConfig": {"behavior": {
+                         "scaleUp": {"stabilizationWindowSeconds": 0, "policies": [{"type": "Pods", "value": 2, "periodSeconds": 60}]},
+                         "scaleDown": {"stabilizationWindowSeconds": 600, "policies": [{"type": "Pods", "value": 1, "periodSeconds": 300}]}}}},
+                     "triggers": triggers}}
+
+
+def _http_route(c: _Ctx) -> dict | None:
+    g = c.v["gateway"]
+    if not g["enabled"]:
+        return None
+    parent = {"group": "gateway.networking.k8s.io", "kind": "Gateway", "name": g["parentRef"]["name"],
+              "namespace": g["parentRef"]["namespace"]}
+    if g["parentRef"].get("sectionName"):
+        parent["sectionName"] = g["parentRef"]["sectionName"]
+    if g["backend"] == "inferencePool":
+        if not g["inferencePoolName"]:
+            raise ChartError("gateway.inferencePoolName is required for backend inferencePool")
+        backends = [{"group": "inference.networking.k8s.io", "kind": "InferencePool", "name": g["inferencePoolName"]}]
+    elif c.v["rollout"]["enabled"]:
+        backends = [{"name": f"{c.fullname}-stable", "port": 80, "weight": 100}, {"name": f"{c.fullname}-canary", "port": 80, "weight": 0}]
+    elif g["backend"] == "service":
+        backends = [{"name": c.fullname, "port": 80}]
+    else:
+        raise ChartError("gateway.backend must be service or inferencePool")
+    return {"apiVersion": "gateway.networking.k8s.io/v1", "kind": "HTTPRoute", "metadata": {"name": c.fullname, "labels": c.labels()},
+            "spec": {"parentRefs": [parent], "hostnames": [c.hostname()], "rules": [{
+                "matches": [{"path": {"type": "PathPrefix", "value": "/v1"}}], "timeouts": {"request": g["requestTimeout"]},
+                "backendRefs": backends}]}}
+
+
+def _pod_monitor(c: _Ctx) -> dict | None:
+    m = c.v["monitoring"]
+    if not m["podMonitor"]:
+        return None
+    return {"apiVersion": "monitoring.coreos.com/v1", "kind": "PodMonitor", "metadata": {"name": c.fullname, "labels": c.labels()},
+            "spec": {"selector": {"matchLabels": c.selector_labels()},
+                     "podMetricsEndpoints": [{"port": "http", "path": "/metrics", "interval": m["interval"]}],
+                     "podTargetLabels": ["platform.example/tenant", "rollouts-pod-template-hash"]}}
+
+
+def _analysis_template(c: _Ctx) -> dict | None:
+    r = c.v["rollout"]
+    if not r["enabled"]:
+        return None
+    sel, prom = c.selector(), c.v["autoscaling"]["prometheusAddress"]
+    backend = f'envoy_cluster_name=~"httproute/{c.ns}/{c.fullname}/rule/0/backend/1"'
+    return {"apiVersion": "argoproj.io/v1alpha1", "kind": "AnalysisTemplate",
+            "metadata": {"name": "ttft-and-errors", "labels": c.labels()},
+            "spec": {"args": [{"name": "canary-hash"}], "metrics": [
+                {"name": "ttft-p95", "interval": "1m", "count": 5, "failureLimit": 1,
+                 "successCondition": f"result[0] <= {go(r['analysis']['maxTtftP95Seconds'])}",
+                 "provider": {"prometheus": {"address": prom, "query":
+                     f"histogram_quantile(0.95, sum by (le) (rate(vllm:time_to_first_token_seconds_bucket{{{sel},"
+                     f'rollouts_pod_template_hash="{{{{args.canary-hash}}}}"}}[2m])))'}}},
+                {"name": "error-rate", "interval": "1m", "count": 5, "failureLimit": 1,
+                 "successCondition": f"result[0] <= {go(r['analysis']['maxErrorRate'])}",
+                 "provider": {"prometheus": {"address": prom, "query":
+                     f'sum(rate(envoy_cluster_upstream_rq_xx{{envoy_response_code_class="5",{backend}}}[2m])) '
+                     f"/ clamp_min(sum(rate(envoy_cluster_upstream_rq_total{{{backend}}}[2m])), 1)"}}}]}}
+
+
+def render(release: str, namespace: str, overrides: dict) -> list[dict]:
+    """The objects `helm template <release> deploy/charts/vllm-endpoint -n <namespace> -f <overrides>` renders."""
+    c = _Ctx(release, namespace, merge(DEFAULTS, overrides))
+    objs = [_workload(c), *_services(c), _scaled_object(c), _http_route(c), _pod_monitor(c), _analysis_template(c)]
+    return [o for o in objs if o is not None]

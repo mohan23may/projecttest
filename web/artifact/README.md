@@ -36,7 +36,9 @@ cd artifact/dist && python3 -m http.server 8790    # then open http://127.0.0.1:
   orchestration, metering, billing), with the same timings. `services.ts`: lifecycle, training, evaluation, usage view
   and ledger. `routes_core.ts`: the core routers.
 - One module per product package: `baremetal.ts`, `deploy.ts` (NIM catalogue snapshot, sizing planner, manifests,
-  `/v1/deployments`, per-deployment metrics and autoscaling), `gateway.ts` (guardrail switches, test and `config.yml`,
+  `/v1/deployments`, per-deployment metrics and autoscaling; the vllm-endpoint chart values, Argo CD Application and
+  chart objects come from `servingchart.ts`, the copy of `products/deploy/chart.py`, held to the API by
+  `check/serving-parity.mjs`, docs/SERVING.md), `gateway.ts` (guardrail switches, test and `config.yml`,
   analytics and overview; the rails themselves are `guardrails.ts`, the mock of `adapters/guardrails.py`, and run in
   the gateway data plane in `inference.ts`; `analytics.ts` is `products/gateway/analytics.py`, over the data plane's
   per-request records and refusals with the mock's timings),

@@ -113,6 +113,21 @@ def _namespace(db: Session, project: models.Project) -> str:
     return ns or manifests._slug(project.name)
 
 
+def _cluster_name(db: Session, project: models.Project) -> str | None:
+    """The Argo CD destination: the cluster the project's namespace is on (registered in Argo CD by its name)."""
+    return db.scalar(select(models.Cluster.name).join(models.ProjectCluster, models.ProjectCluster.cluster_id == models.Cluster.id)
+                     .where(models.ProjectCluster.project_id == project.id, models.Cluster.organisation_id == project.organisation_id))
+
+
+def _render(db: Session, project: models.Project, tier: str, name: str, source: dict, plan: dict) -> tuple[list[dict], dict | None]:
+    """The manifests and, for vLLM dedicated and shared deployments, the chart-based serving definition."""
+    kw = {"tier": tier, "name": name, "namespace": _namespace(db, project), "source": source, "plan": plan,
+          "tenant": project.organisation_id, "cluster": _cluster_name(db, project)}
+    s = manifests.serving(**kw)
+    summary = None if s is None else {k: v for k, v in s.items() if k not in ("application", "objects")}
+    return manifests.render(**kw), summary
+
+
 def _project_gpu(db: Session, project: models.Project) -> str | None:
     return db.scalar(select(models.Cluster.gpu_type).join(models.ProjectCluster, models.ProjectCluster.cluster_id == models.Cluster.id)
                      .where(models.ProjectCluster.project_id == project.id, models.Cluster.organisation_id == project.organisation_id,
@@ -130,7 +145,7 @@ def _plan(db: Session, project: models.Project, body: PlanIn, name: str) -> tupl
                          gpu_type=gpu, precision=body.precision)
     except ValueError as e:
         perm.deny("too_large", str(e), 422)
-    p["manifests"] = manifests.render(tier=body.tier, name=name, namespace=_namespace(db, project), source=source, plan=p)
+    p["manifests"], p["serving"] = _render(db, project, body.tier, name, source, p)
     return source, p, version
 
 
@@ -160,7 +175,7 @@ def deployment_out(db: Session, d: Deployment) -> dict:
         out["model"] = endpoint.model_name
     elif d.tier == "serverless":
         out["model"] = d.source.get("serverless_name")
-    out["manifests"] = manifests.render(tier=d.tier, name=d.name, namespace=_namespace(db, project), source=d.source, plan=d.plan)
+    out["manifests"], out["serving"] = _render(db, project, d.tier, d.name, d.source, d.plan)
     return out
 
 
@@ -185,7 +200,7 @@ def create_deployment(body: CreateIn, project_id: str | None = None, user=Depend
     if source["kind"] == "hf" and body.tier != "bare_metal":
         perm.deny("register_first", "Register the Hugging Face model in the model registry first (Model registry, Onboarding); "
                   "then deploy the registered version", 422)
-    plan = {k: v for k, v in p.items() if k != "manifests"}
+    plan = {k: v for k, v in p.items() if k not in ("manifests", "serving")}
     d = Deployment(organisation_id=project.organisation_id, project_id=project.id, name=body.name, tier=body.tier,
                    source=source, plan=plan, created_by=user.email)
     if body.tier == "serverless":
@@ -200,7 +215,7 @@ def create_deployment(body: CreateIn, project_id: str | None = None, user=Depend
         d.allocation_id, d.status = alloc.id, "manifests_ready"
     else:
         serving, gateway = get_serving(), get_gateway()
-        spec = SimpleNamespace(name=body.name, type="dedicated", gpu_type=plan["gpu_type"], gpus_per_replica=plan["tensor_parallel"],
+        spec = SimpleNamespace(name=body.name, type="dedicated", gpu_type=plan["gpu_type"], gpus_per_replica=plan.get("gpus_per_replica") or plan["tensor_parallel"],
                                min_replicas=1 if body.tier == "dedicated" else plan["replicas"], max_replicas=plan["replicas"],
                                engine="nim" if source["engine"] == "nim" else "vllm",
                                routing="llm-d" if body.tier == "shared" else None)
