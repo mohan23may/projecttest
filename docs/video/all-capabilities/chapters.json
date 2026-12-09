@@ -1,0 +1,38 @@
+{
+ "open": {
+  "n": "Opening",
+  "title": "Sign-in, roles and projects"
+ },
+ "a2": {
+  "n": "A",
+  "title": "Compute and bare metal"
+ },
+ "b": {
+  "n": "B",
+  "title": "Training (LLMOps)"
+ },
+ "c": {
+  "n": "C",
+  "title": "Inference with vLLM and llm-d"
+ },
+ "d": {
+  "n": "D",
+  "title": "Tokenisation: serverless tokens and the gateway"
+ },
+ "e": {
+  "n": "E",
+  "title": "Insights"
+ },
+ "g": {
+  "n": "G",
+  "title": "The platform assistant, end to end"
+ },
+ "h": {
+  "n": "H",
+  "title": "Close: safety model and what is simulated"
+ },
+ "f": {
+  "n": "F",
+  "title": "Predictability (slot, to be recorded)"
+ }
+}

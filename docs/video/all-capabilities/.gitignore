@@ -1,0 +1,8 @@
+audio/
+raw/
+test/
+chapters/
+out/
+chk/
+voices/
+*.txt

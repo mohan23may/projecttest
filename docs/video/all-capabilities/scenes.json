@@ -1,0 +1,709 @@
+[
+ [
+  "open-signin",
+  "Sign-in and the simulated back end",
+  "This is the AI Cloud console. Every back end in this recording is simulated in the browser, with sample data for a fictitious bank, Harbour Bank. We start from what the projects in the pipeline will need, then show each layer that delivers it. Development sign-in offers one user per role.",
+  "open",
+  "signin"
+ ],
+ [
+  "open-app",
+  "Application user",
+  "An application user sees only what that role needs: the model registry, deployments, the gateway, the playground and the operate pages. No data, fine-tuning or compute.",
+  "open",
+  "app"
+ ],
+ [
+  "open-dev",
+  "Developer",
+  "Sign out, and sign in as a developer. Build and compute appear: data, fine-tune, evaluate, bare metal, clusters and workloads.",
+  "open",
+  "dev"
+ ],
+ [
+  "open-admin",
+  "Admin and the organisation quota",
+  "The admin sees every project. The heading reads 12 of 72 GPUs unallocated across the organisation.",
+  "open",
+  "admin"
+ ],
+ [
+  "open-quota",
+  "Project GPU quotas",
+  "Each project has its own GPU quota, and together they can never hold more than the organisation's 72.",
+  "open",
+  "quota"
+ ],
+ [
+  "open-ask",
+  "Ask the assistant",
+  "Ask the assistant takes a plain request and plans the steps in the project you pick. We come back to it near the end.",
+  "open",
+  "ask"
+ ],
+ [
+  "open-newproj",
+  "New project",
+  "A new project, fraud-lab, with a quota of 4 GPUs. Services are switched on per project. With bare metal, confidential AI, managed Slurm and workspaces turned off, 9 of the 13 in the plan remain.",
+  "open",
+  "newproj"
+ ],
+ [
+  "open-create",
+  "Project home",
+  "Create, and the project opens on its home page, which asks what you want to do.",
+  "open",
+  "create"
+ ],
+ [
+  "open-journeys",
+  "Journeys",
+  "Journeys are worked out from what already exists in the project. Fine-tune on my data shows 0 of 5 steps done. Upload your data comes first, and the later steps wait for it.",
+  "open",
+  "journeys"
+ ],
+ [
+  "open-guide",
+  "Guide",
+  "The Guide panel keeps a next best step and the journey in progress beside every page. From here on, we start with what the projects in the pipeline will need, then each layer that delivers it.",
+  "open",
+  "guide"
+ ],
+ [
+  "a2-bm",
+  "Bare metal",
+  "Chapter A: compute and bare metal, the first layer that delivers capacity. Bare metal is whole GPU servers on your own network overlay, with hardened images, billed per node-hour from acceptance.",
+  "a2",
+  "bm"
+ ],
+ [
+  "a2-order",
+  "Order servers",
+  "We order one H100 node of eight GPUs, called train-pool, with a hardened image. The allocation opens straight away.",
+  "a2",
+  "order"
+ ],
+ [
+  "a2-accept",
+  "Signed acceptance",
+  "Billing starts only after acceptance. The acceptance report is signed, and Verify signature confirms it: signature valid.",
+  "a2",
+  "accept"
+ ],
+ [
+  "a2-instance",
+  "GPU instance",
+  "For smaller work, GPU instances offer whole or fractional GPUs. analysis-gpu takes half an H100, at 2.75 dollars per GPU-hour.",
+  "a2",
+  "instance"
+ ],
+ [
+  "a2-k8s",
+  "Managed Kubernetes",
+  "Managed Kubernetes clusters come from the catalogue's shapes. train-k8s uses the small H200 shape, one node of eight GPUs, in the Sydney region, on Kubernetes 1.32.",
+  "a2",
+  "k8s"
+ ],
+ [
+  "a2-slurm",
+  "Managed Slurm",
+  "Slurm runs on your Kubernetes capacity, with a login node and a shared filesystem. The cluster hpc on lab-k8s is ready, with one node of eight H200 GPUs.",
+  "a2",
+  "slurm"
+ ],
+ [
+  "a2-sbatch",
+  "Batch job",
+  "A batch script goes in as risk-sim, and waits in the queue as pending.",
+  "a2",
+  "sbatch"
+ ],
+ [
+  "a2-templates",
+  "Training templates",
+  "Training templates start a ready-made job. ddp-pretrain is running, on two H200 GPUs.",
+  "a2",
+  "templates"
+ ],
+ [
+  "a2-queues",
+  "Queues",
+  "Kueue admits jobs when the project's GPU quota has room, higher priority first. The queue shows 2 GPUs admitted of 24, and the Kueue manifests behind it.",
+  "a2",
+  "queues"
+ ],
+ [
+  "a2-workspace",
+  "Workspaces",
+  "Workspaces are JupyterLab servers. analyst-notebook runs on a one-GPU profile, which counts against the quota while it runs.",
+  "a2",
+  "workspace"
+ ],
+ [
+  "a2-confidential",
+  "Confidential AI",
+  "Confidential AI, GPU enclaves with attestation, is in the plan but shows as not available yet. The console says so rather than pretending.",
+  "a2",
+  "confidential"
+ ],
+ [
+  "b-list",
+  "Datasets",
+  "Chapter B: training. In the support-assistant project, Data holds the training datasets. Validation keeps counts and line numbers, never content.",
+  "b",
+  "list"
+ ],
+ [
+  "b-s3",
+  "Add a dataset",
+  "A dataset can be registered from the project's object storage prefix, or uploaded as a file.",
+  "b",
+  "s3"
+ ],
+ [
+  "b-upload",
+  "Upload",
+  "We upload card-disputes, 64 chats, classified confidential.",
+  "b",
+  "upload"
+ ],
+ [
+  "b-done",
+  "Validated",
+  "Validation reports it ready: 64 training examples.",
+  "b",
+  "done"
+ ],
+ [
+  "b-retrieval",
+  "Retrieval collections",
+  "Retrieval collections chunk, embed and store documents per project, for retrieval-augmented generation. Here is card-policies.",
+  "b",
+  "retrieval"
+ ],
+ [
+  "b-ingest",
+  "Ingest",
+  "We ingest a short policy note.",
+  "b",
+  "ingest"
+ ],
+ [
+  "b-search",
+  "Search",
+  "Then search: how long does an international transfer take? The note comes back with a score of 0.040: transfers cost 10 dollars and most arrive in 1 to 3 business days.",
+  "b",
+  "search"
+ ],
+ [
+  "b-ftlist",
+  "Fine-tunes",
+  "Fine-tune lists the project's runs: a reinforcement run still training, a QLoRA run ready to promote, and a preference-tuning run.",
+  "b",
+  "ftlist"
+ ],
+ [
+  "b-objectives",
+  "Objectives",
+  "A new fine-tune starts from the objective: supervised fine-tuning, preference tuning, reinforcement fine-tuning, distillation, continued pre-training or vision-language.",
+  "b",
+  "objectives"
+ ],
+ [
+  "b-method",
+  "Base model and method",
+  "Then the base model and the method: LoRA, QLoRA or full parameter, and the training dataset.",
+  "b",
+  "method"
+ ],
+ [
+  "b-estimate",
+  "Estimate",
+  "Before launch, the estimate: 58 cents, for 0.17 GPU-hours of H200 training at 3.50 dollars each, about 12 steps over 57 training rows. Prices come from the billing rate card.",
+  "b",
+  "estimate"
+ ],
+ [
+  "b-launch",
+  "Launch",
+  "Launch, and support-sft-v2 is queued as a training job.",
+  "b",
+  "launch"
+ ],
+ [
+  "b-measures",
+  "Measures",
+  "A finished 70-billion-parameter QLoRA run shows its measures: 831.6 tokens per second, model FLOPs utilisation of 23.7 percent, 234.8 of 989 teraflops, and a goodput of 10 percent, 71 seconds productive out of 11 minutes.",
+  "b",
+  "measures"
+ ],
+ [
+  "b-footnote",
+  "Where the time went",
+  "Where the time went explains the low goodput: start-up and checkpoints took most of the wall time. The formulas are on the page, and the insights flag the low utilisation.",
+  "b",
+  "footnote"
+ ],
+ [
+  "b-curves",
+  "Training curves",
+  "The preference-tuning run shows its training curves: reward margin and preference accuracy.",
+  "b",
+  "curves"
+ ],
+ [
+  "b-checkpoints",
+  "Checkpoints",
+  "Its checkpoints carry the held-out loss. Step 200 has the lowest, 0.3799, and we register it.",
+  "b",
+  "checkpoints"
+ ],
+ [
+  "b-eval",
+  "Evaluation",
+  "Evaluation gates promotion. The benchmark gate passed, and the judge win rate is 62 percent over 200 prompts: 115 wins, 16 ties and 69 for the base model, against a minimum of 55.",
+  "b",
+  "eval"
+ ],
+ [
+  "b-manifest",
+  "TrainJob manifest",
+  "Every run has its manifest: a TrainJob, labelled for the Kueue queue.",
+  "b",
+  "manifest"
+ ],
+ [
+  "b-compare",
+  "Compare runs",
+  "Compare runs puts them side by side. By model FLOPs utilisation, the preference-tuning run leads at 33.6 percent.",
+  "b",
+  "compare"
+ ],
+ [
+  "b-promote",
+  "Promote",
+  "Fine-tune and promote: support-tone-dpo has passed its gates, so we promote it.",
+  "b",
+  "promote"
+ ],
+ [
+  "b-registry",
+  "Model registry",
+  "The registry keeps its versions: version 1 live, and the new version 2 as a candidate.",
+  "b",
+  "registry"
+ ],
+ [
+  "b-byom",
+  "Bring your own model",
+  "You can also bring your own weights. Each import runs its checks; this one passed all six.",
+  "b",
+  "byom"
+ ],
+ [
+  "b-import",
+  "Import refused",
+  "We try to import a pickle file with a config. The console hashes both files, then refuses the import: the file type and safetensors header checks fail. Only safetensors weights are accepted.",
+  "b",
+  "import"
+ ],
+ [
+  "c-library",
+  "Model library",
+  "Chapter C: inference with vLLM and llm-d. The model library holds 32 models: 7 serverless, 20 NIM microservices, 10 open models and 5 of your own.",
+  "c",
+  "library"
+ ],
+ [
+  "c-card",
+  "Model card",
+  "A model card gives the prices, context length, licence, and the ways to serve it: serverless, dedicated, the llm-d shared fleet, or self-managed on bare metal.",
+  "c",
+  "card"
+ ],
+ [
+  "c-tiers",
+  "Choose a tier",
+  "New deployment. We pick one of our own registered versions, then the tier: serverless, dedicated, shared fleet or bare metal.",
+  "c",
+  "tiers"
+ ],
+ [
+  "c-plan",
+  "Plan with speculative decoding",
+  "Dedicated, with speculative decoding through an EAGLE-3 draft head. The plan recommends one H200, tensor parallel 1, one replica, for 2,555 dollars a month at 3.50 dollars per GPU-hour, on the vLLM engine.",
+  "c",
+  "plan"
+ ],
+ [
+  "c-notes",
+  "Plan notes",
+  "The notes explain the choice: a single tenant, and speculative decoding lowers time per output token when drafts are accepted, on the same GPUs and price.",
+  "c",
+  "notes"
+ ],
+ [
+  "c-review",
+  "Review: chart and engine",
+  "Review names what will be applied: the vllm-endpoint chart, version 0.3.0, with vLLM v0.35.0, applied by an Argo CD Application. The values tab shows the settings.",
+  "c",
+  "review"
+ ],
+ [
+  "c-manifests",
+  "Rendered manifests",
+  "The rendered Deployment carries the speculative decoding configuration on the vLLM command line.",
+  "c",
+  "manifests"
+ ],
+ [
+  "c-create",
+  "Create",
+  "We name it chat-small and create it.",
+  "c",
+  "create"
+ ],
+ [
+  "c-shared",
+  "Shared fleet with llm-d",
+  "On the shared fleet tier, llm-d routes requests by prefix cache and load. The review renders the InferencePool, the InferenceObjective and the Helm release that apply it.",
+  "c",
+  "shared"
+ ],
+ [
+  "c-detail",
+  "Deployment detail",
+  "chat-small is ready. With no traffic yet, time to first token shows a dash; time per output token reads 16 milliseconds at the median, 27 at p95.",
+  "c",
+  "detail"
+ ],
+ [
+  "c-autoscale",
+  "Scale to zero",
+  "Autoscaling: scale to zero, with a maximum of two replicas. Saved, it reads replicas 0 to 2, and holds no GPUs when idle.",
+  "c",
+  "autoscale"
+ ],
+ [
+  "c-scaledobject",
+  "ScaledObject",
+  "Scaling is rendered as a KEDA ScaledObject.",
+  "c",
+  "scaledobject"
+ ],
+ [
+  "c-lora",
+  "LoRA adapters",
+  "Many fine-tuned adapters can share one base deployment. We load support-tone onto support-chat, and it shows as loaded.",
+  "c",
+  "lora"
+ ],
+ [
+  "c-endpoints",
+  "Canary and promote",
+  "Endpoints carry the traffic split. support-chat runs a 10 percent canary; Promote moves it to 100 percent stable.",
+  "c",
+  "endpoints"
+ ],
+ [
+  "d-serverless",
+  "Serverless models",
+  "Chapter D: tokenisation, serverless tokens and the gateway. Serverless models are shared-pool models, billed per token.",
+  "d",
+  "serverless"
+ ],
+ [
+  "d-reserve",
+  "Reserved throughput",
+  "Reserved throughput holds tokens per minute: here, 5,000 tokens a minute, priced per thousand tokens per minute per hour. The API tabs show how to call it.",
+  "d",
+  "reserve"
+ ],
+ [
+  "d-pgkey",
+  "Playground key",
+  "The playground makes a key for this tab only.",
+  "d",
+  "pgkey"
+ ],
+ [
+  "d-chat",
+  "Chat",
+  "We ask what fees apply to an international transfer. The reply streams, with its time to first token and total time measured on the page. Prompts and replies are not stored.",
+  "d",
+  "chat"
+ ],
+ [
+  "d-code",
+  "View code",
+  "View code gives the same call to copy.",
+  "d",
+  "code"
+ ],
+ [
+  "d-compare",
+  "Compare two models",
+  "Compare sends one prompt to two models at once, with the same parameters, and marks the faster.",
+  "d",
+  "compare"
+ ],
+ [
+  "d-keys",
+  "API keys",
+  "API keys. We create one for a mobile app. The secret is shown once; the console keeps only the last four characters.",
+  "d",
+  "keys"
+ ],
+ [
+  "d-policy",
+  "Key policy",
+  "Its policy is tighter than the project's: 120 requests and 50,000 tokens a minute, a budget of 2 million tokens a month, and two approved models.",
+  "d",
+  "policy"
+ ],
+ [
+  "d-refusals",
+  "What the gateway refuses",
+  "The gateway refuses what the policy does not allow, for example when the token budget is used up, or a model is not approved.",
+  "d",
+  "refusals"
+ ],
+ [
+  "d-route",
+  "Routing with fallback",
+  "A route picks a model by rule. Route support sends summarising tasks to a cheaper model under 0.3 dollars per million output tokens, with a fallback; anything else goes to support-chat, falling back to a larger model.",
+  "d",
+  "route"
+ ],
+ [
+  "d-rails",
+  "Guardrails",
+  "Guardrails: jailbreak detection, and masking personal data on the way in and out. Saved, 3 of 6 rails are on.",
+  "d",
+  "rails"
+ ],
+ [
+  "d-test1",
+  "Test: masking",
+  "A test prompt with a card number and an email is allowed, with both masked.",
+  "d",
+  "test1"
+ ],
+ [
+  "d-test2",
+  "Test: blocked",
+  "A prompt that tries to override the model's instructions is blocked by jailbreak detection.",
+  "d",
+  "test2"
+ ],
+ [
+  "d-usage",
+  "Usage per model and key",
+  "The gateway's usage shows the top models and the top keys, so you see which applications send the tokens.",
+  "d",
+  "usage"
+ ],
+ [
+  "d-metering",
+  "Tokens from metering",
+  "On Usage and billing, tokens by model come from the metering adapter and the amounts from the billing adapter. The console does not count tokens or set prices itself.",
+  "d",
+  "metering"
+ ],
+ [
+  "e-traffic",
+  "Gateway traffic",
+  "Chapter E: insights. Gateway traffic: 116 requests, a cache hit rate of 94.6 percent of prompt tokens, and a 46 millisecond time to first token at the median.",
+  "e",
+  "traffic"
+ ],
+ [
+  "e-latency",
+  "Latency and goodput",
+  "Latency and goodput. 91 of 116 requests met their objectives, a goodput of 78.5 percent. Time to first token is 73 milliseconds at p95; inter-token latency is 19 at p95, against an objective of 11.",
+  "e",
+  "latency"
+ ],
+ [
+  "e-slo",
+  "Service-level objectives",
+  "Objectives can be set per key or per tier. We set the priority tier to 500 milliseconds to first token and 30 between tokens. Goodput rises to 79.3 percent, 92 of 116.",
+  "e",
+  "slo"
+ ],
+ [
+  "e-util",
+  "GPU utilisation",
+  "GPU utilisation in risk-models: 16.5 GPUs held, 51.8 percent busy, 6,498 dollars of cost, of which 3,199 is idle.",
+  "e",
+  "util"
+ ],
+ [
+  "e-findings",
+  "Recommendations",
+  "Each resource gets a recommendation: a health check, rightsizing, or release.",
+  "e",
+  "findings"
+ ],
+ [
+  "e-resource",
+  "One resource",
+  "analyst-notebook was busy only 0.7 of 24 GPU-hours.",
+  "e",
+  "resource"
+ ],
+ [
+  "e-usage",
+  "Usage and billing",
+  "Usage and billing for support-assistant: 588.02 dollars over 7 days, with every chart also available as a table.",
+  "e",
+  "usage"
+ ],
+ [
+  "e-sku",
+  "Spend by SKU",
+  "Spend by SKU shows where it went: almost all of it H200 serving.",
+  "e",
+  "sku"
+ ],
+ [
+  "e-invoices",
+  "Invoice check",
+  "The shadow invoice is rebuilt from the usage ledger and checked against the invoice: 7,086.02 dollars against 7,089.76, a difference the check marks as a mismatch.",
+  "e",
+  "invoices"
+ ],
+ [
+  "e-recon",
+  "Daily reconciliation",
+  "The daily reconciliation report shows its runs and their checks; the latest is reconciled within half a percent.",
+  "e",
+  "recon"
+ ],
+ [
+  "e-access",
+  "Budget and roles",
+  "Settings hold the project's monthly budget of 2,000 dollars, and the role bindings that decide who sees what.",
+  "e",
+  "access"
+ ],
+ [
+  "e-observability",
+  "Observability and security",
+  "Observability, and security and audit, appear here as services in the plan. There is no audit log or tracing screen in this build.",
+  "e",
+  "observability"
+ ],
+ [
+  "e-opkey",
+  "Operator fleet",
+  "Platform staff see the whole fleet with an operator key. Allocation is 7.6 percent and utilisation 24.1 percent, with 25.4 of 336 GPUs held.",
+  "e",
+  "opkey"
+ ],
+ [
+  "e-fleet",
+  "By pool and tenant",
+  "The fleet breaks down by pool and by tenant, with token economics per pool.",
+  "e",
+  "fleet"
+ ],
+ [
+  "e-weekly",
+  "Weekly report",
+  "The weekly report puts the last seven days on one printable page.",
+  "e",
+  "weekly"
+ ],
+ [
+  "e-dc",
+  "Data centre",
+  "The data centre view shows sites, racks, power and alerts. Sync from the DCIM: 3 sites, 17 racks and 64 devices, unchanged.",
+  "e",
+  "dc"
+ ],
+ [
+  "g-start",
+  "Plan from a request",
+  "The platform assistant, end to end. From Projects, we ask it to onboard risk data into the clusters. It plans six steps, and says where we are: step 1 of 6.",
+  "g",
+  "start"
+ ],
+ [
+  "g-stepper",
+  "Steps and what is worth knowing",
+  "Each step says why it is done or still to do. Worth knowing lists what it found: a GPU error on risk-train, and a confidential dataset to keep in a sovereign region.",
+  "g",
+  "stepper"
+ ],
+ [
+  "g-sov",
+  "Options for step 1",
+  "For step 1, it recommends the sovereign Australian region, and explains the risk of the shared default region, where data could be placed outside the country.",
+  "g",
+  "sov"
+ ],
+ [
+  "g-goto",
+  "Go to step",
+  "Go to step opens the right page, with the suggested choice marked and a draft ready.",
+  "g",
+  "goto"
+ ],
+ [
+  "g-commit",
+  "Commit",
+  "We make the project sovereign. It is committed, and the assistant moves on: step 1 is done, next is step 2, hold the GPU capacity.",
+  "g",
+  "commit"
+ ],
+ [
+  "g-capacity",
+  "Capacity rule",
+  "For capacity, it recommends on-demand H200. The rule: reserve only when expected use would cost more on demand than the reservation commits you to. 792 GPU-hours last month projects to 2,409 over 3 months: 8,431.50 dollars on demand, against 49,056 for the reservation, which pays off only from 14,016 of its 17,520 hours.",
+  "g",
+  "capacity"
+ ],
+ [
+  "g-data",
+  "Bring the data in",
+  "For bringing the data in, it recommends finishing the upload of the registered dataset, and opens the upload at the right location.",
+  "g",
+  "data"
+ ],
+ [
+  "g-check",
+  "Check the upload",
+  "Check upload finds nothing there yet, so nothing is marked done.",
+  "g",
+  "check"
+ ],
+ [
+  "g-ask",
+  "Ask why",
+  "Ask, which option? The answer repeats the numbers and the rule, and lists its sources: the catalogue, the rate card, quotas and metering.",
+  "g",
+  "ask"
+ ],
+ [
+  "g-safety",
+  "Reads only",
+  "The assistant reads only, and changes nothing until you commit. What you type is not stored or logged. The button keeps your place: step 2 of 6.",
+  "g",
+  "safety"
+ ],
+ [
+  "h-safety",
+  "Sign-in and safety",
+  "To close: development sign-in exists only in mock mode. Real sign-in is single sign-on.",
+  "h",
+  "safety"
+ ],
+ [
+  "h-simulated",
+  "What is simulated",
+  "Everything you have seen ran against simulated back ends in the browser, with fictitious data. Usage is read through the metering adapter, and amounts through the billing adapter. Thank you for watching.",
+  "h",
+  "simulated"
+ ]
+]
