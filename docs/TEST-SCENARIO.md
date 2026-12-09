@@ -206,6 +206,7 @@ With the demo loaded, signed in as `admin@harbourbank.test` on **risk-models**, 
 
 | # | Do | Expect |
 |---|----|--------|
+| 0 | On **Projects** (after sign-in), the example "I'm onboarding my risk data into the clusters" in **Ask the assistant** | risk-models opens with the panel open and the request already planned: "You are on step 1 of 6". The address holds no request. |
 | 1 | **Assistant** in the top bar (or Alt+Shift+A) | The side panel opens next to the page without covering it, with six suggested prompts. The guide panel closes. |
 | 2 | Type "I'm onboarding my risk data into the clusters", **Plan** | "You are on step 1 of 6: decide where the data may live." Six steps with their status and reason. Two option cards: Sovereign Australian region (Recommended) and Shared default region, each with why, trade-offs, cost basis ("no uplift for sovereignty"), risk and sources. An insight that `risk-features-2026q3` is confidential. |
 | 3 | **Explain this page**, then **Which option?** and **What will it cost?** | Answers below the buttons in plain sentences ("This is Capacity. ...", "For step 1, decide where the data may live, I suggest ...", "Here is what each option for step 1 ... costs."), amounts as on the cards (49,056.00 USD), and under each answer only the sources it used. Nothing changes in the project. |

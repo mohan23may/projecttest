@@ -14,7 +14,7 @@ import { JOURNEY_META } from "@/lib/journeys";
 import { EmptyState, ErrorBox, LinkButton, Loading } from "@/components/ui";
 import { Icon, Logo } from "@/components/icons";
 import { GuidePanel } from "@/components/Guide";
-import { AssistantPanel, useAssistantPosition } from "@/components/Assistant";
+import { AssistantPanel, takeAssistantRequest, useAssistantPosition } from "@/components/Assistant";
 
 const GUIDE_KEY = "console.guide";
 
@@ -46,6 +46,8 @@ export default function ProjectLayout({ children }: { children: React.ReactNode 
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
   }, []);
+  // Asked for from the Projects page: open the panel on arrival.
+  useEffect(() => { if (takeAssistantRequest(pid)) setAssistant(true); }, [pid]);
   const side = assistant ? "assistant" : guide ? "guide" : null;
 
   const can = (service: string | string[], action = "read") => {

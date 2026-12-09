@@ -6,7 +6,9 @@ import { api, Project, signOut } from "@/lib/api";
 import { useUser } from "@/lib/useUser";
 import { useLoad } from "@/lib/useLoad";
 import { Badge, Button, Card, ErrorBox, Field, inputCls, Loading, PageHeader, Table, Tag } from "@/components/ui";
-import { Logo } from "@/components/icons";
+import { Icon, Logo } from "@/components/icons";
+import { requestAssistant } from "@/components/Assistant";
+import type { Workflows } from "@/lib/assistant";
 
 // The services the organisation's plan includes (GET /v1/organisation/entitlements), grouped by layer in this order.
 type Entitlement = { key: string; name: string; layer: string; package: string; screens: string; entitled: boolean };
@@ -72,6 +74,52 @@ function NewProject({ onCreated }: { onCreated: (p: Project) => void }) {
   );
 }
 
+// The assistant (docs/ASSISTANT.md) works inside a project; from here it is started with a project and an intent,
+// which opens that project with the panel open and the intent planned. The intent stays in this tab's memory.
+function AskAssistant({ projects }: { projects: Project[] }) {
+  const router = useRouter();
+  const workflows = useLoad(() => api<Workflows>("/v1/assistant/workflows"), []);
+  const [pid, setPid] = useState("");
+  const [text, setText] = useState("");
+  const project = pid || projects[0]?.id || "";
+  const examples = (workflows.data?.workflows ?? []).map((w) => w.examples[0]).filter(Boolean).slice(0, 4);
+  // With no project picked, a project the intent names ("risk data" → risk-models) is used, else the first.
+  const named = (intent: string) => projects.find((p) => {
+    const word = p.name.split("-")[0].toLowerCase();
+    return word.length >= 4 && new RegExp(`\\b${word.replace(/[^a-z0-9]/g, "")}\\b`).test(intent.toLowerCase());
+  })?.id;
+  const go = (intent: string) => {
+    const target = pid || named(intent) || project;
+    if (!target) return;
+    requestAssistant(target, intent);
+    router.push(`/p/${target}`);
+  };
+  if (!projects.length) return null;
+  return (
+    <Card className="mb-6 border-accent/30 bg-accent-soft/40">
+      <div className="flex items-start gap-3">
+        <span className="mt-0.5 text-accent"><Icon name="sparkles" size={18} /></span>
+        <div className="min-w-0 flex-1">
+          <h2 className="text-[15px] font-semibold">Ask the assistant</h2>
+          <p className="mt-0.5 text-[13px] text-muted">Say what you want to do. It plans the steps in the project you pick, with options and why at each
+            decision, and opens each page with the form filled in. It changes nothing: you commit with the page&apos;s own button.
+            Inside a project it is the Assistant button at the top right (Alt+Shift+A).</p>
+          <form className="mt-3 grid gap-3 sm:grid-cols-[12rem_1fr_auto] sm:items-end" onSubmit={(e) => { e.preventDefault(); go(text); }}>
+            <Field label="Project" htmlFor="aproject"><select id="aproject" className={inputCls} value={project} onChange={(e) => setPid(e.target.value)}>
+              {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></Field>
+            <Field label="What do you want to do?" htmlFor="aintent"><input id="aintent" className={inputCls} value={text} onChange={(e) => setText(e.target.value)}
+              placeholder="For example: I'm onboarding my risk data into the clusters" /></Field>
+            <Button type="submit" icon="sparkles">{text.trim() ? "Plan" : "Open assistant"}</Button>
+          </form>
+          {examples.length > 0 && <div className="mt-3 flex flex-wrap gap-2">{examples.map((x) => (
+            <button key={x} type="button" onClick={() => go(x)} className="rounded-full border border-line bg-white px-3 py-1 text-xs text-body hover:border-accent hover:text-accent">{x}</button>))}</div>}
+          <p className="mt-2 text-xs text-muted">Not stored or logged.</p>
+        </div>
+      </div>
+    </Card>
+  );
+}
+
 export default function Projects() {
   const router = useRouter();
   const user = useUser();
@@ -91,6 +139,7 @@ export default function Projects() {
       <main className="mx-auto max-w-5xl px-6 py-10">
         <PageHeader title="Projects" subtitle={org.data ? `${org.data.name} · ${org.data.billing_mode} billing · ${org.data.gpu_quota_free} of ${org.data.gpu_quota_total} GPUs unallocated` : undefined} />
         <ErrorBox error={error} />
+        {data && <AskAssistant projects={data} />}
         {org.data?.is_org_admin && <NewProject onCreated={(p) => { reload(); router.push(`/p/${p.id}`); }} />}
         {loading ? <Loading /> : (
           <Table rows={data ?? []} caption="Projects" onRowClick={(p) => router.push(`/p/${p.id}`)}

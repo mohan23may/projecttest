@@ -178,6 +178,16 @@ let current = "start";
     // The platform assistant (docs/ASSISTANT.md): plan from an intent, options, Go to step with a draft, commit with the
     // page's own button, and the step marked done.
     const panel = () => h.f.getByRole("complementary", { name: "Assistant" });
+    await step(h, page, "assistant: start from the Projects page", async () => {
+      await h.go("/projects");
+      await h.expect("Ask the assistant");
+      await h.f.getByRole("button", { name: "I'm onboarding my risk data into the clusters" }).click();
+      await h.settle();
+      const hash = await page.evaluate(() => window.location.hash);
+      if (!hash.includes(risk)) throw new Error(`went to ${hash}, not risk-models`);
+      await h.expect(/step 1 of 6/i, "planned on arrival");
+      return hash;
+    });
     await step(h, page, "assistant: plan the risk onboarding", async () => {
       await h.go(`/p/${risk}`);
       const b = h.f.getByRole("button", { name: /^Assistant/ }).first();

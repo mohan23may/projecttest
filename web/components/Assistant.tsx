@@ -25,6 +25,21 @@ function remember(m: Partial<Memory>) { memory = { ...memory, ...m }; listeners.
 function subscribe(l: () => void) { listeners.add(l); return () => { listeners.delete(l); }; }
 const snapshot = () => memory;
 
+// The Projects page starts the assistant before a project is open: it keeps the intent in this tab's memory (never the
+// URL), and the project layout then opens the panel, which plans the intent at once.
+let request: string | null = null;
+export function requestAssistant(projectId: string, intent: string) {
+  request = projectId;
+  autoplan = !!intent.trim();
+  remember({ projectId, intent, plan: null, done: null });
+}
+export function takeAssistantRequest(projectId: string): boolean {
+  if (request !== projectId) return false;
+  request = null;
+  return true;
+}
+let autoplan = false;
+
 // The top bar shows where the plan is ("3/6") while the panel is closed.
 export function useAssistantPosition(projectId: string): string | null {
   const m = useSyncExternalStore(subscribe, snapshot, snapshot);
@@ -61,6 +76,10 @@ export function AssistantPanel({ onClose, onMinimise }: { onClose: () => void; o
   const input = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => { if (!plan) input.current?.focus(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  // Opened from the Projects page with an intent: plan it straight away.
+  useEffect(() => {
+    if (autoplan && !plan && m.projectId === project.id && m.intent.trim()) { autoplan = false; void run(m.intent); }
+  }); // eslint-disable-line react-hooks/exhaustive-deps
 
   const run = useCallback(async (intent: string, opts: { workflow?: string; previous?: Plan | null; quiet?: boolean } = {}) => {
     if (!opts.quiet) { setBusy(true); setAnswer(null); }

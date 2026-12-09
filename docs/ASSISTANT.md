@@ -140,6 +140,10 @@ The in-browser artifact runs the mock only.
 
 - **Open it** with the **Assistant** button in the top bar, next to **Guide**, or **Alt+Shift+A**. The assistant
   and the guide share the side panel. When closed, the button shows progress ("2/6").
+- **From the Projects page**, the first page after sign-in: the **Ask the assistant** card takes a project and what you
+  want to do (or one of the example prompts) and opens that project with the panel open and the request planned. With
+  no project picked, a project the request names (for example "risk" for risk-models) is used, else the first. The
+  request is handed over in this tab's memory, never in the address.
 - **The panel** has suggested prompts, the plan's position, a stepper (each step expands to its action, reason and
   **Go to step**), option cards (Recommended chip, an "Already in place" chip on a done step's option in use, cost,
   risk, trade-offs, sources, **Use this**), the ask buttons with the answer and its sources, insights, data gaps and
