@@ -44,13 +44,9 @@ class Facts:
         self.routes = _count(db, P, models.EndpointRoute)
         self.keys = _count(db, P, models.ApiKey, models.ApiKey.revoked_at.is_(None))
         self.bare_metal = _count(db, P, models.BareMetalAllocation, models.BareMetalAllocation.status == "allocated")
-        self.clusters = db.scalar(
-            select(func.count()).select_from(models.ProjectCluster).join(models.Cluster, models.Cluster.id == models.ProjectCluster.cluster_id)
-            .where(models.ProjectCluster.project_id == P.id, models.Cluster.organisation_id == P.organisation_id,
-                   models.Cluster.status == "ready")) or 0
-        self.clusters_any = db.scalar(
-            select(func.count()).select_from(models.ProjectCluster).join(models.Cluster, models.Cluster.id == models.ProjectCluster.cluster_id)
-            .where(models.ProjectCluster.project_id == P.id, models.Cluster.organisation_id == P.organisation_id)) or 0
+        own = self._own_clusters(db, P)
+        self.clusters = sum(1 for c in own if c.status == "ready")
+        self.clusters_any = len(own)
         self.usage_events = db.scalar(select(func.count()).select_from(models.UsageEvent).where(
             models.UsageEvent.organisation_id == P.organisation_id, models.UsageEvent.project_id == P.id)) or 0
         self.services = perm.project_service_keys(db, P.id)
@@ -58,6 +54,24 @@ class Facts:
         self.guardrails = self._guardrails(db, P)
         self.routing_rules = self._routing(db, P)
         self.instances = self._instances(db, P)
+
+    @staticmethod
+    def _own_clusters(db, P) -> list:
+        """The project's own clusters: managed clusters created in it, and clusters attached to it and to no other
+        project. A shared cluster the project only has a namespace on is the organisation's, not the project's."""
+        from ..platform.models import PlatformCluster
+        rows = db.scalars(select(models.Cluster).join(models.ProjectCluster, models.ProjectCluster.cluster_id == models.Cluster.id)
+                          .where(models.ProjectCluster.project_id == P.id, models.Cluster.organisation_id == P.organisation_id,
+                                 models.Cluster.status != "deleted"))
+        out = []
+        for c in rows:
+            managed = db.scalar(select(PlatformCluster.project_id).where(PlatformCluster.cluster_id == c.id,
+                                                                         PlatformCluster.organisation_id == P.organisation_id))
+            others = db.scalar(select(func.count()).select_from(models.ProjectCluster).where(
+                models.ProjectCluster.cluster_id == c.id, models.ProjectCluster.project_id != P.id)) or 0
+            if managed == P.id or (managed is None and others == 0):
+                out.append(c)
+        return out
 
     @staticmethod
     def _tiers(db, P) -> dict[str, int]:

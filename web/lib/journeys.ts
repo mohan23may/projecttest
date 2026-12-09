@@ -182,8 +182,12 @@ export function useJourneys(projectId: string, can: Can) {
   return { data, error, loading: !data && !error };
 }
 
-// The first current step across journeys, preferring a journey already in progress.
-export function nextBestStep(journeys: Journey[]): { journey: Journey; step: JourneyStep } | null {
+// The first current step across journeys, preferring the journey on screen (`prefer`), then one already in progress.
+// When the journey on screen is complete or blocked, its own state is returned with no step, so the guide does not
+// point at another journey's step while this one is shown.
+export function nextBestStep(journeys: Journey[], prefer?: string | null): { journey: Journey; step: JourneyStep | null } | null {
+  const shown = prefer ? journeys.find((j) => j.key === prefer) : undefined;
+  if (shown) return { journey: shown, step: shown.steps.find((s) => s.state === "current") ?? null };
   const started = journeys.filter((j) => j.steps.some((s) => s.state === "done") && j.steps.some((s) => s.state === "current"));
   for (const j of [...started, ...journeys]) {
     const step = j.steps.find((s) => s.state === "current");

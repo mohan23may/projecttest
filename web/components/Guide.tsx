@@ -21,7 +21,9 @@ export function GuidePanel({ onClose }: { onClose: () => void }) {
   // The panel stays mounted across pages: work it out again on every page change, so a step done on the last page
   // (an upload, a finished job, an approval) moves the next best step on.
   useEffect(() => { loadJourneys(project.id, can, true).catch(() => {}); }, [path, project.id]); // eslint-disable-line react-hooks/exhaustive-deps
-  const next = j.data ? nextBestStep(j.data.journeys) : null;
+  // On a journey page the guide follows that journey; elsewhere the project's own state picks the next step.
+  const shownJourney = rel.startsWith("/journey/") ? rel.slice("/journey/".length).split(/[/?]/)[0] : null;
+  const next = j.data ? nextBestStep(j.data.journeys, shownJourney) : null;
   const located = locate(rel);
   const help = helpFor(rel.startsWith("/journey") ? rel : located?.entry.href ?? rel);
   const measures = measuresFor(located?.entry.href ?? rel);
@@ -40,14 +42,16 @@ export function GuidePanel({ onClose }: { onClose: () => void }) {
         <section aria-labelledby="g-next">
           <h3 id="g-next" className="text-[11px] font-semibold uppercase tracking-wider text-muted">Next best step</h3>
           {j.loading ? <div className="mt-3 h-24 animate-pulse rounded-xl bg-slate-100" />
-            : next ? (
-              <div className="mt-3 rounded-xl border border-accent/20 bg-accent-soft/60 p-4">
+            : next && next.step ? (
+              <div className="mt-3 rounded-xl border border-accent/20 bg-accent-soft/60 p-4" data-testid="guide-next" data-journey={next.journey.key}>
                 <p className="text-xs font-medium text-accent-strong">{next.journey.title}</p>
                 <p className="mt-1 text-[14px] font-semibold text-ink">{next.step.title}</p>
                 <p className="mt-1 text-[13px] leading-5 text-muted">{next.step.reason}</p>
                 <div className="mt-3"><LinkButton href={base + next.step.href} iconRight="arrowRight">{next.step.action_label}</LinkButton></div>
               </div>
-            ) : <p className="mt-3 text-[13px] text-muted">Every journey is complete. Nice work.</p>}
+            ) : next ? <p className="mt-3 text-[13px] text-muted" data-testid="guide-next" data-journey={next.journey.key}>
+                {next.journey.steps.every((s) => s.state === "done") ? `${next.journey.title}: complete.` : `${next.journey.title}: the remaining steps are blocked.`}</p>
+              : <p className="mt-3 text-[13px] text-muted">Every journey is complete. Nice work.</p>}
         </section>
 
         {next && (

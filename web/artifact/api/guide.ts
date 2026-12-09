@@ -12,8 +12,15 @@ export function facts(p: Row) {
   const ownIds = new Set(where("models", (m) => m.organisation_id === p.organisation_id && m.project_id === p.id && own(m)).map((m) => m.id));
   const ownVersion = (v: Row) => ownIds.has(v.model_id);
   const ownVersionIds = new Set(where("model_versions", ownVersion).map((v) => v.id));
+  // The project's own clusters (routes.py _own_clusters): managed clusters created in it, and clusters attached to it
+  // and to no other project. A shared cluster it only has a namespace on is the organisation's.
   const pcs = where("project_clusters", (pc) => pc.project_id === p.id)
-    .map((pc) => byId("clusters", pc.cluster_id)).filter((c): c is Row => !!c && c.organisation_id === p.organisation_id);
+    .map((pc) => byId("clusters", pc.cluster_id)).filter((c): c is Row => !!c && c.organisation_id === p.organisation_id && c.status !== "deleted")
+    .filter((c) => {
+      const managed = where("platform_clusters", (d) => d.cluster_id === c.id && d.organisation_id === p.organisation_id)[0]?.project_id ?? null;
+      const others = where("project_clusters", (pc) => pc.cluster_id === c.id && pc.project_id !== p.id).length;
+      return managed === p.id || (managed === null && others === 0);
+    });
   const tiers: Record<string, number> = {};
   for (const d of where("deployments", (d) => d.organisation_id === p.organisation_id && d.project_id === p.id && d.status !== "deleted"))
     tiers[d.tier] = (tiers[d.tier] ?? 0) + 1;

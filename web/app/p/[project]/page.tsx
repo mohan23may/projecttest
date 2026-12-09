@@ -23,7 +23,8 @@ export default function Home() {
   const evals = useLoad(() => models ? api<Page<Evaluation>>(`/v1/evaluations${q}`) : Promise.resolve(null), [q]);
   const own = useLoad(() => models ? api<Page<Model>>(`/v1/models${q}`) : Promise.resolve(null), [q]);
   const usage = useLoad(() => api<Usage>(`/v1/usage${qs({ project_id: project.id })}`), [project.id]);
-  const next = j.data ? nextBestStep(j.data.journeys) : null;
+  const found = j.data ? nextBestStep(j.data.journeys) : null;
+  const next = found && found.step ? { journey: found.journey, step: found.step } : null;
   const serving = endpoints.data?.items.filter((e) => e.routes.length > 0).length ?? 0;
   const running = jobs.data?.items.filter((x) => ["queued", "running"].includes(x.status)).length ?? 0;
 
