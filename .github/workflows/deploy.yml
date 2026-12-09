@@ -64,6 +64,20 @@ jobs:
         run: |
           tofu init -input=false
           tofu apply -input=false -auto-approve
+      - name: Publish the vllm-endpoint chart to Harbor (tenant endpoints install it by version, docs/SERVING.md)
+        env:
+          HARBOR_URL: ${{ vars.HARBOR_URL }}
+          HARBOR_USERNAME: ${{ secrets.HARBOR_USERNAME }}
+          HARBOR_PASSWORD: ${{ secrets.HARBOR_PASSWORD }}
+        run: |
+          version=$(awk '/^version:/ {print $2}' deploy/charts/vllm-endpoint/Chart.yaml)
+          host=${HARBOR_URL#https://}
+          echo "$HARBOR_PASSWORD" | helm registry login "$host" -u "$HARBOR_USERNAME" --password-stdin
+          # A published version is immutable: an edited chart must bump Chart.yaml (and VLLM_CHART_VERSION in the API).
+          if ! helm show chart "oci://$host/charts/vllm-endpoint" --version "$version" >/dev/null 2>&1; then
+            helm package deploy/charts/vllm-endpoint -d "$RUNNER_TEMP/chart"
+            helm push "$RUNNER_TEMP/chart/vllm-endpoint-$version.tgz" "oci://$host/charts"
+          fi
       - name: Argo CD sync (staging root, then every staging Application)
         env:
           ARGOCD_SERVER: ${{ vars.ARGOCD_SERVER }}

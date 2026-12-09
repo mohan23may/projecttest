@@ -58,16 +58,19 @@ One wizard, four tiers, shown side by side with what each costs, who runs it and
 | Tier | Runs on | Engine | Isolation | Billing |
 |---|---|---|---|---|
 | **Serverless** | shared pool run by the platform | NIM or vLLM pool | shared, per-key limits | per token |
-| **Dedicated** | GPUs reserved for this project in the shared cluster | vLLM (`--enable-lora`, tensor parallel) or a NIM container | single tenant per replica | per GPU-hour |
+| **Dedicated** | GPUs reserved for this project in the shared cluster | vLLM (the `vllm-endpoint` chart: LoRA, tensor parallel, multi-node up to 4 nodes) or a NIM container | single tenant per replica | per GPU-hour |
 | **Shared fleet (llm-d)** | the project's own cluster, several models / teams | vLLM behind the llm-d inference gateway: `InferencePool` + endpoint picker, KV-cache-aware routing, optional prefill/decode split | multi-tenant within the organisation, per-model objectives | per GPU-hour of the pool |
 | **Self-managed on bare metal** | bare-metal servers from Compute | the customer's choice; the console renders the manifests / Helm values | whole servers | per node-hour |
 
 `POST /v1/deployments/plan` takes the source (catalogue item, model version or Hugging Face repo), the tier and an
 expected load (requests per minute, prompt and output tokens) and returns a recommendation: GPU type and count,
 tensor-parallel size, replicas, engine profile, estimated monthly cost from the BillingAdapter's prices, and the
-rendered Kubernetes objects for that tier (`NIMService`, a vLLM `Deployment`, llm-d `InferencePool` and objective,
-`HTTPRoute`). `POST /v1/deployments` creates it (an endpoint row with `tier`, through the existing endpoint service and
-OrchestrationAdapter for the bare-metal and llm-d tiers).
+rendered Kubernetes objects for that tier (`NIMService`, llm-d `InferencePool` and objective, `HTTPRoute`). vLLM
+dedicated and shared deployments are the `vllm-endpoint` chart at the vLLM release pinned once in `api/app/config.py`:
+the plan returns the chart values, the Argo CD `Application` that installs the pinned chart with them (what production
+applies) and a preview of the chart's objects, including multi-node LeaderWorkerSet replicas for models larger than one
+node (docs/SERVING.md). `POST /v1/deployments` creates it (an endpoint row with `tier`, through the existing endpoint
+service and OrchestrationAdapter for the bare-metal and llm-d tiers).
 
 ## 4. NVIDIA catalogue
 

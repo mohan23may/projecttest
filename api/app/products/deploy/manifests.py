@@ -1,27 +1,141 @@
-"""Kubernetes objects for each deployment tier, rendered as YAML text (docs/REDESIGN.md section 3).
+"""Kubernetes objects for each deployment tier (docs/REDESIGN.md section 3, docs/SERVING.md).
 
-Field names follow the published APIs as of December 2026:
-- NIM Operator `apps.nvidia.com/v1alpha1` NIMCache and NIMService;
-- vLLM's OpenAI server flags (`--tensor-parallel-size`, `--enable-lora`, `--max-loras`);
-- Gateway API Inference Extension `InferencePool` (`inference.networking.k8s.io/v1`) with the llm-d Router's endpoint
-  picker, and llm-d's `InferenceObjective` (`llm-d.ai/v1alpha2`) for per-tenant priority;
-- Gateway API `HTTPRoute`.
+vLLM-served dedicated and shared (llm-d pool) deployments use the one serving definition, the `vllm-endpoint` chart
+(deploy/charts/vllm-endpoint), at the version pinned in app/config.py:
+- `endpoint_values` turns a plan into the chart values for this deployment (only what differs from the chart defaults);
+- `argocd_application` is what production applies: an Argo CD Application installing the pinned chart with those values;
+- chart.render reproduces the chart templates, so the console can preview the objects without Helm.
+Every manifest carries a `role`: `gitops` (applied: the Application and its values), `chart` (preview of what the chart
+renders), `pool` (the llm-d pool's own objects) or `apply` (NIM, bare-metal and serverless tiers, as before).
+
+Field names follow the published APIs as of December 2026: NIM Operator `apps.nvidia.com/v1alpha1` NIMCache and
+NIMService; Gateway API Inference Extension `InferencePool` (`inference.networking.k8s.io/v1`) with the llm-d Router's
+endpoint picker and llm-d's `InferenceObjective` (`llm-d.ai/v1alpha2`); Argo CD `Application` with `helm.valuesObject`.
 No secret value is rendered: secrets are referenced by name.
 """
 import re
+
+import yaml
+
+from ... import config
+from . import chart
+
+# nvidia.com/gpu.product values from GPU feature discovery (the chart's gpu.product).
+GPU_PRODUCT = {"H100": "NVIDIA-H100-80GB-HBM3", "H200": "NVIDIA-H200", "B200": "NVIDIA-B200"}
+# Pod CPU, memory and shared memory by GPUs per pod, as in the chart's per-model templates (values/*.yaml).
+POD_SIZE = {2: {"resources": {"limits": {"memory": "96Gi"}, "requests": {"cpu": "16", "memory": "64Gi"}}},
+            4: {"resources": {"limits": {"memory": "320Gi"}, "requests": {"cpu": "32", "memory": "256Gi"}}, "shmSize": "64Gi"},
+            8: {"resources": {"limits": {"memory": "1600Gi"}, "requests": {"cpu": "96", "memory": "1200Gi"}}, "shmSize": "128Gi"}}
+STREAMER_CONCURRENCY = {4: 32, 8: 64}
+MAX_MODEL_LEN = 32768
+LLM_TASKS = ("chat", "reasoning", "vision")
 
 
 def _slug(text: str) -> str:
     return re.sub(r"[^a-z0-9-]+", "-", text.lower()).strip("-")[:50] or "model"
 
 
-def nim_objects(name: str, ns: str, image: str, gpu: str, tp: int, replicas: int, precision: str, pool: str | None) -> list[dict]:
+def _yaml(obj) -> str:
+    return yaml.safe_dump(obj, sort_keys=False, width=1000)
+
+
+def _m(kind: str, name: str, text: str, role: str = "apply") -> dict:
+    return {"kind": kind, "name": name, "yaml": text, "role": role}
+
+
+# ---------------------------------------------------------------------------------------------------- the chart path
+
+def autoscaling(tier: str, plan: dict) -> tuple[int, int]:
+    """(min, max) replicas: the deployment's autoscaling bounds (PATCH /v1/deployments/{id}) or the tier's defaults."""
+    hi = plan["replicas"]
+    lo = plan.get("min_replicas")
+    if lo is None:
+        lo = 1 if tier == "dedicated" else hi
+    return lo, hi
+
+
+def endpoint_values(*, tier: str, release: str, tenant: str, source: dict, plan: dict, pool: str | None) -> dict:
+    """The vllm-endpoint chart values for this deployment: only the keys that differ from the chart's values.yaml."""
+    tp, nodes, prec = plan["tensor_parallel"], plan.get("nodes_per_replica") or 1, plan.get("precision") or "bf16"
+    uri = source.get("model_ref") or source["name"]
+    v = chart.merge(chart.DEFAULTS, {})
+    v["tenant"] = tenant
+    adapters = []
+    if source.get("lora") and source.get("base_model"):
+        adapters, uri = [{"name": _slug(source["name"]), "uri": uri}], source["base_model"]
+    v["model"] = {"servedName": release, "uri": uri}
+    v["gpu"] = {"product": GPU_PRODUCT[plan["gpu_type"]], "count": tp}
+    v = chart.merge(v, POD_SIZE.get(tp, {}))
+    v["engine"] |= {"tensorParallelSize": tp, "pipelineParallelSize": nodes, "maxModelLen": MAX_MODEL_LEN,
+                    "gpuMemoryUtilization": 0.92 if tp >= 4 else 0.90, "maxNumSeqs": 128 if nodes > 1 else 256,
+                    "quantization": "fp8" if prec == "fp8" else "", "kvCacheDtype": "fp8"}
+    # Every vLLM deployment serves the project's adapters on the same GPUs; the platform loads them at run time.
+    v["lora"] |= {"enabled": True, "maxLoras": config.VLLM_MAX_LORAS, "maxLoraRank": config.VLLM_MAX_LORA_RANK,
+                  "adapters": adapters, "runtimeUpdates": True}
+    if str(uri).startswith("s3://"):            # weights in the model store: stream them (Run:ai Model Streamer)
+        v["streamer"] |= {"enabled": True, "concurrency": STREAMER_CONCURRENCY.get(tp, 16)}
+    if nodes > 1:
+        v["multiNode"] = {"enabled": True, "size": nodes}
+    lo, hi = autoscaling(tier, plan)
+    if lo == hi and lo > 0:
+        v["autoscaling"]["enabled"], v["replicas"] = False, hi          # fixed size: no ScaledObject
+    else:
+        v["autoscaling"] |= {"minReplicas": max(lo, 1), "maxReplicas": hi, "scaleToZero": lo == 0}
+        if nodes > 1:
+            v["autoscaling"]["ttftP95Seconds"] = 3.0
+    if pool:
+        v["gateway"] |= {"backend": "inferencePool", "inferencePoolName": pool}
+        v["podLabels"] = {"llm-d.ai/inference-pool": pool}
+    return chart.diff(v)
+
+
+def argocd_application(*, release: str, namespace: str, tenant: str, cluster: str | None, values: dict) -> dict:
+    """What production applies: an Argo CD Application that installs the pinned chart version with these values."""
+    return {
+        "apiVersion": "argoproj.io/v1alpha1", "kind": "Application",
+        "metadata": {"name": f"{namespace}-{release}"[:63].rstrip("-"), "namespace": config.ARGOCD_NAMESPACE,
+                     "labels": {"platform.example/tenant": tenant, "platform.example/component": chart.CHART_NAME},
+                     "finalizers": ["resources-finalizer.argocd.argoproj.io"]},
+        "spec": {
+            "project": config.ARGOCD_ENDPOINT_PROJECT,
+            "source": {"repoURL": config.VLLM_CHART_REPOSITORY, "chart": chart.CHART_NAME,
+                       "targetRevision": config.VLLM_CHART_VERSION,
+                       "helm": {"releaseName": release, "valuesObject": values}},
+            "destination": {"name": cluster or "in-cluster", "namespace": namespace},
+            "syncPolicy": {"automated": {"prune": True, "selfHeal": True},
+                           "syncOptions": ["ServerSideApply=true", "SkipDryRunOnMissingResource=true"]},
+        },
+    }
+
+
+def serving(*, tier: str, name: str, namespace: str, tenant: str, cluster: str | None, source: dict, plan: dict) -> dict | None:
+    """The chart-based serving definition of a vLLM dedicated or shared deployment, or None for the other tiers."""
+    if tier not in ("dedicated", "shared") or source.get("engine", "vllm") != "vllm" or not plan.get("gpu_type"):
+        return None
+    release = _slug(name)
+    pool = f"{namespace}-pool" if tier == "shared" and source["task"] in LLM_TASKS else None
+    values = endpoint_values(tier=tier, release=release, tenant=tenant, source=source, plan=plan, pool=pool)
+    return {"chart": chart.CHART_NAME, "chart_version": config.VLLM_CHART_VERSION, "chart_repository": config.VLLM_CHART_REPOSITORY,
+            "vllm_version": config.VLLM_VERSION, "image": config.VLLM_IMAGE, "release": release, "namespace": namespace,
+            "pool": pool, "values": values,
+            "application": argocd_application(release=release, namespace=namespace, tenant=tenant, cluster=cluster, values=values),
+            "objects": chart.render(release, namespace, values)}
+
+
+# ---------------------------------------------------------------------------------------------------- NIM, llm-d, bare metal
+
+def nim_objects(name: str, ns: str, image: str, gpu: str, tp: int, replicas: int, precision: str, pool: str | None,
+                tenant: str) -> list[dict]:
+    """NIM Operator objects. Where they overlap the vLLM chart they agree with it: port 8000, the GPU product node
+    selector and toleration, the tenant label and the llm-d pool label."""
     repo, tag = image.rsplit(":", 1)
     cache = f"""apiVersion: apps.nvidia.com/v1alpha1
 kind: NIMCache
 metadata:
   name: {name}-cache
   namespace: {ns}
+  labels:
+    platform.example/tenant: "{tenant}"
 spec:
   source:
     ngc:
@@ -40,19 +154,15 @@ spec:
       size: 200Gi
       volumeAccessMode: ReadWriteOnce
 """
-    expose = """  expose:
-    service:
-      type: ClusterIP
-      port: 8000
-"""
-    labels = f"""  labels:
-    llm-d.ai/inference-pool: {pool}
-""" if pool else ""
+    pool_label = f"""
+    llm-d.ai/inference-pool: {pool}""" if pool else ""
     service = f"""apiVersion: apps.nvidia.com/v1alpha1
 kind: NIMService
 metadata:
   name: {name}
   namespace: {ns}
+  labels:
+    platform.example/tenant: "{tenant}"
 spec:
   image:
     repository: {repo}
@@ -64,19 +174,30 @@ spec:
     nimCache:
       name: {name}-cache
   replicas: {replicas}
-{labels}  resources:
+  labels:
+    platform.example/tenant: "{tenant}"{pool_label}
+  nodeSelector:
+    nvidia.com/gpu.product: {GPU_PRODUCT.get(gpu, gpu)}
+  tolerations:
+    - {{key: nvidia.com/gpu, operator: Exists, effect: NoSchedule}}
+  resources:
     limits:
       nvidia.com/gpu: {tp}
-{expose}"""
-    return [{"kind": "NIMCache", "name": f"{name}-cache", "yaml": cache}, {"kind": "NIMService", "name": name, "yaml": service}]
+  expose:
+    service:
+      type: ClusterIP
+      port: 8000
+"""
+    return [_m("NIMCache", f"{name}-cache", cache), _m("NIMService", name, service)]
 
 
 def vllm_deployment(name: str, ns: str, model_ref: str, gpu: str, tp: int, replicas: int, lora: bool, pool_label: str | None) -> dict:
+    """Bare metal: a plain Deployment the customer applies on their own servers, with the same pinned vLLM release."""
     labels = f"""        app: {name}""" + (f"""
         llm-d.ai/inference-pool: {pool_label}""" if pool_label else "")
     args = [model_ref, "--served-model-name", name, "--tensor-parallel-size", str(tp), "--gpu-memory-utilization", "0.90",
-            "--port", "8000"] + (["--enable-lora", "--max-loras", "8", "--max-lora-rank", "64"] if lora else []) + \
-        (["--enable-prefix-caching"] if pool_label else [])
+            "--port", "8000"] + (["--enable-lora", "--max-loras", str(config.VLLM_MAX_LORAS), "--max-lora-rank",
+                                  str(config.VLLM_MAX_LORA_RANK)] if lora else [])
     arg_lines = "\n".join(f"            - \"{a}\"" for a in args)
     y = f"""apiVersion: apps/v1
 kind: Deployment
@@ -94,10 +215,10 @@ spec:
 {labels}
     spec:
       nodeSelector:
-        nvidia.com/gpu.product: {gpu}
+        nvidia.com/gpu.product: {GPU_PRODUCT.get(gpu, gpu)}
       containers:
         - name: vllm
-          image: vllm/vllm-openai:v0.34.0
+          image: {config.VLLM_PUBLIC_IMAGE}
           command: ["vllm", "serve"]
           args:
 {arg_lines}
@@ -114,11 +235,11 @@ spec:
         - name: shm
           emptyDir: {{medium: Memory, sizeLimit: 16Gi}}
 """
-    return {"kind": "Deployment", "name": name, "yaml": y}
+    return _m("Deployment", name, y)
 
 
 def service(name: str, ns: str) -> dict:
-    return {"kind": "Service", "name": name, "yaml": f"""apiVersion: v1
+    return _m("Service", name, f"""apiVersion: v1
 kind: Service
 metadata:
   name: {name}
@@ -129,10 +250,10 @@ spec:
   ports:
     - port: 8000
       targetPort: 8000
-"""}
+""")
 
 
-def llmd_objects(name: str, ns: str, pool: str, priority: int) -> list[dict]:
+def llmd_objects(name: str, ns: str, pool: str, priority: int, route: bool = True, role: str = "apply") -> list[dict]:
     pool_y = f"""apiVersion: inference.networking.k8s.io/v1
 kind: InferencePool
 metadata:
@@ -160,7 +281,7 @@ spec:
   poolRef:
     name: {pool}
 """
-    route = f"""apiVersion: gateway.networking.k8s.io/v1
+    route_y = f"""apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
 metadata:
   name: {pool}
@@ -182,25 +303,40 @@ spec:
 helm install {pool}-router oci://ghcr.io/llm-d/charts/llm-d-router-gateway \\
   --namespace {ns} -f router-values.yaml
 """
-    return [{"kind": "InferencePool", "name": pool, "yaml": pool_y},
-            {"kind": "InferenceObjective", "name": name, "yaml": objective},
-            {"kind": "HTTPRoute", "name": pool, "yaml": route},
-            {"kind": "HelmRelease", "name": f"{pool}-router", "yaml": helm}]
+    out = [_m("InferencePool", pool, pool_y, role), _m("InferenceObjective", name, objective, role)]
+    if route:
+        out.append(_m("HTTPRoute", pool, route_y, role))
+    return out + [_m("HelmRelease", f"{pool}-router", helm, role)]
 
 
-def render(*, tier: str, name: str, namespace: str, source: dict, plan: dict) -> list[dict]:
+def from_serving(s: dict) -> list[dict]:
+    """The manifests list of a chart-based deployment: the Application and its values, then the chart's objects."""
+    app = s["application"]
+    out = [_m("Application", app["metadata"]["name"], _yaml(app), "gitops"),
+           _m("Values", f"{s['release']}-values.yaml", _yaml(s["values"]), "gitops")]
+    out += [_m(o["kind"], o["metadata"]["name"], _yaml(o), "chart") for o in s["objects"]]
+    if s["pool"]:
+        out += llmd_objects(s["release"], s["namespace"], s["pool"], priority=10, route=False, role="pool")
+    return out
+
+
+def render(*, tier: str, name: str, namespace: str, source: dict, plan: dict, tenant: str = "",
+           cluster: str | None = None) -> list[dict]:
     n, ns = _slug(name), namespace
     if tier == "serverless":
-        return [{"kind": "GatewayRoute", "name": n, "yaml": f"""# Nothing to deploy: the platform's shared pool serves {source['name']}.
+        return [_m("GatewayRoute", n, f"""# Nothing to deploy: the platform's shared pool serves {source['name']}.
 # Call it through the gateway with your API key:
 POST /v1/inference/chat/completions
 {{"model": "{source.get('serverless_name') or source['name']}", "messages": [...]}}
-"""}]
+""")]
+    s = serving(tier=tier, name=name, namespace=ns, tenant=tenant, cluster=cluster, source=source, plan=plan)
+    if s is not None:
+        return from_serving(s)
     gpu, tp, replicas = plan["gpu_type"], plan["tensor_parallel"], plan["replicas"]
     nim = source["kind"] == "nim" and source.get("image")
-    pool = f"{ns}-pool" if tier in ("shared", "bare_metal") and source["task"] in ("chat", "reasoning", "vision") else None
+    pool = f"{ns}-pool" if tier in ("shared", "bare_metal") and source["task"] in LLM_TASKS else None
     if nim:
-        objs = nim_objects(n, ns, source["image"], gpu, tp, replicas, plan["precision"] or "fp8", pool)
+        objs = nim_objects(n, ns, source["image"], gpu, tp, replicas, plan["precision"] or "fp8", pool, tenant)
     else:
         objs = [vllm_deployment(n, ns, source.get("model_ref") or source["name"], gpu, tp, replicas,
                                 lora=source.get("kind") == "model_version" and source.get("lora", False) or tier != "bare_metal",

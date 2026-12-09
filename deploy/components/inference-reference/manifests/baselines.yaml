@@ -48,7 +48,7 @@ spec:
         - --max-model-len=32768
         - --kv-cache-dtype=fp8
         - --enable-prefix-caching
-        - --disable-log-requests
+        # No request-logging flag: recent vLLM logs no requests unless --enable-log-requests (CLAUDE.md rule 7).
       resources:
         limits: {cpu: "8", memory: 64Gi, nvidia.com/gpu: "1"}
         requests: {cpu: "8", memory: 48Gi, nvidia.com/gpu: "1"}

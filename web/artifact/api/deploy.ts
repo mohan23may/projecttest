@@ -9,6 +9,8 @@ import * as P from "./perm";
 import * as Sv from "./services";
 import { byId, find, insert, where } from "./state";
 import { stamp } from "./time";
+import * as Chart from "./servingchart";
+import { toYaml } from "./workloads";
 
 const SERVICES = ["inference", "serverless"];
 
@@ -18,6 +20,9 @@ const GPU_MEMORY_GB: Record<string, number> = { H100: 80, H200: 141, B200: 180 }
 export const GPU_SPEED: Record<string, number> = { H100: 1.0, H200: 1.3, B200: 2.2 };
 const BYTES: Record<string, number> = { bf16: 2.0, fp8: 1.0, nvfp4: 0.5, mxfp4: 0.55 };
 const TP_SIZES = [1, 2, 4, 8];
+const GPUS_PER_NODE = 8;
+// Multi-node replicas (dedicated tier): a LeaderWorkerSet of up to this many 8-GPU nodes (the chart's `multiNode`).
+const MAX_NODES = 4;
 const HOURS_PER_MONTH = 730;
 export const LLM_TASKS = new Set(["chat", "reasoning", "vision"]);
 
@@ -30,6 +35,9 @@ function tensorParallel(params: number, gpu: string, precision: string): number 
   for (const tp of TP_SIZES) if (need <= GPU_MEMORY_GB[gpu] * tp * 0.9) return tp;
   return null;
 }
+
+const nodesNeeded = (params: number, gpu: string, precision: string) =>
+  Math.ceil((params * BYTES[precision] * 1.25 + 4) / (GPU_MEMORY_GB[gpu] * GPUS_PER_NODE * 0.9));
 
 function gpuOptions(params: number, task: string, native: string | null): Row[] {
   const out: Row[] = [];
@@ -68,16 +76,21 @@ function plan(o: { source: Row; tier: string; load: Row; orgId: string; gpuType:
     const cost = (monthRequests * pTok * s.price_input + monthRequests * oTok * s.price_output) / 1_000_000;
     if (rpm > s.rpm) notes.push(`${rpm} requests a minute is above the published limit of ${s.rpm}: reserve throughput or go dedicated.`);
     notes.push("Billed per token on a shared pool run by the platform; nothing to size.");
-    return { tier, engine: "pool", gpu_type: null, gpu_count: 0, tensor_parallel: 0, replicas: 0, precision: null,
+    return { tier, engine: "pool", gpu_type: null, gpu_count: 0, tensor_parallel: 0, pipeline_parallel: 0, nodes_per_replica: 0,
+      gpus_per_replica: 0, replicas: 0, precision: null,
       monthly_cost: cents(cost), currency: A.CURRENCY, price_basis: `${money(s.price_input)} input / ${money(s.price_output)} output per million tokens`,
       throughput_tokens_per_second: null, notes };
   }
   let gpu = o.gpuType || "H200";
   let prec = o.precision || defaultPrecision(params, source.native_precision ?? null);
-  let tp = tensorParallel(params, gpu, prec);
+  let tp = tensorParallel(params, gpu, prec), nodes = 1;
+  // Dedicated vLLM: a model larger than one node keeps the chosen GPU and precision and spans nodes (multi-node mode).
+  const multi = tier === "dedicated" && (source.engine ?? "vllm") === "vllm";
+  if (tp === null && multi && nodesNeeded(params, gpu, prec) <= MAX_NODES) { tp = GPUS_PER_NODE; nodes = nodesNeeded(params, gpu, prec); }
   if (tp === null) {
     for (const g of ["H200", "B200"]) {
       tp = tensorParallel(params, g, "fp8");
+      if (tp === null && multi && nodesNeeded(params, g, "fp8") <= MAX_NODES) { tp = GPUS_PER_NODE; nodes = nodesNeeded(params, g, "fp8"); }
       if (tp) {
         gpu = g; prec = "fp8";
         notes.push(`The model does not fit ${o.gpuType || "the chosen GPU"} at ${o.precision || "the default precision"}; planned on ${g} at FP8 instead.`);
@@ -85,7 +98,10 @@ function plan(o: { source: Row; tier: string; load: Row; orgId: string; gpuType:
       }
     }
   }
-  if (tp === null) throw new PlanError("The model needs more than 8 GPUs per replica; use multi-node serving on bare metal");
+  if (tp === null) throw new PlanError(multi ? `The model needs more than ${MAX_NODES} nodes of ${GPUS_PER_NODE} GPUs per replica, the multi-node limit`
+    : `The model needs more than ${GPUS_PER_NODE} GPUs per replica; the dedicated tier serves it across up to ${MAX_NODES} nodes`);
+  if (nodes > 1) notes.push(`Too large for one ${GPUS_PER_NODE}-GPU ${gpu} node at ${prec.toUpperCase()}: each replica is a LeaderWorkerSet ` +
+    `of ${nodes} nodes, tensor parallel ${tp} inside each node and pipeline parallel ${nodes} across them (vLLM multi-node serving).`);
   let perReplica = replicaTps(active, gpu, tp);
   if (tier === "shared") {
     perReplica *= 1.3;
@@ -93,7 +109,7 @@ function plan(o: { source: Row; tier: string; load: Row; orgId: string; gpuType:
   }
   const need = rpm * (oTok + 0.1 * pTok) / 60.0;
   const replicas = Math.max(1, Math.ceil(need / perReplica));
-  const gpus = replicas * tp;
+  const gpus = replicas * tp * nodes;
   let price: A.Price, cost: number, basis: string;
   if (tier === "bare_metal") {
     const nodes = Math.ceil(gpus / 8);
@@ -107,9 +123,11 @@ function plan(o: { source: Row; tier: string; load: Row; orgId: string; gpuType:
     basis = `${money(price.unit_price)} per GPU-hour`;
   }
   if (tier === "dedicated") notes.push("Single tenant: the replicas serve only this project. vLLM with --enable-lora serves your adapters on the same GPUs.");
-  notes.push(`Weights at ${prec.toUpperCase()}: about ${(params * BYTES[prec]).toFixed(0)} GB, so tensor parallel ${tp} on ${gpu} ` +
+  const layout = `tensor parallel ${tp}` + (nodes > 1 ? ` x pipeline parallel ${nodes}` : "");
+  notes.push(`Weights at ${prec.toUpperCase()}: about ${(params * BYTES[prec]).toFixed(0)} GB, so ${layout} on ${gpu} ` +
     `(${GPU_MEMORY_GB[gpu]} GB each). Estimate: confirm with the engine's profile list before go-live.`);
-  return { tier, engine: source.engine ?? "vllm", gpu_type: gpu, gpu_count: gpus, tensor_parallel: tp, replicas, precision: prec,
+  return { tier, engine: source.engine ?? "vllm", gpu_type: gpu, gpu_count: gpus, tensor_parallel: tp, pipeline_parallel: nodes,
+    nodes_per_replica: nodes, gpus_per_replica: tp * nodes, replicas, precision: prec,
     monthly_cost: cents(cost), currency: price.currency, price_basis: basis, throughput_tokens_per_second: Math.round(perReplica * replicas), notes };
 }
 
@@ -172,10 +190,87 @@ const nimItems = () => RAW.map(nimItem);
 const nimGet = (id: string) => nimItems().find((i) => i.id === id);
 
 // ------------------------------------------------------------------ manifests.py
+// vLLM dedicated and shared deployments use the vllm-endpoint chart (servingchart.ts): the chart values for the
+// deployment, the Argo CD Application that installs the pinned chart with them (what production applies), and the
+// objects the chart renders (the preview). Every manifest has a role: gitops, chart, pool or apply.
 
 const slug = (text: string) => text.toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 50) || "model";
+const GPU_PRODUCT: Record<string, string> = { H100: "NVIDIA-H100-80GB-HBM3", H200: "NVIDIA-H200", B200: "NVIDIA-B200" };
+const POD_SIZE: Record<number, Row> = {
+  2: { resources: { limits: { memory: "96Gi" }, requests: { cpu: "16", memory: "64Gi" } } },
+  4: { resources: { limits: { memory: "320Gi" }, requests: { cpu: "32", memory: "256Gi" } }, shmSize: "64Gi" },
+  8: { resources: { limits: { memory: "1600Gi" }, requests: { cpu: "96", memory: "1200Gi" } }, shmSize: "128Gi" },
+};
+const STREAMER_CONCURRENCY: Record<number, number> = { 4: 32, 8: 64 };
+const MAX_MODEL_LEN = 32768;
+const LLM_TASK_LIST = ["chat", "reasoning", "vision"];
+const m = (kind: string, name: string, yaml: string, role = "apply"): Row => ({ kind, name, yaml, role });
 
-function nimObjects(name: string, ns: string, image: string, gpu: string, tp: number, replicas: number, precision: string, pool: string | null): Row[] {
+function autoscalingOf(tier: string, p: Row): [number, number] {
+  const hi = p.replicas;
+  let lo = p.min_replicas;
+  if (lo === undefined || lo === null) lo = tier === "dedicated" ? 1 : hi;
+  return [lo, hi];
+}
+
+function endpointValues(o: { tier: string; release: string; tenant: string; source: Row; plan: Row; pool: string | null }): Row {
+  const { plan: p, source } = o;
+  const tp = p.tensor_parallel, nodes = p.nodes_per_replica || 1, prec = p.precision || "bf16";
+  let uri = source.model_ref || source.name;
+  let v = Chart.merge(Chart.DEFAULTS, {});
+  v.tenant = o.tenant;
+  let adapters: Row[] = [];
+  if (source.lora && source.base_model) { adapters = [{ name: slug(source.name), uri }]; uri = source.base_model; }
+  v.model = { servedName: o.release, uri };
+  v.gpu = { product: GPU_PRODUCT[p.gpu_type], count: tp };
+  v = Chart.merge(v, POD_SIZE[tp] ?? {});
+  Object.assign(v.engine, { tensorParallelSize: tp, pipelineParallelSize: nodes, maxModelLen: MAX_MODEL_LEN,
+    gpuMemoryUtilization: tp >= 4 ? 0.92 : 0.9, maxNumSeqs: nodes > 1 ? 128 : 256, quantization: prec === "fp8" ? "fp8" : "", kvCacheDtype: "fp8" });
+  Object.assign(v.lora, { enabled: true, maxLoras: A.VLLM_MAX_LORAS, maxLoraRank: A.VLLM_MAX_LORA_RANK, adapters, runtimeUpdates: true });
+  if (String(uri).startsWith("s3://")) Object.assign(v.streamer, { enabled: true, concurrency: STREAMER_CONCURRENCY[tp] ?? 16 });
+  if (nodes > 1) v.multiNode = { enabled: true, size: nodes };
+  const [lo, hi] = autoscalingOf(o.tier, p);
+  if (lo === hi && lo > 0) { v.autoscaling.enabled = false; v.replicas = hi; }
+  else {
+    Object.assign(v.autoscaling, { minReplicas: Math.max(lo, 1), maxReplicas: hi, scaleToZero: lo === 0 });
+    if (nodes > 1) v.autoscaling.ttftP95Seconds = 3.0;
+  }
+  if (o.pool) { Object.assign(v.gateway, { backend: "inferencePool", inferencePoolName: o.pool }); v.podLabels = { "llm-d.ai/inference-pool": o.pool }; }
+  return Chart.diff(v);
+}
+
+function argocdApplication(o: { release: string; namespace: string; tenant: string; cluster: string | null; values: Row }): Row {
+  return {
+    apiVersion: "argoproj.io/v1alpha1", kind: "Application",
+    metadata: { name: `${o.namespace}-${o.release}`.slice(0, 63).replace(/-+$/, ""), namespace: Chart.ARGOCD_NAMESPACE,
+      labels: { "platform.example/tenant": o.tenant, "platform.example/component": Chart.CHART_NAME },
+      finalizers: ["resources-finalizer.argocd.argoproj.io"] },
+    spec: {
+      project: Chart.ARGOCD_ENDPOINT_PROJECT,
+      source: { repoURL: Chart.VLLM_CHART_REPOSITORY, chart: Chart.CHART_NAME, targetRevision: Chart.VLLM_CHART_VERSION,
+        helm: { releaseName: o.release, valuesObject: o.values } },
+      destination: { name: o.cluster || "in-cluster", namespace: o.namespace },
+      syncPolicy: { automated: { prune: true, selfHeal: true }, syncOptions: ["ServerSideApply=true", "SkipDryRunOnMissingResource=true"] },
+    },
+  };
+}
+
+type RenderIn = { tier: string; name: string; namespace: string; source: Row; plan: Row; tenant: string; cluster: string | null };
+
+export function serving(o: RenderIn): Row | null {
+  if (!["dedicated", "shared"].includes(o.tier) || (o.source.engine ?? "vllm") !== "vllm" || !o.plan.gpu_type) return null;
+  const release = slug(o.name);
+  const pool = o.tier === "shared" && LLM_TASK_LIST.includes(o.source.task) ? `${o.namespace}-pool` : null;
+  const values = endpointValues({ tier: o.tier, release, tenant: o.tenant, source: o.source, plan: o.plan, pool });
+  return { chart: Chart.CHART_NAME, chart_version: Chart.VLLM_CHART_VERSION, chart_repository: Chart.VLLM_CHART_REPOSITORY,
+    vllm_version: Chart.VLLM_VERSION, image: Chart.VLLM_IMAGE, release, namespace: o.namespace, pool, values,
+    application: argocdApplication({ release, namespace: o.namespace, tenant: o.tenant, cluster: o.cluster, values }),
+    objects: Chart.render(release, o.namespace, values) };
+}
+
+// NIM Operator objects. Where they overlap the vLLM chart they agree with it: port 8000, the GPU product node selector
+// and toleration, the tenant label and the llm-d pool label.
+function nimObjects(name: string, ns: string, image: string, gpu: string, tp: number, replicas: number, precision: string, pool: string | null, tenant: string): Row[] {
   const i = image.lastIndexOf(":");
   const repo = image.slice(0, i), tag = image.slice(i + 1);
   const cache = `apiVersion: apps.nvidia.com/v1alpha1
@@ -183,6 +278,8 @@ kind: NIMCache
 metadata:
   name: ${name}-cache
   namespace: ${ns}
+  labels:
+    platform.example/tenant: "${tenant}"
 spec:
   source:
     ngc:
@@ -201,19 +298,15 @@ spec:
       size: 200Gi
       volumeAccessMode: ReadWriteOnce
 `;
-  const expose = `  expose:
-    service:
-      type: ClusterIP
-      port: 8000
-`;
-  const labels = pool ? `  labels:
-    llm-d.ai/inference-pool: ${pool}
-` : "";
+  const poolLabel = pool ? `
+    llm-d.ai/inference-pool: ${pool}` : "";
   const service = `apiVersion: apps.nvidia.com/v1alpha1
 kind: NIMService
 metadata:
   name: ${name}
   namespace: ${ns}
+  labels:
+    platform.example/tenant: "${tenant}"
 spec:
   image:
     repository: ${repo}
@@ -225,19 +318,29 @@ spec:
     nimCache:
       name: ${name}-cache
   replicas: ${replicas}
-${labels}  resources:
+  labels:
+    platform.example/tenant: "${tenant}"${poolLabel}
+  nodeSelector:
+    nvidia.com/gpu.product: ${GPU_PRODUCT[gpu] ?? gpu}
+  tolerations:
+    - {key: nvidia.com/gpu, operator: Exists, effect: NoSchedule}
+  resources:
     limits:
       nvidia.com/gpu: ${tp}
-${expose}`;
-  return [{ kind: "NIMCache", name: `${name}-cache`, yaml: cache }, { kind: "NIMService", name, yaml: service }];
+  expose:
+    service:
+      type: ClusterIP
+      port: 8000
+`;
+  return [m("NIMCache", `${name}-cache`, cache), m("NIMService", name, service)];
 }
 
+// Bare metal: a plain Deployment the customer applies on their own servers, with the same pinned vLLM release.
 function vllmDeployment(name: string, ns: string, modelRef: string, gpu: string, tp: number, replicas: number, lora: boolean, poolLabel: string | null): Row {
   const labels = `        app: ${name}` + (poolLabel ? `
         llm-d.ai/inference-pool: ${poolLabel}` : "");
   const args = [modelRef, "--served-model-name", name, "--tensor-parallel-size", String(tp), "--gpu-memory-utilization", "0.90",
-    "--port", "8000", ...(lora ? ["--enable-lora", "--max-loras", "8", "--max-lora-rank", "64"] : []),
-    ...(poolLabel ? ["--enable-prefix-caching"] : [])];
+    "--port", "8000", ...(lora ? ["--enable-lora", "--max-loras", String(A.VLLM_MAX_LORAS), "--max-lora-rank", String(A.VLLM_MAX_LORA_RANK)] : [])];
   const argLines = args.map((a) => `            - "${a}"`).join("\n");
   const y = `apiVersion: apps/v1
 kind: Deployment
@@ -255,10 +358,10 @@ spec:
 ${labels}
     spec:
       nodeSelector:
-        nvidia.com/gpu.product: ${gpu}
+        nvidia.com/gpu.product: ${GPU_PRODUCT[gpu] ?? gpu}
       containers:
         - name: vllm
-          image: vllm/vllm-openai:v0.34.0
+          image: ${Chart.VLLM_PUBLIC_IMAGE}
           command: ["vllm", "serve"]
           args:
 ${argLines}
@@ -275,10 +378,10 @@ ${argLines}
         - name: shm
           emptyDir: {medium: Memory, sizeLimit: 16Gi}
 `;
-  return { kind: "Deployment", name, yaml: y };
+  return m("Deployment", name, y);
 }
 
-const service = (name: string, ns: string): Row => ({ kind: "Service", name, yaml: `apiVersion: v1
+const service = (name: string, ns: string): Row => m("Service", name, `apiVersion: v1
 kind: Service
 metadata:
   name: ${name}
@@ -289,9 +392,9 @@ spec:
   ports:
     - port: 8000
       targetPort: 8000
-` });
+`);
 
-function llmdObjects(name: string, ns: string, pool: string, priority: number): Row[] {
+function llmdObjects(name: string, ns: string, pool: string, priority: number, route = true, role = "apply"): Row[] {
   const poolY = `apiVersion: inference.networking.k8s.io/v1
 kind: InferencePool
 metadata:
@@ -319,7 +422,7 @@ spec:
   poolRef:
     name: ${pool}
 `;
-  const route = `apiVersion: gateway.networking.k8s.io/v1
+  const routeY = `apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
 metadata:
   name: ${pool}
@@ -341,23 +444,34 @@ spec:
 helm install ${pool}-router oci://ghcr.io/llm-d/charts/llm-d-router-gateway \\
   --namespace ${ns} -f router-values.yaml
 `;
-  return [{ kind: "InferencePool", name: pool, yaml: poolY }, { kind: "InferenceObjective", name, yaml: objective },
-    { kind: "HTTPRoute", name: pool, yaml: route }, { kind: "HelmRelease", name: `${pool}-router`, yaml: helm }];
+  return [m("InferencePool", pool, poolY, role), m("InferenceObjective", name, objective, role),
+    ...(route ? [m("HTTPRoute", pool, routeY, role)] : []), m("HelmRelease", `${pool}-router`, helm, role)];
 }
 
-function render(o: { tier: string; name: string; namespace: string; source: Row; plan: Row }): Row[] {
+// The manifests list of a chart-based deployment: the Application and its values, then the chart's objects.
+function fromServing(s: Row): Row[] {
+  const app = s.application;
+  const out = [m("Application", app.metadata.name, toYaml([app]), "gitops"), m("Values", `${s.release}-values.yaml`, toYaml([s.values]), "gitops"),
+    ...s.objects.map((o: Row) => m(o.kind, o.metadata.name, toYaml([o]), "chart"))];
+  if (s.pool) out.push(...llmdObjects(s.release, s.namespace, s.pool, 10, false, "pool"));
+  return out;
+}
+
+function render(o: RenderIn): Row[] {
   const n = slug(o.name), ns = o.namespace, { tier, source, plan: p } = o;
   if (tier === "serverless")
-    return [{ kind: "GatewayRoute", name: n, yaml: `# Nothing to deploy: the platform's shared pool serves ${source.name}.
+    return [m("GatewayRoute", n, `# Nothing to deploy: the platform's shared pool serves ${source.name}.
 # Call it through the gateway with your API key:
 POST /v1/inference/chat/completions
 {"model": "${source.serverless_name || source.name}", "messages": [...]}
-` }];
+`)];
+  const s = serving(o);
+  if (s) return fromServing(s);
   const gpu = p.gpu_type, tp = p.tensor_parallel, replicas = p.replicas;
   const nim = source.kind === "nim" && source.image;
-  const pool = ["shared", "bare_metal"].includes(tier) && ["chat", "reasoning", "vision"].includes(source.task) ? `${ns}-pool` : null;
+  const pool = ["shared", "bare_metal"].includes(tier) && LLM_TASK_LIST.includes(source.task) ? `${ns}-pool` : null;
   let objs: Row[];
-  if (nim) objs = nimObjects(n, ns, source.image, gpu, tp, replicas, p.precision || "fp8", pool);
+  if (nim) objs = nimObjects(n, ns, source.image, gpu, tp, replicas, p.precision || "fp8", pool, o.tenant);
   else objs = [vllmDeployment(n, ns, source.model_ref || source.name, gpu, tp, replicas,
     (source.kind === "model_version" && Boolean(source.lora)) || tier !== "bare_metal", pool), service(n, ns)];
   if (pool) objs.push(...llmdObjects(n, ns, pool, tier === "shared" ? 10 : 0));
@@ -427,6 +541,24 @@ function projectGpu(project: Row): string | null {
   return null;
 }
 
+// The Argo CD destination: the cluster the project's namespace is on.
+function clusterName(project: Row): string | null {
+  for (const pc of where("project_clusters", (x) => x.project_id === project.id)) {
+    const c = byId("clusters", pc.cluster_id);
+    if (c && c.organisation_id === project.organisation_id) return c.name;
+  }
+  return null;
+}
+
+// The manifests and, for vLLM dedicated and shared deployments, the chart-based serving definition.
+function renderAll(project: Row, tier: string, name: string, source: Row, p: Row): [Row[], Row | null] {
+  const kw = { tier, name, namespace: namespaceOf(project), source, plan: p, tenant: project.organisation_id, cluster: clusterName(project) };
+  const s = serving(kw);
+  let summary: Row | null = null;
+  if (s) { const { application: _a, objects: _o, ...rest } = s; void _a; void _o; summary = rest; }
+  return [render(kw), summary];
+}
+
 function makePlan(project: Row, body: Row, name: string): [Row, Row, Row | undefined] {
   const [source, version] = resolveSource(project, body.source);
   if (!source.tiers.includes(body.tier)) {
@@ -441,7 +573,7 @@ function makePlan(project: Row, body: Row, name: string): [Row, Row, Row | undef
     if (e instanceof PlanError) deny("too_large", e.message, 422);
     throw e;
   }
-  p.manifests = render({ tier: body.tier, name, namespace: namespaceOf(project), source, plan: p });
+  [p.manifests, p.serving] = renderAll(project, body.tier, name, source, p);
   return [source, p, version];
 }
 
@@ -460,7 +592,7 @@ function deploymentOut(d: Row): Row {
     out.status = endpoint.status === "deleted" ? "deleted" : endpoint.status;
     out.model = endpoint.model_name;
   } else if (d.tier === "serverless") out.model = d.source.serverless_name ?? null;
-  out.manifests = render({ tier: d.tier, name: d.name, namespace: namespaceOf(project), source: d.source, plan: d.plan });
+  [out.manifests, out.serving] = renderAll(project, d.tier, d.name, d.source, d.plan);
   return out;
 }
 
@@ -502,7 +634,7 @@ export function register(R: Router) {
     if (source.kind === "hf" && body.tier !== "bare_metal")
       deny("register_first", "Register the Hugging Face model in the model registry first (Model registry, Onboarding); " +
         "then deploy the registered version", 422);
-    const { manifests: _m, ...planOut } = p; void _m;
+    const { manifests: _m, serving: _s, ...planOut } = p; void _m; void _s;
     const d: Row = { id: uuid(), organisation_id: project.organisation_id, project_id: project.id, name: body.name, tier: body.tier,
       source, plan: planOut, endpoint_id: null, allocation_id: null, status: "provisioning", created_by: user.email, created_at: stamp(), deleted_at: null };
     if (body.tier === "serverless") d.status = "ready";
@@ -513,7 +645,7 @@ export function register(R: Router) {
         "Compute, Bare metal, then come back", 409);
       d.allocation_id = alloc.id; d.status = "manifests_ready";
     } else {
-      const spec = { name: body.name, type: "dedicated", gpu_type: planOut.gpu_type, gpus_per_replica: planOut.tensor_parallel,
+      const spec = { name: body.name, type: "dedicated", gpu_type: planOut.gpu_type, gpus_per_replica: planOut.gpus_per_replica || planOut.tensor_parallel,
         min_replicas: body.tier === "dedicated" ? 1 : planOut.replicas, max_replicas: planOut.replicas,
         engine: source.engine === "nim" ? "nim" : "vllm", routing: body.tier === "shared" ? "llm-d" : null };
       let endpoint: Row;

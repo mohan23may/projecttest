@@ -1,0 +1,32 @@
+tenant: org-parity
+model:
+  servedName: chat-405b
+  uri: s3://models/meta-llama/Llama-3.1-405B-Instruct
+gpu:
+  count: 8
+resources:
+  limits:
+    memory: 1600Gi
+  requests:
+    cpu: '96'
+    memory: 1200Gi
+shmSize: 128Gi
+engine:
+  tensorParallelSize: 8
+  pipelineParallelSize: 2
+  maxModelLen: 32768
+  gpuMemoryUtilization: 0.92
+  maxNumSeqs: 128
+  kvCacheDtype: fp8
+lora:
+  enabled: true
+  maxLoras: 8
+  maxLoraRank: 64
+  runtimeUpdates: true
+streamer:
+  enabled: true
+  concurrency: 64
+multiNode:
+  enabled: true
+autoscaling:
+  enabled: false

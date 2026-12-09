@@ -1,0 +1,26 @@
+tenant: org-parity
+model:
+  servedName: chat-70b
+  uri: s3://models/meta-llama/Llama-3.1-70B-Instruct
+gpu:
+  count: 2
+resources:
+  limits:
+    memory: 96Gi
+  requests:
+    cpu: '16'
+    memory: 64Gi
+engine:
+  tensorParallelSize: 2
+  maxModelLen: 32768
+  quantization: fp8
+  kvCacheDtype: fp8
+lora:
+  enabled: true
+  maxLoras: 8
+  maxLoraRank: 64
+  runtimeUpdates: true
+streamer:
+  enabled: true
+autoscaling:
+  maxReplicas: 7

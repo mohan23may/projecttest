@@ -13,7 +13,8 @@ import { useProject } from "@/lib/project";
 import { useLoad } from "@/lib/useLoad";
 import { loadJourneys } from "@/lib/journeys";
 import { Hub } from "@/components/Hub";
-import { Badge, Button, Card, ChoiceCard, Code, CopyId, EmptyState, ErrorBox, Field, inputCls, KeyValue, LinkButton, Loading, Note, SideSheet, StatTile, Table, Tabs } from "@/components/ui";
+import { Badge, Button, Card, ChoiceCard, CopyId, EmptyState, ErrorBox, Field, inputCls, KeyValue, LinkButton, Loading, Note, SideSheet, StatTile, Table } from "@/components/ui";
+import { ServingManifests } from "@/components/ServingManifests";
 import { Icon } from "@/components/icons";
 import Endpoints from "../endpoints/page";
 import Serverless from "../serverless/page";
@@ -234,7 +235,10 @@ function PlanView({ plan }: { plan: Plan }) {
     <div>
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <StatTile label="GPUs" value={plan.gpu_type ? `${plan.gpu_count} × ${plan.gpu_type}` : "Shared"} icon="gpu" />
-        <StatTile label="Tensor parallel" value={plan.tensor_parallel} note={plan.precision ? `${plan.precision} weights` : undefined} />
+        {(plan.nodes_per_replica ?? 1) > 1
+          ? <StatTile label="Multi-node" value={`${plan.nodes_per_replica} nodes × ${plan.tensor_parallel} GPUs`}
+              note={`tensor parallel ${plan.tensor_parallel} × pipeline parallel ${plan.pipeline_parallel}${plan.precision ? ` · ${plan.precision}` : ""}`} />
+          : <StatTile label="Tensor parallel" value={plan.tensor_parallel} note={plan.precision ? `${plan.precision} weights` : undefined} />}
         <StatTile label="Replicas" value={plan.replicas} note={plan.throughput_tokens_per_second ? `about ${plan.throughput_tokens_per_second.toLocaleString("en-AU")} tokens/s each` : undefined} />
         <StatTile label="Monthly estimate" value={costOf(plan) === null ? "Per token" : money(costOf(plan), plan.currency)} note={plan.price_basis} />
       </div>
@@ -246,19 +250,11 @@ function PlanView({ plan }: { plan: Plan }) {
 }
 
 function Manifests({ plan }: { plan: Plan | null }) {
-  const [tab, setTab] = useState("0");
   if (!plan?.manifests.length) return (
     <div className="rounded-xl border border-dashed border-slate-300 p-6 text-center text-[13px] text-muted">
       The Kubernetes objects for this tier appear here once the plan has run.</div>
   );
-  const m = plan.manifests[Number(tab)] ?? plan.manifests[0];
-  return (
-    <div className="min-w-0">
-      <Tabs label="Manifests" value={tab} onChange={setTab} tabs={plan.manifests.map((x, i) => ({ key: String(i), label: x.kind }))} />
-      <p className="-mt-3 mb-2 text-xs text-muted">{m.kind} <code>{m.name}</code></p>
-      <Code>{m.yaml}</Code>
-    </div>
-  );
+  return <ServingManifests manifests={plan.manifests} serving={plan.serving} />;
 }
 
 const TIER_TONE: Record<string, "accent" | "info" | "ok" | "neutral"> = { serverless: "info", dedicated: "accent", shared: "ok", bare_metal: "neutral" };

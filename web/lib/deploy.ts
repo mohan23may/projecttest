@@ -11,13 +11,20 @@ export type Tier = "serverless" | "dedicated" | "shared" | "bare_metal";
 export type SourceKind = "nim" | "model_version" | "hf";
 export type PlanRequest = { source: { kind: SourceKind; id: string }; tier: Tier;
   load: { requests_per_minute: number; prompt_tokens: number; output_tokens: number }; gpu_type?: string; precision?: string };
+// One rendered object. role: gitops (the Argo CD Application and its chart values: what production applies), chart (preview
+// of what the vllm-endpoint chart renders from those values), pool (the llm-d pool's own objects), apply (other tiers).
+export type Manifest = { kind: string; name: string; yaml: string; role?: "gitops" | "chart" | "pool" | "apply" };
+// The chart-based serving definition of a vLLM dedicated or shared deployment (docs/SERVING.md).
+export type Serving = { chart: string; chart_version: string; chart_repository: string; vllm_version: string; image: string;
+  release: string; namespace: string; pool: string | null; values: Record<string, unknown> };
 export type Plan = { tier: string; engine: string; gpu_type: string | null; gpu_count: number; tensor_parallel: number; replicas: number;
-  monthly_cost: string | number | null; currency: string; notes: string[]; manifests: { kind: string; name: string; yaml: string }[];
+  pipeline_parallel?: number; nodes_per_replica?: number; gpus_per_replica?: number;
+  monthly_cost: string | number | null; currency: string; notes: string[]; manifests: Manifest[]; serving?: Serving | null;
   precision?: string; price_basis?: string; throughput_tokens_per_second?: number;
   source?: { kind: string; id: string; name: string; task?: string; engine?: string } };
 export type Deployment = { id: string; name: string; tier: string; status: string; source: { kind: string; id: string; name?: string } & Record<string, unknown>;
   plan: Plan | null; endpoint_id: string | null; allocation_id: string | null; model?: string | null;
-  manifests: { kind: string; name: string; yaml: string }[]; created_by: string; created_at: string | null };
+  manifests: Manifest[]; serving?: Serving | null; created_by: string; created_at: string | null };
 export const costOf = (p: Pick<Plan, "monthly_cost"> | null | undefined) =>
   p?.monthly_cost === null || p?.monthly_cost === undefined || p.monthly_cost === "" ? null : Number(p.monthly_cost);
 

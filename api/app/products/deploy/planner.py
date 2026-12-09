@@ -13,6 +13,10 @@ GPU_MEMORY_GB = {"H100": 80, "H200": 141, "B200": 180}
 GPU_SPEED = {"H100": 1.0, "H200": 1.3, "B200": 2.2}          # relative decode throughput per GPU
 BYTES = {"bf16": 2.0, "fp8": 1.0, "nvfp4": 0.5, "mxfp4": 0.55}   # mxfp4: gpt-oss ships its experts in MXFP4
 TP_SIZES = (1, 2, 4, 8)
+GPUS_PER_NODE = 8
+# Multi-node replicas (dedicated tier): a LeaderWorkerSet of up to this many 8-GPU nodes, tensor parallel 8 inside each
+# node and pipeline parallel across them (deploy/charts/vllm-endpoint `multiNode`). Beyond it the plan is refused.
+MAX_NODES = 4
 HOURS_PER_MONTH = 730
 TIERS = ("serverless", "dedicated", "shared", "bare_metal")
 LLM_TASKS = {"chat", "reasoning", "vision"}
@@ -24,6 +28,12 @@ def tensor_parallel(params_b: float, gpu: str, precision: str) -> int | None:
         if need <= GPU_MEMORY_GB[gpu] * tp * 0.9:
             return tp
     return None
+
+
+def nodes_needed(params_b: float, gpu: str, precision: str) -> int:
+    """Whole 8-GPU nodes one replica needs when it does not fit one node (same memory rule as tensor_parallel)."""
+    need = params_b * BYTES[precision] * 1.25 + 4
+    return math.ceil(need / (GPU_MEMORY_GB[gpu] * GPUS_PER_NODE * 0.9))
 
 
 def gpu_options(params_b: float, task: str, native: str | None = None) -> list[dict]:
@@ -73,23 +83,36 @@ def plan(*, source: dict, tier: str, load: dict, org_id: str, gpu_type: str | No
         if rpm > s["rpm"]:
             notes.append(f"{rpm} requests a minute is above the published limit of {s['rpm']}: reserve throughput or go dedicated.")
         notes.append("Billed per token on a shared pool run by the platform; nothing to size.")
-        return {"tier": tier, "engine": "pool", "gpu_type": None, "gpu_count": 0, "tensor_parallel": 0, "replicas": 0,
-                "precision": None, "monthly_cost": str(cost.quantize(Decimal("0.01"))), "currency": CURRENCY,
+        return {"tier": tier, "engine": "pool", "gpu_type": None, "gpu_count": 0, "tensor_parallel": 0, "pipeline_parallel": 0,
+                "nodes_per_replica": 0, "gpus_per_replica": 0, "replicas": 0, "precision": None, "monthly_cost": str(cost.quantize(Decimal("0.01"))), "currency": CURRENCY,
                 "price_basis": f"{s['price_input']} input / {s['price_output']} output per million tokens",
                 "throughput_tokens_per_second": None, "notes": notes}
     gpu = gpu_type or "H200"
     prec = precision or default_precision(params, gpu, source.get("native_precision"))
-    tp = tensor_parallel(params, gpu, prec)
+    tp, nodes = tensor_parallel(params, gpu, prec), 1
+    # Dedicated vLLM: a model larger than one node keeps the chosen GPU and precision and spans nodes (multi-node mode).
+    multi = tier == "dedicated" and source.get("engine", "vllm") == "vllm"
+    if tp is None and multi and nodes_needed(params, gpu, prec) <= MAX_NODES:
+        tp, nodes = GPUS_PER_NODE, nodes_needed(params, gpu, prec)
     if tp is None:
         for g in ("H200", "B200"):
             tp = tensor_parallel(params, g, "fp8")
+            if tp is None and multi and nodes_needed(params, g, "fp8") <= MAX_NODES:
+                tp, nodes = GPUS_PER_NODE, nodes_needed(params, g, "fp8")
             if tp:
                 gpu, prec = g, "fp8"
                 notes.append(f"The model does not fit {gpu_type or 'the chosen GPU'} at {precision or 'the default precision'}; "
                              f"planned on {g} at FP8 instead.")
                 break
     if tp is None:
-        raise ValueError("The model needs more than 8 GPUs per replica; use multi-node serving on bare metal")
+        if multi:
+            raise ValueError(f"The model needs more than {MAX_NODES} nodes of {GPUS_PER_NODE} GPUs per replica, the multi-node limit")
+        raise ValueError(f"The model needs more than {GPUS_PER_NODE} GPUs per replica; the dedicated tier serves it across "
+                         f"up to {MAX_NODES} nodes")
+    if nodes > 1:
+        notes.append(f"Too large for one {GPUS_PER_NODE}-GPU {gpu} node at {prec.upper()}: each replica is a LeaderWorkerSet "
+                     f"of {nodes} nodes, tensor parallel {tp} inside each node and pipeline parallel {nodes} across them "
+                     "(vLLM multi-node serving).")
     per_replica = replica_tokens_per_second(active, gpu, tp)
     if tier == "shared":
         per_replica *= 1.3
@@ -97,7 +120,7 @@ def plan(*, source: dict, tier: str, load: dict, org_id: str, gpu_type: str | No
                      "traffic with shared system prompts.")
     need = rpm * (o_tok + 0.1 * p_tok) / 60.0
     replicas = max(1, math.ceil(need / per_replica))
-    gpus = replicas * tp
+    gpus = replicas * tp * nodes
     if tier == "bare_metal":
         nodes = math.ceil(gpus / 8)
         price = billing.price_for(org_id, f"node.{gpu}.bare_metal")
@@ -111,9 +134,10 @@ def plan(*, source: dict, tier: str, load: dict, org_id: str, gpu_type: str | No
         basis = f"{price.unit_price} per GPU-hour"
     if tier == "dedicated":
         notes.append("Single tenant: the replicas serve only this project. vLLM with --enable-lora serves your adapters on the same GPUs.")
-    notes.append(f"Weights at {prec.upper()}: about {params * BYTES[prec]:.0f} GB, so tensor parallel {tp} on {gpu} "
+    layout = f"tensor parallel {tp}" + (f" x pipeline parallel {nodes}" if nodes > 1 else "")
+    notes.append(f"Weights at {prec.upper()}: about {params * BYTES[prec]:.0f} GB, so {layout} on {gpu} "
                  f"({GPU_MEMORY_GB[gpu]} GB each). Estimate: confirm with the engine's profile list before go-live.")
     return {"tier": tier, "engine": source.get("engine", "vllm"), "gpu_type": gpu, "gpu_count": gpus, "tensor_parallel": tp,
-            "replicas": replicas, "precision": prec, "monthly_cost": str(Decimal(cost).quantize(Decimal("0.01"))),
+            "pipeline_parallel": nodes, "nodes_per_replica": nodes, "gpus_per_replica": tp * nodes, "replicas": replicas, "precision": prec, "monthly_cost": str(Decimal(cost).quantize(Decimal("0.01"))),
             "currency": price.currency, "price_basis": basis, "throughput_tokens_per_second": round(per_replica * replicas),
             "notes": notes}

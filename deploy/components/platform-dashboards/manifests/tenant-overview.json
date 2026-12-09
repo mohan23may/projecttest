@@ -235,7 +235,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum(rate(vllm:gpu_prefix_cache_hits_total{namespace=~\"$namespace\"}[5m])) / clamp_min(sum(rate(vllm:gpu_prefix_cache_queries_total{namespace=~\"$namespace\"}[5m])), 1)",
+          "expr": "sum(rate(vllm:prefix_cache_hits_total{namespace=~\"$namespace\"}[5m])) / clamp_min(sum(rate(vllm:prefix_cache_queries_total{namespace=~\"$namespace\"}[5m])), 1)",
           "datasource": {
             "type": "prometheus",
             "uid": "${datasource}"
@@ -618,7 +618,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "histogram_quantile(0.95, sum by (le, model_name) (rate(vllm:time_per_output_token_seconds_bucket{namespace=~\"$namespace\"}[5m])))",
+          "expr": "histogram_quantile(0.95, sum by (le, model_name) (rate(vllm:inter_token_latency_seconds_bucket{namespace=~\"$namespace\"}[5m])))",
           "legendFormat": "p95 {{model_name}}",
           "datasource": {
             "type": "prometheus",
@@ -719,7 +719,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "max by (pod) (vllm:gpu_cache_usage_perc{namespace=~\"$namespace\"})",
+          "expr": "max by (pod) (vllm:kv_cache_usage_perc{namespace=~\"$namespace\"})",
           "legendFormat": "{{pod}}",
           "datasource": {
             "type": "prometheus",

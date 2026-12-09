@@ -45,7 +45,13 @@ spec:
   template:
     {{- include "vllm.podTemplate" . | nindent 4 }}
 {{- else }}
-# Multi-node replica group (A1.2): the leader runs the API server and the Ray head; workers join the Ray cluster.
+{{- $e := .Values.engine }}
+{{- if ne (mul (int $e.tensorParallelSize) (int $e.pipelineParallelSize)) (mul (int .Values.gpu.count) (int .Values.multiNode.size)) }}
+{{- fail "multi-node: engine.tensorParallelSize x engine.pipelineParallelSize must equal gpu.count x multiNode.size" }}
+{{- end }}
+# Multi-node replica group (A1.2), vLLM's own multi-node launcher: every pod runs `vllm serve` with the same engine
+# arguments and --nnodes/--node-rank/--master-addr from the LeaderWorkerSet; the leader (rank 0) serves the API and
+# the workers run --headless. LWS sets LWS_GROUP_SIZE, LWS_WORKER_INDEX and LWS_LEADER_ADDRESS in every container.
 apiVersion: leaderworkerset.x-k8s.io/v1
 kind: LeaderWorkerSet
 metadata:
@@ -69,21 +75,23 @@ spec:
       metadata:
         labels:
           {{- include "vllm.labels" . | nindent 10 }}
+          {{- with .Values.podLabels }}
+          {{- toYaml . | nindent 10 }}
+          {{- end }}
           role: leader
       spec:
         {{- include "vllm.scheduling" . | nindent 8 }}
+        terminationGracePeriodSeconds: 120
         containers:
           - name: vllm-leader
             image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
             imagePullPolicy: {{ .Values.image.pullPolicy }}
-            command: [sh, -c]
+            command: [vllm, serve]
             args:
-              - >-
-                bash /vllm-workspace/examples/online_serving/multi-node-serving.sh leader
-                --ray_cluster_size=$(LWS_GROUP_SIZE) &&
-                exec vllm serve "$@"
-              - vllm
               {{- include "vllm.args" . | nindent 14 }}
+              - --nnodes=$(LWS_GROUP_SIZE)
+              - --node-rank=$(LWS_WORKER_INDEX)
+              - --master-addr=$(LWS_LEADER_ADDRESS)
             env:
               {{- include "vllm.env" . | nindent 14 }}
             {{- include "vllm.envFrom" . | nindent 12 }}
@@ -101,13 +109,18 @@ spec:
           role: worker
       spec:
         {{- include "vllm.scheduling" . | nindent 8 }}
+        terminationGracePeriodSeconds: 120
         containers:
           - name: vllm-worker
             image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
             imagePullPolicy: {{ .Values.image.pullPolicy }}
-            command: [sh, -c]
+            command: [vllm, serve]
             args:
-              - bash /vllm-workspace/examples/online_serving/multi-node-serving.sh worker --ray_address=$(LWS_LEADER_ADDRESS)
+              {{- include "vllm.args" . | nindent 14 }}
+              - --nnodes=$(LWS_GROUP_SIZE)
+              - --node-rank=$(LWS_WORKER_INDEX)
+              - --master-addr=$(LWS_LEADER_ADDRESS)
+              - --headless
             env:
               {{- include "vllm.env" . | nindent 14 }}
             {{- include "vllm.envFrom" . | nindent 12 }}
