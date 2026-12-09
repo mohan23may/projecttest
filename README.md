@@ -38,11 +38,13 @@ the in-browser build with its simulated back ends.
 risk data onboarding on risk-models: the plan, options with cost, risk and sources, a pre-filled form, the person's
 commit, and the safety model.
 
-**All capabilities video:** `docs/video/all-capabilities.md` (about 16 minutes without chapter F, narrated; script,
-chapters with timestamps, set-up, checks and what is not shown; harness in `docs/video/all-capabilities/`) walks every
-capability of the console step by step, in chapters: the opening (sign-in, roles, projects), F predictability (a slot
-for the pipeline forecast, not yet recorded), A compute and bare metal, B training, C inference with vLLM and llm-d,
-D tokens and the gateway, E insights, the platform assistant and the close. The mp4 is added once chapter F is in.
+**All capabilities video:** `docs/video/all-capabilities.mp4` (about 20 minutes, narrated; script, chapters with
+timestamps, set-up, checks and what is not shown in `docs/video/all-capabilities.md`; harness in
+`docs/video/all-capabilities/`) walks every capability of the console step by step, in chapters: the opening (sign-in,
+roles, projects); F predictability (the pipeline, the forecast against supply with its shortfall, and the
+recommendations: raise the quota, reserve by the rule, rightsize); A compute and bare metal; B training; C inference
+with vLLM and llm-d; D tokens and the gateway; E insights; the platform assistant; and the close. It was recorded on the
+in-browser build with its simulated back ends.
 
 Earlier versions: `docs/video/training-inference-cloud.mp4` (narrated, training, the inference platform and the
 virtual cloud; script in `docs/video/training-inference-cloud.md`), `docs/video/journey-demo.mp4` (narrated, the

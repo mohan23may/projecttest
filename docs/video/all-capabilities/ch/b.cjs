@@ -98,7 +98,8 @@ module.exports = (X) => {
       await scrollTo(page.getByText(/^MFU = /), 600);
       await moveTo(page.getByText(/^MFU = /)); await sleep(2500);
       await scrollTo(page.getByText("Insights", { exact: true }), 100);
-      await moveTo(page.getByText("Model FLOPs utilisation is low"));
+      await moveTo(page.getByText("Checkpoint saves take a large share of the run")); await sleep(1500);
+      await moveTo(page.getByText("Start-up takes a large share of the run"));
     },
     curves: async () => {
       await go(`${SA}/fine-tune/${ft("support-tone-dpo")}`);

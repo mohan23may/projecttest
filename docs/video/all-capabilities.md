@@ -1,70 +1,83 @@
 # All capabilities: script
 
-`all-capabilities.mp4` (1440x900, H.264 at CRF 28 with AAC 192 kbit/s, 48 kHz) walks every capability of the AI Cloud
-console, one action at a time, on the in-browser build with its simulated back ends and the Harbour Bank sample (a
-fictitious bank). The narration says plainly that the back ends are simulated. The order follows the idea set out in the
-opening: start from what the projects in the pipeline will need (chapter F, predictability), then show each layer that
-delivers it: compute and bare metal (A), training (B), inference (C), tokens and the gateway (D), insights (E), then the
-platform assistant (G) and the close (H).
-
-**Status: chapter F is a slot.** The pipeline forecast it is meant to show is being built separately. Every other
-chapter is recorded, narrated and checked. This cut, without F, runs 16 minutes 12 seconds and is
-46.8 MB. The mp4 is not committed yet; it is committed once F is inserted (see *Inserting chapter F*). The timestamps
-below are for the cut without F; every timestamp after the opening moves by F's length once F is in.
+`all-capabilities.mp4` (20 minutes 2 seconds, 1440x900, H.264 at CRF 28 with AAC 192 kbit/s, 48 kHz, 57.2 MB)
+walks every capability of the AI Cloud console, one action at a time, on the in-browser build with its simulated back
+ends and the Harbour Bank sample (a fictitious bank). The narration says plainly that the back ends are simulated. The
+order follows the idea set out in the opening: start from what the projects in the pipeline will need (F,
+predictability: the pipeline, the forecast against supply and its recommendations), then show each layer that delivers
+it: compute and bare metal (A), training (B), inference with vLLM and llm-d (C), tokens and the gateway (D), insights
+(E), then the platform assistant (G) and the close (H).
 
 ## Chapters
 
 | Starts at | Chapter | Sub-chapters (start) |
 |---|---|---|
 | 0:00 | Opening: Sign-in, roles and projects | Sign-in and the simulated back end (0:00), Application user (0:18), Developer (0:29), Admin and the organisation quota (0:39), Project GPU quotas (0:46), Ask the assistant (0:53), New project (1:01), Project home (1:15), Journeys (1:20), Guide (1:31) |
-| (slot) | F. Predictability | Not recorded yet: goes here, between the opening and A. See *Inserting chapter F*. |
-| 1:44 | A. Compute and bare metal | Bare metal (1:44), Order servers (1:57), Signed acceptance (2:05), GPU instance (2:13), Managed Kubernetes (2:23), Managed Slurm (2:34), Batch job (2:45), Training templates (2:52), Queues (2:58), Workspaces (3:09), Confidential AI (3:18) |
-| 3:28 | B. Training (LLMOps) | Datasets (3:28), Add a dataset (3:38), Upload (3:44), Validated (3:53), Retrieval collections (3:58), Ingest (4:06), Search (4:10), Fine-tunes (4:22), Objectives (4:31), Base model and method (4:41), Estimate (4:51), Launch (5:05), Measures (5:11), Where the time went (5:29), Training curves (5:40), Checkpoints (5:46), Evaluation (5:54), TrainJob manifest (6:08), Compare runs (6:13), Promote (6:21), Model registry (6:27), Bring your own model (6:33), Import refused (6:39) |
-| 6:52 | C. Inference with vLLM and llm-d | Model library (6:52), Model card (7:05), Choose a tier (7:17), Plan with speculative decoding (7:31), Plan notes (7:47), Review: chart and engine (7:58), Rendered manifests (8:13), Create (8:19), Shared fleet with llm-d (8:23), Deployment detail (8:44), Scale to zero (8:55), ScaledObject (9:04), LoRA adapters (9:08), Canary and promote (9:16) |
-| 9:24 | D. Tokenisation: serverless tokens and the gateway | Serverless models (9:24), Reserved throughput (9:32), Playground key (9:42), Chat (9:46), View code (9:57), Compare two models (10:02), API keys (10:08), Key policy (10:17), What the gateway refuses (10:27), Routing with fallback (10:34), Guardrails (10:48), Test: masking (10:56), Test: blocked (11:01), Usage per model and key (11:07), Tokens from metering (11:13) |
-| 11:24 | E. Insights | Gateway traffic (11:24), Latency and goodput (11:38), Service-level objectives (11:55), GPU utilisation (12:09), Recommendations (12:22), One resource (12:28), Usage and billing (12:33), Spend by SKU (12:42), Invoice check (12:48), Daily reconciliation (13:01), Budget and roles (13:08), Observability and security (13:15), Operator fleet (13:24), By pool and tenant (13:36), Weekly report (13:41), Data centre (13:46) |
-| 13:57 | G. The platform assistant, end to end | Plan from a request (13:57), Steps and what is worth knowing (14:09), Options for step 1 (14:19), Go to step (14:29), Commit (14:37), Capacity rule (14:46), Bring the data in (15:13), Check the upload (15:26), Ask why (15:33), Reads only (15:44) |
-| 15:54 | H. Close: safety model and what is simulated | Sign-in and safety (15:54), What is simulated (16:01) |
+| 1:44 | F. Predictability: pipeline, forecast and supply | The pipeline (1:44), Weighted by likelihood (2:19), Add demand (2:27), Forecast and shortfall (2:40), Demand against supply (3:06), The table (3:20), Scenarios (3:34), What makes up the demand (3:45), Raise the quota (3:58), Reserve, by the rule (4:09), Alternatives (4:33), Use this (4:47), Regions and sovereignty (5:03), Ask the assistant (5:14) |
+| 5:30 | A. Compute and bare metal | Bare metal (5:30), Order servers (5:43), Signed acceptance (5:51), GPU instance (6:00), Managed Kubernetes (6:09), Managed Slurm (6:21), Batch job (6:32), Training templates (6:39), Queues (6:45), Workspaces (6:56), Confidential AI (7:04) |
+| 7:14 | B. Training (LLMOps) | Datasets (7:14), Add a dataset (7:24), Upload (7:31), Validated (7:39), Retrieval collections (7:43), Ingest (7:52), Search (7:56), Fine-tunes (8:08), Objectives (8:17), Base model and method (8:27), Estimate (8:36), Launch (8:51), Measures (8:56), Where the time went (9:15), Training curves (9:28), Checkpoints (9:34), Evaluation (9:43), TrainJob manifest (9:57), Compare runs (10:02), Promote (10:11), Model registry (10:16), Bring your own model (10:22), Import refused (10:28) |
+| 10:41 | C. Inference with vLLM and llm-d | Model library (10:42), Model card (10:55), Choose a tier (11:06), Plan with speculative decoding (11:20), Plan notes (11:37), Review: chart and engine (11:47), Rendered manifests (12:02), Create (12:08), Shared fleet with llm-d (12:12), Deployment detail (12:33), Scale to zero (12:44), ScaledObject (12:54), LoRA adapters (12:57), Canary and promote (13:05) |
+| 13:13 | D. Tokenisation: serverless tokens and the gateway | Serverless models (13:14), Reserved throughput (13:22), Playground key (13:32), Chat (13:36), View code (13:47), Compare two models (13:51), API keys (13:57), Key policy (14:06), What the gateway refuses (14:16), Routing with fallback (14:24), Guardrails (14:38), Test: masking (14:46), Test: blocked (14:50), Usage per model and key (14:56), Tokens from metering (15:03) |
+| 15:13 | E. Insights | Gateway traffic (15:14), Latency and goodput (15:27), Service-level objectives (15:44), GPU utilisation (15:58), Recommendations (16:11), One resource (16:17), Usage and billing (16:23), Spend by SKU (16:32), Invoice check (16:37), Daily reconciliation (16:51), Budget and roles (16:58), Observability and security (17:04), Operator fleet (17:13), By pool and tenant (17:26), Weekly report (17:31), Data centre (17:35) |
+| 17:46 | G. The platform assistant, end to end | Plan from a request (17:47), Steps and what is worth knowing (17:58), Options for step 1 (18:09), Go to step (18:19), Commit (18:26), Capacity rule (18:36), Bring the data in (19:03), Check the upload (19:16), Ask why (19:23), Reads only (19:33) |
+| 19:44 | H. Close: safety model and what is simulated | Sign-in and safety (19:44), What is simulated (19:50) |
 
-Each chapter opens on a full-screen title card ("Chapter A", its title, "simulated back ends") for about 3 seconds, and
+Each chapter opens on a full-screen title card ("Chapter F", its title, "simulated back ends") for about 3 seconds, and
 carries a caption at the bottom right with its letter and title throughout.
 
 ## Set-up
 
-- Build: `web/artifact/dist` from `bfb216c`, served with `python3 -m http.server 8790` from that directory. The API runs in
-  the browser at `https://api.cloud.example`; the harness reads facts through it with `Bearer dev:admin@harbourbank.test`.
+- Build: `web/artifact/dist` built from `ce4d694` (the capacity forecast) with `npm run build:artifact`, served with
+  `python3 -m http.server 8790` from that directory. The API runs in the browser at `https://api.cloud.example`; the
+  harness reads facts through it with `Bearer dev:admin@harbourbank.test`.
+- Chapters F and B were recorded on that build. The opening and A, C, D, E, G and H were recorded on the build from
+  `bfb216c` before the forecast landed. Each was then run again on the `ce4d694` build in test mode, and every fact it
+  reads was compared. Every narrated number and label is the same. What differs is only what the narration does not
+  read: generated ids, key suffixes, an acceptance signature, the playground's live latency, and one utilisation
+  figure in the operator's weekly report. B's seeded training measures changed with the build (for example MFU 23.7%
+  became 25.3%), so B was re-recorded with its narration updated. The forecast's change of the H100 quota from 16 to
+  24 is not read in any other chapter.
 - Harness: `docs/video/all-capabilities/`. `rec.cjs <chapter>` records one chapter in a fresh browser (Playwright,
   1440x900, a drawn cursor that shrinks on every press). Each chapter is a fresh page load, so the sample data is as the
   build seeds it at the start of every chapter. `ch/<chapter>.cjs` holds the actions per scene; `scenes.py` holds the
   narration and writes `scenes.json`.
 - Determinism: the page clock is fixed at 9 Dec 2026, 11:30 am (Playwright fixed time; timers keep running), and
   `Math.random`, `crypto.getRandomValues` and `crypto.randomUUID` are seeded, so the sample numbers are the same on every
-  run. Chapter A moves the fixed clock 30 minutes on before it starts, so the seeded cluster lab-k8s has finished
-  provisioning (with the clock frozen at load it stays provisioning, and Slurm and the queues refuse it).
+  run. Chapters A and F move the fixed clock 30 minutes on before they start, so the seeded cluster lab-k8s (8 x H200 in
+  platform-lab) has finished provisioning. With the clock frozen at load it stays provisioning. Slurm and the queues
+  then refuse it, and the forecast leaves out its run rate: H200 is then short only from Feb 2027, by 1 GPU.
 - Facts: every number and label the narration reads was read from the screen or the in-page API in a test run
-  (`rec.cjs <chapter> --test`, which logs them and screenshots each scene) and again during the recording, and matched.
-  The playground chat's time to first token and total time are measured live in the browser and differ between runs
-  (35 and 317 ms in one, 106 and 425 ms in another), so the narration does not read them.
-- Everything is done on camera: signing in as each role, creating fraud-lab, ordering train-pool and verifying its
-  acceptance signature, launching analysis-gpu, creating train-k8s and hpc, submitting risk-sim, running ddp-pretrain,
-  starting analyst-notebook, uploading card-disputes (64 fictitious chats, `files/card-disputes.jsonl`), ingesting and
-  searching a note, launching support-sft-v2, registering a checkpoint, promoting support-tone-dpo, a refused import
-  (`files/pytorch_model.bin`, 4 kB of random bytes, and `files/config.json`), creating chat-small, scaling it, loading
-  an adapter, promoting a canary, reserving throughput, chatting, creating the mobile-app key and its policy, a route,
-  guardrails and two tests, setting a priority-tier objective, the operator key, the DCIM sync, and in G the sovereign
-  commit, the upload check (cancelled) and a question.
+  (`rec.cjs <chapter> --test`, which logs them and screenshots each scene), and again during the recording, and matched.
+  Chapter F stops on a mismatch for the shortfall banner, the forecast table's February row and the reservation's
+  amounts. The playground chat's time to first token and total time are measured live in the browser and differ between
+  runs, so the narration does not read them.
+- Everything is done on camera:
+  - In the opening, signing in as each role and creating fraud-lab.
+  - In F, adding a demand item (Document scanning batch, 2 x H100, proposed), switching scenarios and the table, and
+    Use this on the reservation. The reservation is left as a draft and not reserved. Then a question to the assistant.
+  - In A, ordering train-pool and verifying its acceptance signature, launching analysis-gpu, creating train-k8s and
+    hpc, submitting risk-sim, running ddp-pretrain and starting analyst-notebook.
+  - In B, uploading card-disputes (64 fictitious chats, `files/card-disputes.jsonl`), ingesting and searching a note,
+    launching support-sft-v2, registering a checkpoint, promoting support-tone-dpo, and a refused import
+    (`files/pytorch_model.bin`, 4 kB of random bytes, and `files/config.json`).
+  - In C, creating chat-small, scaling it, loading an adapter and promoting a canary.
+  - In D, reserving throughput, chatting, creating the mobile-app key and its policy, a route, guardrails and two tests.
+  - In E, setting a priority-tier objective, the operator key and the DCIM sync.
+  - In G, the sovereign commit, the upload check (cancelled) and a question.
 
 ## Audio
 
 - Voice: Piper (en_US lessac voice, high-quality model) through its Python API with `normalize_audio=False`, one gain per
   clip to a -6 dBFS peak (`tts.py`; set `PIPER_VOICE` to the model file). Loudest clip: -6.02 dBFS.
-- Per chapter (`mux_ch.py`): each clip resampled with soxr to 48 kHz, 70 Hz high-pass, placed at its scene's start.
-  No clip is sped up: the largest tempo is 1.00 (the limit is 1.04), because every scene waits for its clip to finish.
-- Whole film (`assemble.py`): the chapter videos are joined by stream copy, the voice tracks concatenated, then a
-  two-pass loudnorm to -16 LUFS / -1.5 dBTP, AAC 192 kbit/s at 48 kHz. A peak limiter (`alimiter`, ceiling 0.32, 5 ms
-  attack) sits before loudnorm. Without it, the speech's peak-to-loudness ratio (18.4 dB) is too large for a linear
-  gain to reach -16 LUFS under -1.5 dBTP, and loudnorm quietly falls back to dynamic mode. With it, the second pass
-  reports `linear`.
+- Per chapter (`mux_ch.py`): each clip is resampled with soxr to 48 kHz, high-passed at 70 Hz and placed at its scene's
+  start. No clip is sped up: the largest tempo is 1.00 against a limit of 1.04, because every scene waits for its clip
+  to finish.
+- Whole film (`assemble.py`): the chapter videos are joined by stream copy and the voice tracks concatenated. Then
+  comes a two-pass loudnorm to -16 LUFS / -1.5 dBTP, and AAC 192 kbit/s at 48 kHz.
+  - A peak limiter (`alimiter`, ceiling 0.32, 5 ms attack) sits before loudnorm.
+  - Without it, the speech's peak-to-loudness ratio is too large for a linear gain to reach -16 LUFS under -1.5 dBTP,
+    and loudnorm quietly falls back to dynamic mode.
+  - With it, the second pass reports `linear`.
 
 ## Checks
 
@@ -72,68 +85,70 @@ carries a caption at the bottom right with its letter and title throughout.
 |---|---|
 | Integrated loudness (ebur128) | -16.0 LUFS |
 | True peak (ebur128) | -4.7 dBTP (below -1) |
-| Loudness range | 3.7 LU |
+| Loudness range | 3.6 LU |
 | Loudest source clip | -6.02 dBFS (none above -6) |
-| loudnorm second pass | linear, -15.97 LUFS, -2.01 dBTP |
+| loudnorm second pass | {p2['normalization_type']}, {p2['output_i']} LUFS, {p2['output_tp']} dBTP |
 | Largest speed-up | none (tempo 1.00 everywhere) |
-| Video | 1440x900, H.264 CRF 28, 25 fps; 972.96 s, audio 972.96 s |
-| Size | 46.8 MB |
+| Video | 1440x900, H.264 CRF 28, 25 fps; {d:.2f} s, audio {d:.2f} s |
+| Size | 57.2 MB |
 | Frames | checked at least every 20 s over the whole film, and every 7 to 10 s per chapter |
-| Sync | all 116 presses fall inside their own scene; frames at key presses (for example Verify signature at 2:09 and Make project sovereign at 14:38) show the cursor on the button as the narration names it |
+| Sync | all 128 presses fall inside their own scene. At key presses the frame shows the cursor on the button as the narration names it: Use this at 4:48, Verify signature at 5:55, Make project sovereign at 18:28 |
 | Errors | none: no scene threw, no locator was missing, no fact mismatched |
 
 ## Not shown, and why
 
-- **Chapter F, predictability** (capacity, regions, sovereignty, quotas, planner sizing, cost review and the pipeline
-  forecast): kept for its own chapter once the forecast feature is merged. The organisation quota (12 of 72
-  unallocated) is shown in the opening, and the assistant's sovereign commit and capacity rule in G.
+- **Committing the reservation**: Use this fills in the form, and the narration says nothing is reserved until
+  someone presses Reserve. Committing it would change the forecast for the rest of the chapter.
+- **Planner sizing and cost review as their own steps**: the deployment plan's sizing is shown in C. The cost review is
+  an assistant workflow; G shows the assistant's capacity rule, and F its forecast workflow.
+- **The audit log of pipeline changes**: there is no audit log or observability screen in this build. Observability,
+  and Security and audit, appear only as project services, and the narration says so.
 - **P/D disaggregation and expert parallel**: they exist only in chart values files, untested on hardware, and the
   console does not offer them, so they are not claimed. Speculative decoding (EAGLE-3) and the llm-d shared tier are
   shown because the wizard offers them and the review renders them.
 - **Deploying an open model straight from the library**: Create refuses it with `register_first` (register the
   version first), so the dedicated deployment uses a registered version of our own.
-- **Audit log and tracing**: there is no audit log or observability screen in this build; Observability and
-  Security and audit appear only as project services, and the narration says so.
 - **Confidential AI**: shown as "not available yet" (it waits on a partner), as the console says.
 - **The playground's measured latency**: shown on screen but not read out, because it varies per run.
 
 ## Product observations (not fixed here)
 
+- The forecast counts a cluster's run rate only once it has finished provisioning, and nothing on the forecast says a
+  cluster is still provisioning. With lab-k8s provisioning, the shortfall reads as 1 GPU from Feb 2027 instead of 9 from
+  Jan 2027.
 - The managed clusters table has no status column, so a cluster that is still provisioning looks ready; Queues and
   Templates then show a red `cluster_not_ready` box.
-- A training template run with the defaults runs on 2 × H200 and the queue admits 2 GPUs, while the form's hints say
+- On the forecast, the shortfall banner stays on H200 when the H100 view is selected. It names its GPU type, but it is
+  easy to misread under the H100 chart.
+- The assistant's forecast workflow says "Review the pipeline: 1 demand item in this project" while the forecast it
+  runs covers every project's items.
+- A training template run with the defaults runs on 2 x H200 and the queue admits 2 GPUs, while the form's hints say
   "Default 2" nodes and "Default 8" GPUs per node.
 - Deploying an approved open model from the library or the wizard fails at Create with `register_first`, only after
   the whole wizard has been filled in.
-- The invoice check shows a difference of USD 3.75 for 7,089.76 against 7,086.02 (3.74 rounded), and says
-  "mismatch" while the daily reconciliation for the same project says "reconciled".
+- The invoice check shows a difference of USD 3.75 for 7,089.76 against 7,086.02 (3.74 rounded), and says "mismatch"
+  while the daily reconciliation for the same project says "reconciled".
 - A brand-new project (fraud-lab) shows "I need GPUs" as complete with no resources of its own, and the Guide's next
   best step ("I have a trained model") does not follow the journey being viewed.
-- A training run's measures (seeded) change on each page load.
-- Token economics shows the support-chat endpoint at a very high cost per million tokens (USD 668,181.82), consistent
-  with almost no traffic on a dedicated GPU, but alarming without a note.
+- Token economics shows the support-chat endpoint at a very high cost per million tokens (USD 668,181.82). That is
+  consistent with almost no traffic on a dedicated GPU, but alarming without a note.
+- Clearing the new-project GPU quota field and typing 4 gives "04". The recording selects the field's contents
+  before typing.
 
-## Inserting chapter F
+## Re-recording a chapter
 
-The chapters are recorded, voiced and muxed one at a time, so F is added without re-recording the rest. In
-`docs/video/all-capabilities/`, with the build served on port 8790:
+The chapters are recorded, voiced and muxed one at a time. To change one, run these in `docs/video/all-capabilities/`
+with the build served on port 8790:
 
-1. Write `ch/f.cjs` (same shape as `ch/a2.cjs`: a `prep` and one function per scene) and add the scenes to `S["f"]` in
-   `scenes.py`, then put `"f"` after `"open"` in `ORDER`. Set the card in `chapters.json` (`"f": {"n": "F", "title":
-   "Predictability"}`; the placeholder title is there now).
-2. `python3 scenes.py`, then `PIPER_VOICE=<model> <piper venv>/bin/python tts.py f` (voices only F's clips; the others
-   are cached).
-3. `node rec.cjs f --test`, check the log for `ERR`, `MISMATCH` and `missing` and the screenshots in `test/f/`; then
-   `node rec.cjs f`.
-4. `python3 mux_ch.py f` (fails if any clip would need more than 4% speed-up).
-5. `python3 assemble.py ../all-capabilities.mp4 open f a2 b c d e g h` (re-runs the two-pass loudnorm over the whole
-   film and writes `../all-capabilities.mp4.chapters.json` with every chapter, scene and press time).
-6. Update the timestamps here from that JSON, re-run the checks (ebur128, frames every 20 s, presses), and commit
-   the mp4.
+1. Edit `ch/<chapter>.cjs` and the chapter's narration in `scenes.py`, then run `python3 scenes.py`.
+2. Run `PIPER_VOICE=<model> <piper venv>/bin/python tts.py <chapter>`.
+3. Run `node rec.cjs <chapter> --test`. Check the log for `ERR`, `MISMATCH` and `missing`, and check the screenshots.
+   Then run `node rec.cjs <chapter>`.
+4. Run `python3 mux_ch.py <chapter>`.
+5. Run `python3 assemble.py ../all-capabilities.mp4 open f a2 b c d e g h`.
+6. Update the timestamps here from the `.chapters.json` it writes, and run the checks again.
 
-The recorded chapters (`chapters/<ch>.mp4`, `.wav` and `.json`) and the voice clips (`audio/`) are not in the repository
-(they are build output, listed in `.gitignore`). Copy them into this folder from the machine that recorded them, or
-rebuild them: `tts.py`, then steps 3 and 4 for each of `open a2 b c d e g h` (about 25 minutes in all).
+The recorded chapters (`chapters/`) and the voice clips (`audio/`) are build output and are not in the repository.
 
 ## Script
 
@@ -150,101 +165,116 @@ rebuild them: `tts.py`, then steps 3 and 4 for each of `open a2 b c d e g h` (ab
 | 1:15 | Project home | Create, and the project opens on its home page, which asks what you want to do. |
 | 1:20 | Journeys | Journeys are worked out from what already exists in the project. Fine-tune on my data shows 0 of 5 steps done. Upload your data comes first, and the later steps wait for it. |
 | 1:31 | Guide | The Guide panel keeps a next best step and the journey in progress beside every page. From here on, we start with what the projects in the pipeline will need, then each layer that delivers it. |
-| 1:44 | **A. Compute and bare metal** (title card) | |
-| 1:44 | Bare metal | Chapter A: compute and bare metal, the first layer that delivers capacity. Bare metal is whole GPU servers on your own network overlay, with hardened images, billed per node-hour from acceptance. |
-| 1:57 | Order servers | We order one H100 node of eight GPUs, called train-pool, with a hardened image. The allocation opens straight away. |
-| 2:05 | Signed acceptance | Billing starts only after acceptance. The acceptance report is signed, and Verify signature confirms it: signature valid. |
-| 2:13 | GPU instance | For smaller work, GPU instances offer whole or fractional GPUs. analysis-gpu takes half an H100, at 2.75 dollars per GPU-hour. |
-| 2:23 | Managed Kubernetes | Managed Kubernetes clusters come from the catalogue's shapes. train-k8s uses the small H200 shape, one node of eight GPUs, in the Sydney region, on Kubernetes 1.32. |
-| 2:34 | Managed Slurm | Slurm runs on your Kubernetes capacity, with a login node and a shared filesystem. The cluster hpc on lab-k8s is ready, with one node of eight H200 GPUs. |
-| 2:45 | Batch job | A batch script goes in as risk-sim, and waits in the queue as pending. |
-| 2:52 | Training templates | Training templates start a ready-made job. ddp-pretrain is running, on two H200 GPUs. |
-| 2:58 | Queues | Kueue admits jobs when the project's GPU quota has room, higher priority first. The queue shows 2 GPUs admitted of 24, and the Kueue manifests behind it. |
-| 3:09 | Workspaces | Workspaces are JupyterLab servers. analyst-notebook runs on a one-GPU profile, which counts against the quota while it runs. |
-| 3:18 | Confidential AI | Confidential AI, GPU enclaves with attestation, is in the plan but shows as not available yet. The console says so rather than pretending. |
-| 3:28 | **B. Training (LLMOps)** (title card) | |
-| 3:28 | Datasets | Chapter B: training. In the support-assistant project, Data holds the training datasets. Validation keeps counts and line numbers, never content. |
-| 3:38 | Add a dataset | A dataset can be registered from the project's object storage prefix, or uploaded as a file. |
-| 3:44 | Upload | We upload card-disputes, 64 chats, classified confidential. |
-| 3:53 | Validated | Validation reports it ready: 64 training examples. |
-| 3:58 | Retrieval collections | Retrieval collections chunk, embed and store documents per project, for retrieval-augmented generation. Here is card-policies. |
-| 4:06 | Ingest | We ingest a short policy note. |
-| 4:10 | Search | Then search: how long does an international transfer take? The note comes back with a score of 0.040: transfers cost 10 dollars and most arrive in 1 to 3 business days. |
-| 4:22 | Fine-tunes | Fine-tune lists the project's runs: a reinforcement run still training, a QLoRA run ready to promote, and a preference-tuning run. |
-| 4:31 | Objectives | A new fine-tune starts from the objective: supervised fine-tuning, preference tuning, reinforcement fine-tuning, distillation, continued pre-training or vision-language. |
-| 4:41 | Base model and method | Then the base model and the method: LoRA, QLoRA or full parameter, and the training dataset. |
-| 4:51 | Estimate | Before launch, the estimate: 58 cents, for 0.17 GPU-hours of H200 training at 3.50 dollars each, about 12 steps over 57 training rows. Prices come from the billing rate card. |
-| 5:05 | Launch | Launch, and support-sft-v2 is queued as a training job. |
-| 5:11 | Measures | A finished 70-billion-parameter QLoRA run shows its measures: 831.6 tokens per second, model FLOPs utilisation of 23.7 percent, 234.8 of 989 teraflops, and a goodput of 10 percent, 71 seconds productive out of 11 minutes. |
-| 5:29 | Where the time went | Where the time went explains the low goodput: start-up and checkpoints took most of the wall time. The formulas are on the page, and the insights flag the low utilisation. |
-| 5:40 | Training curves | The preference-tuning run shows its training curves: reward margin and preference accuracy. |
-| 5:46 | Checkpoints | Its checkpoints carry the held-out loss. Step 200 has the lowest, 0.3799, and we register it. |
-| 5:54 | Evaluation | Evaluation gates promotion. The benchmark gate passed, and the judge win rate is 62 percent over 200 prompts: 115 wins, 16 ties and 69 for the base model, against a minimum of 55. |
-| 6:08 | TrainJob manifest | Every run has its manifest: a TrainJob, labelled for the Kueue queue. |
-| 6:13 | Compare runs | Compare runs puts them side by side. By model FLOPs utilisation, the preference-tuning run leads at 33.6 percent. |
-| 6:21 | Promote | Fine-tune and promote: support-tone-dpo has passed its gates, so we promote it. |
-| 6:27 | Model registry | The registry keeps its versions: version 1 live, and the new version 2 as a candidate. |
-| 6:33 | Bring your own model | You can also bring your own weights. Each import runs its checks; this one passed all six. |
-| 6:39 | Import refused | We try to import a pickle file with a config. The console hashes both files, then refuses the import: the file type and safetensors header checks fail. Only safetensors weights are accepted. |
-| 6:52 | **C. Inference with vLLM and llm-d** (title card) | |
-| 6:52 | Model library | Chapter C: inference with vLLM and llm-d. The model library holds 32 models: 7 serverless, 20 NIM microservices, 10 open models and 5 of your own. |
-| 7:05 | Model card | A model card gives the prices, context length, licence, and the ways to serve it: serverless, dedicated, the llm-d shared fleet, or self-managed on bare metal. |
-| 7:17 | Choose a tier | New deployment. We pick one of our own registered versions, then the tier: serverless, dedicated, shared fleet or bare metal. |
-| 7:31 | Plan with speculative decoding | Dedicated, with speculative decoding through an EAGLE-3 draft head. The plan recommends one H200, tensor parallel 1, one replica, for 2,555 dollars a month at 3.50 dollars per GPU-hour, on the vLLM engine. |
-| 7:47 | Plan notes | The notes explain the choice: a single tenant, and speculative decoding lowers time per output token when drafts are accepted, on the same GPUs and price. |
-| 7:58 | Review: chart and engine | Review names what will be applied: the vllm-endpoint chart, version 0.3.0, with vLLM v0.35.0, applied by an Argo CD Application. The values tab shows the settings. |
-| 8:13 | Rendered manifests | The rendered Deployment carries the speculative decoding configuration on the vLLM command line. |
-| 8:19 | Create | We name it chat-small and create it. |
-| 8:23 | Shared fleet with llm-d | On the shared fleet tier, llm-d routes requests by prefix cache and load. The review renders the InferencePool, the InferenceObjective and the Helm release that apply it. |
-| 8:44 | Deployment detail | chat-small is ready. With no traffic yet, time to first token shows a dash; time per output token reads 16 milliseconds at the median, 27 at p95. |
-| 8:55 | Scale to zero | Autoscaling: scale to zero, with a maximum of two replicas. Saved, it reads replicas 0 to 2, and holds no GPUs when idle. |
-| 9:04 | ScaledObject | Scaling is rendered as a KEDA ScaledObject. |
-| 9:08 | LoRA adapters | Many fine-tuned adapters can share one base deployment. We load support-tone onto support-chat, and it shows as loaded. |
-| 9:16 | Canary and promote | Endpoints carry the traffic split. support-chat runs a 10 percent canary; Promote moves it to 100 percent stable. |
-| 9:24 | **D. Tokenisation: serverless tokens and the gateway** (title card) | |
-| 9:24 | Serverless models | Chapter D: tokenisation, serverless tokens and the gateway. Serverless models are shared-pool models, billed per token. |
-| 9:32 | Reserved throughput | Reserved throughput holds tokens per minute: here, 5,000 tokens a minute, priced per thousand tokens per minute per hour. The API tabs show how to call it. |
-| 9:42 | Playground key | The playground makes a key for this tab only. |
-| 9:46 | Chat | We ask what fees apply to an international transfer. The reply streams, with its time to first token and total time measured on the page. Prompts and replies are not stored. |
-| 9:57 | View code | View code gives the same call to copy. |
-| 10:02 | Compare two models | Compare sends one prompt to two models at once, with the same parameters, and marks the faster. |
-| 10:08 | API keys | API keys. We create one for a mobile app. The secret is shown once; the console keeps only the last four characters. |
-| 10:17 | Key policy | Its policy is tighter than the project's: 120 requests and 50,000 tokens a minute, a budget of 2 million tokens a month, and two approved models. |
-| 10:27 | What the gateway refuses | The gateway refuses what the policy does not allow, for example when the token budget is used up, or a model is not approved. |
-| 10:34 | Routing with fallback | A route picks a model by rule. Route support sends summarising tasks to a cheaper model under 0.3 dollars per million output tokens, with a fallback; anything else goes to support-chat, falling back to a larger model. |
-| 10:48 | Guardrails | Guardrails: jailbreak detection, and masking personal data on the way in and out. Saved, 3 of 6 rails are on. |
-| 10:56 | Test: masking | A test prompt with a card number and an email is allowed, with both masked. |
-| 11:01 | Test: blocked | A prompt that tries to override the model's instructions is blocked by jailbreak detection. |
-| 11:07 | Usage per model and key | The gateway's usage shows the top models and the top keys, so you see which applications send the tokens. |
-| 11:13 | Tokens from metering | On Usage and billing, tokens by model come from the metering adapter and the amounts from the billing adapter. The console does not count tokens or set prices itself. |
-| 11:24 | **E. Insights** (title card) | |
-| 11:24 | Gateway traffic | Chapter E: insights. Gateway traffic: 116 requests, a cache hit rate of 94.6 percent of prompt tokens, and a 46 millisecond time to first token at the median. |
-| 11:38 | Latency and goodput | Latency and goodput. 91 of 116 requests met their objectives, a goodput of 78.5 percent. Time to first token is 73 milliseconds at p95; inter-token latency is 19 at p95, against an objective of 11. |
-| 11:55 | Service-level objectives | Objectives can be set per key or per tier. We set the priority tier to 500 milliseconds to first token and 30 between tokens. Goodput rises to 79.3 percent, 92 of 116. |
-| 12:09 | GPU utilisation | GPU utilisation in risk-models: 16.5 GPUs held, 51.8 percent busy, 6,498 dollars of cost, of which 3,199 is idle. |
-| 12:22 | Recommendations | Each resource gets a recommendation: a health check, rightsizing, or release. |
-| 12:28 | One resource | analyst-notebook was busy only 0.7 of 24 GPU-hours. |
-| 12:33 | Usage and billing | Usage and billing for support-assistant: 588.02 dollars over 7 days, with every chart also available as a table. |
-| 12:42 | Spend by SKU | Spend by SKU shows where it went: almost all of it H200 serving. |
-| 12:48 | Invoice check | The shadow invoice is rebuilt from the usage ledger and checked against the invoice: 7,086.02 dollars against 7,089.76, a difference the check marks as a mismatch. |
-| 13:01 | Daily reconciliation | The daily reconciliation report shows its runs and their checks; the latest is reconciled within half a percent. |
-| 13:08 | Budget and roles | Settings hold the project's monthly budget of 2,000 dollars, and the role bindings that decide who sees what. |
-| 13:15 | Observability and security | Observability, and security and audit, appear here as services in the plan. There is no audit log or tracing screen in this build. |
-| 13:24 | Operator fleet | Platform staff see the whole fleet with an operator key. Allocation is 7.6 percent and utilisation 24.1 percent, with 25.4 of 336 GPUs held. |
-| 13:36 | By pool and tenant | The fleet breaks down by pool and by tenant, with token economics per pool. |
-| 13:41 | Weekly report | The weekly report puts the last seven days on one printable page. |
-| 13:46 | Data centre | The data centre view shows sites, racks, power and alerts. Sync from the DCIM: 3 sites, 17 racks and 64 devices, unchanged. |
-| 13:57 | **G. The platform assistant, end to end** (title card) | |
-| 13:57 | Plan from a request | The platform assistant, end to end. From Projects, we ask it to onboard risk data into the clusters. It plans six steps, and says where we are: step 1 of 6. |
-| 14:09 | Steps and what is worth knowing | Each step says why it is done or still to do. Worth knowing lists what it found: a GPU error on risk-train, and a confidential dataset to keep in a sovereign region. |
-| 14:19 | Options for step 1 | For step 1, it recommends the sovereign Australian region, and explains the risk of the shared default region, where data could be placed outside the country. |
-| 14:29 | Go to step | Go to step opens the right page, with the suggested choice marked and a draft ready. |
-| 14:37 | Commit | We make the project sovereign. It is committed, and the assistant moves on: step 1 is done, next is step 2, hold the GPU capacity. |
-| 14:46 | Capacity rule | For capacity, it recommends on-demand H200. The rule: reserve only when expected use would cost more on demand than the reservation commits you to. 792 GPU-hours last month projects to 2,409 over 3 months: 8,431.50 dollars on demand, against 49,056 for the reservation, which pays off only from 14,016 of its 17,520 hours. |
-| 15:13 | Bring the data in | For bringing the data in, it recommends finishing the upload of the registered dataset, and opens the upload at the right location. |
-| 15:26 | Check the upload | Check upload finds nothing there yet, so nothing is marked done. |
-| 15:33 | Ask why | Ask, which option? The answer repeats the numbers and the rule, and lists its sources: the catalogue, the rate card, quotas and metering. |
-| 15:44 | Reads only | The assistant reads only, and changes nothing until you commit. What you type is not stored or logged. The button keeps your place: step 2 of 6. |
-| 15:54 | **H. Close: safety model and what is simulated** (title card) | |
-| 15:54 | Sign-in and safety | To close: development sign-in exists only in mock mode. Real sign-in is single sign-on. |
-| 16:01 | What is simulated | Everything you have seen ran against simulated back ends in the browser, with fictitious data. Usage is read through the metering adapter, and amounts through the billing adapter. Thank you for watching. |
+| 1:44 | **F. Predictability: pipeline, forecast and supply** (title card) | |
+| 1:44 | The pipeline | Chapter F: predictability. Start from what the projects in the pipeline will need. Capacity, Pipeline lists GPU work that is planned but not running yet, across all projects. The evaluation cluster: 8 H100s for platform-lab, committed, at 100 percent. The support-chat expansion: 8 H200s for support-assistant, approved, at 80. Quarterly model retraining: 16 H200s for risk-models, proposed, at 50. And a fraud detection model: 8 H100s, still an idea, at 20. |
+| 2:19 | Weighted by likelihood | The forecast weights each item by its likelihood. Organisation admins approve ideas and proposals, and commit approved items. |
+| 2:27 | Add demand | Project members can add demand. A document scanning batch: 2 H100s from February 2027, for 2 months. Saved, it joins the pipeline as proposed, at 50 percent. |
+| 2:40 | Forecast and shortfall | The forecast takes a scenario, likely; a horizon, 6 months; and a GPU type, H200. The banner: H200 runs short from January 2027 in Sydney. P50 demand is 32.4 GPUs, P90 34, against a supply of 32 set by the GPU quota. 9 more GPUs are needed at the peak in February, and it is short in 5 of the 6 months. |
+| 3:06 | Demand against supply | The chart draws the P50 demand, the band up to P90, the demand from committed items alone, and the supply: reserved capacity plus on-demand headroom within the quota. Short months are shaded, with their labels in red. |
+| 3:20 | The table | Show table gives the same numbers. In February, today's run rate of 26 plus 14.4 from the pipeline makes a P50 of 40.4, and a P90 of 50, against a supply of 32: 8.4 short. |
+| 3:34 | Scenarios | With committed items only, H200 is not short. All ideas adds the fraud model, but that is on H100, so for H200 it reads the same as likely. |
+| 3:45 | What makes up the demand | What makes up the demand in January: today's metered run rate, 16 in risk-models and 8 in platform-lab; the support-chat expansion, weighted to 6.4; and support-assistant's own run rate of 2. |
+| 3:58 | Raise the quota | Then the recommendations. Raise the H200 quota from 32 to 41, which covers the P50 peak of 40.4. A quota is a limit, not a charge. |
+| 4:09 | Reserve, by the rule | Reserve 8 H200s from January 2027 for 5 months, by the same rule the assistant uses. The forecast puts 29,200 GPU-hours on them: 102,200 dollars on demand, against 81,760 committed for the reservation, which pays off from 23,360 of those hours. So reserving costs less. |
+| 4:33 | Alternatives | The alternatives: rightsize the idle risk-batch cluster, which frees 6 GPUs; or reserve H100 for the evaluation cluster, where the rule cannot be applied, because the rate card has no reserved H100 price. |
+| 4:47 | Use this | Use this opens Quotas and reservations with the form filled in: Sydney, H200, 8 GPUs, 5 months, from 1 January 2027, each marked as suggested. Nothing is reserved until someone presses Reserve, and we don't. |
+| 5:03 | Regions and sovereignty | Regions and sovereignty: Sydney and Melbourne are sovereign eligible; Seoul is partner capacity, in preview. A project is made sovereign here, as the assistant does in chapter G. |
+| 5:14 | Ask the assistant | The assistant takes the same question: will we have enough H200s for the projects in the pipeline? The pipeline is reviewed and the forecast run, so it is on step 4 of 6, choosing an action, with the forecast's recommendations as its options. |
+| 5:30 | **A. Compute and bare metal** (title card) | |
+| 5:30 | Bare metal | Chapter A: compute and bare metal, the first layer that delivers capacity. Bare metal is whole GPU servers on your own network overlay, with hardened images, billed per node-hour from acceptance. |
+| 5:43 | Order servers | We order one H100 node of eight GPUs, called train-pool, with a hardened image. The allocation opens straight away. |
+| 5:51 | Signed acceptance | Billing starts only after acceptance. The acceptance report is signed, and Verify signature confirms it: signature valid. |
+| 6:00 | GPU instance | For smaller work, GPU instances offer whole or fractional GPUs. analysis-gpu takes half an H100, at 2.75 dollars per GPU-hour. |
+| 6:09 | Managed Kubernetes | Managed Kubernetes clusters come from the catalogue's shapes. train-k8s uses the small H200 shape, one node of eight GPUs, in the Sydney region, on Kubernetes 1.32. |
+| 6:21 | Managed Slurm | Slurm runs on your Kubernetes capacity, with a login node and a shared filesystem. The cluster hpc on lab-k8s is ready, with one node of eight H200 GPUs. |
+| 6:32 | Batch job | A batch script goes in as risk-sim, and waits in the queue as pending. |
+| 6:39 | Training templates | Training templates start a ready-made job. ddp-pretrain is running, on two H200 GPUs. |
+| 6:45 | Queues | Kueue admits jobs when the project's GPU quota has room, higher priority first. The queue shows 2 GPUs admitted of 24, and the Kueue manifests behind it. |
+| 6:56 | Workspaces | Workspaces are JupyterLab servers. analyst-notebook runs on a one-GPU profile, which counts against the quota while it runs. |
+| 7:04 | Confidential AI | Confidential AI, GPU enclaves with attestation, is in the plan but shows as not available yet. The console says so rather than pretending. |
+| 7:14 | **B. Training (LLMOps)** (title card) | |
+| 7:14 | Datasets | Chapter B: training. In the support-assistant project, Data holds the training datasets. Validation keeps counts and line numbers, never content. |
+| 7:24 | Add a dataset | A dataset can be registered from the project's object storage prefix, or uploaded as a file. |
+| 7:31 | Upload | We upload card-disputes, 64 chats, classified confidential. |
+| 7:39 | Validated | Validation reports it ready: 64 training examples. |
+| 7:43 | Retrieval collections | Retrieval collections chunk, embed and store documents per project, for retrieval-augmented generation. Here is card-policies. |
+| 7:52 | Ingest | We ingest a short policy note. |
+| 7:56 | Search | Then search: how long does an international transfer take? The note comes back with a score of 0.040: transfers cost 10 dollars and most arrive in 1 to 3 business days. |
+| 8:08 | Fine-tunes | Fine-tune lists the project's runs: a reinforcement run still training, a QLoRA run ready to promote, and a preference-tuning run. |
+| 8:17 | Objectives | A new fine-tune starts from the objective: supervised fine-tuning, preference tuning, reinforcement fine-tuning, distillation, continued pre-training or vision-language. |
+| 8:27 | Base model and method | Then the base model and the method: LoRA, QLoRA or full parameter, and the training dataset. |
+| 8:36 | Estimate | Before launch, the estimate: 58 cents, for 0.17 GPU-hours of H200 training at 3.50 dollars each, about 12 steps over 57 training rows. Prices come from the billing rate card. |
+| 8:51 | Launch | Launch, and support-sft-v2 is queued as a training job. |
+| 8:56 | Measures | A finished 70-billion-parameter QLoRA run shows its measures: 885.6 tokens per second, model FLOPs utilisation of 25.3 percent, 250.1 of 989 teraflops, and a goodput of 10 percent, 67 seconds productive out of 11 minutes. |
+| 9:15 | Where the time went | Where the time went explains the low goodput: start-up and checkpoints took most of the wall time. The formulas are on the page, and the insights say what to change: save checkpoints less often, and cache the image and weights. |
+| 9:28 | Training curves | The preference-tuning run shows its training curves: reward margin and preference accuracy. |
+| 9:34 | Checkpoints | Its checkpoints carry the held-out loss. Step 200 has the lowest, 0.4033, and we register it. |
+| 9:43 | Evaluation | Evaluation gates promotion. The benchmark gate passed, and the judge win rate is 63 percent over 200 prompts: 118 wins, 16 ties and 66 for the base model, against a minimum of 55. |
+| 9:57 | TrainJob manifest | Every run has its manifest: a TrainJob, labelled for the Kueue queue. |
+| 10:02 | Compare runs | Compare runs puts them side by side. By model FLOPs utilisation, the preference-tuning run leads at 36.1 percent. |
+| 10:11 | Promote | Fine-tune and promote: support-tone-dpo has passed its gates, so we promote it. |
+| 10:16 | Model registry | The registry keeps its versions: version 1 live, and the new version 2 as a candidate. |
+| 10:22 | Bring your own model | You can also bring your own weights. Each import runs its checks; this one passed all six. |
+| 10:28 | Import refused | We try to import a pickle file with a config. The console hashes both files, then refuses the import: the file type and safetensors header checks fail. Only safetensors weights are accepted. |
+| 10:41 | **C. Inference with vLLM and llm-d** (title card) | |
+| 10:42 | Model library | Chapter C: inference with vLLM and llm-d. The model library holds 32 models: 7 serverless, 20 NIM microservices, 10 open models and 5 of your own. |
+| 10:55 | Model card | A model card gives the prices, context length, licence, and the ways to serve it: serverless, dedicated, the llm-d shared fleet, or self-managed on bare metal. |
+| 11:06 | Choose a tier | New deployment. We pick one of our own registered versions, then the tier: serverless, dedicated, shared fleet or bare metal. |
+| 11:20 | Plan with speculative decoding | Dedicated, with speculative decoding through an EAGLE-3 draft head. The plan recommends one H200, tensor parallel 1, one replica, for 2,555 dollars a month at 3.50 dollars per GPU-hour, on the vLLM engine. |
+| 11:37 | Plan notes | The notes explain the choice: a single tenant, and speculative decoding lowers time per output token when drafts are accepted, on the same GPUs and price. |
+| 11:47 | Review: chart and engine | Review names what will be applied: the vllm-endpoint chart, version 0.3.0, with vLLM v0.35.0, applied by an Argo CD Application. The values tab shows the settings. |
+| 12:02 | Rendered manifests | The rendered Deployment carries the speculative decoding configuration on the vLLM command line. |
+| 12:08 | Create | We name it chat-small and create it. |
+| 12:12 | Shared fleet with llm-d | On the shared fleet tier, llm-d routes requests by prefix cache and load. The review renders the InferencePool, the InferenceObjective and the Helm release that apply it. |
+| 12:33 | Deployment detail | chat-small is ready. With no traffic yet, time to first token shows a dash; time per output token reads 16 milliseconds at the median, 27 at p95. |
+| 12:44 | Scale to zero | Autoscaling: scale to zero, with a maximum of two replicas. Saved, it reads replicas 0 to 2, and holds no GPUs when idle. |
+| 12:54 | ScaledObject | Scaling is rendered as a KEDA ScaledObject. |
+| 12:57 | LoRA adapters | Many fine-tuned adapters can share one base deployment. We load support-tone onto support-chat, and it shows as loaded. |
+| 13:05 | Canary and promote | Endpoints carry the traffic split. support-chat runs a 10 percent canary; Promote moves it to 100 percent stable. |
+| 13:13 | **D. Tokenisation: serverless tokens and the gateway** (title card) | |
+| 13:14 | Serverless models | Chapter D: tokenisation, serverless tokens and the gateway. Serverless models are shared-pool models, billed per token. |
+| 13:22 | Reserved throughput | Reserved throughput holds tokens per minute: here, 5,000 tokens a minute, priced per thousand tokens per minute per hour. The API tabs show how to call it. |
+| 13:32 | Playground key | The playground makes a key for this tab only. |
+| 13:36 | Chat | We ask what fees apply to an international transfer. The reply streams, with its time to first token and total time measured on the page. Prompts and replies are not stored. |
+| 13:47 | View code | View code gives the same call to copy. |
+| 13:51 | Compare two models | Compare sends one prompt to two models at once, with the same parameters, and marks the faster. |
+| 13:57 | API keys | API keys. We create one for a mobile app. The secret is shown once; the console keeps only the last four characters. |
+| 14:06 | Key policy | Its policy is tighter than the project's: 120 requests and 50,000 tokens a minute, a budget of 2 million tokens a month, and two approved models. |
+| 14:16 | What the gateway refuses | The gateway refuses what the policy does not allow, for example when the token budget is used up, or a model is not approved. |
+| 14:24 | Routing with fallback | A route picks a model by rule. Route support sends summarising tasks to a cheaper model under 0.3 dollars per million output tokens, with a fallback; anything else goes to support-chat, falling back to a larger model. |
+| 14:38 | Guardrails | Guardrails: jailbreak detection, and masking personal data on the way in and out. Saved, 3 of 6 rails are on. |
+| 14:46 | Test: masking | A test prompt with a card number and an email is allowed, with both masked. |
+| 14:50 | Test: blocked | A prompt that tries to override the model's instructions is blocked by jailbreak detection. |
+| 14:56 | Usage per model and key | The gateway's usage shows the top models and the top keys, so you see which applications send the tokens. |
+| 15:03 | Tokens from metering | On Usage and billing, tokens by model come from the metering adapter and the amounts from the billing adapter. The console does not count tokens or set prices itself. |
+| 15:13 | **E. Insights** (title card) | |
+| 15:14 | Gateway traffic | Chapter E: insights. Gateway traffic: 116 requests, a cache hit rate of 94.6 percent of prompt tokens, and a 46 millisecond time to first token at the median. |
+| 15:27 | Latency and goodput | Latency and goodput. 91 of 116 requests met their objectives, a goodput of 78.5 percent. Time to first token is 73 milliseconds at p95; inter-token latency is 19 at p95, against an objective of 11. |
+| 15:44 | Service-level objectives | Objectives can be set per key or per tier. We set the priority tier to 500 milliseconds to first token and 30 between tokens. Goodput rises to 79.3 percent, 92 of 116. |
+| 15:58 | GPU utilisation | GPU utilisation in risk-models: 16.5 GPUs held, 51.8 percent busy, 6,498 dollars of cost, of which 3,199 is idle. |
+| 16:11 | Recommendations | Each resource gets a recommendation: a health check, rightsizing, or release. |
+| 16:17 | One resource | analyst-notebook was busy only 0.7 of 24 GPU-hours. |
+| 16:23 | Usage and billing | Usage and billing for support-assistant: 588.02 dollars over 7 days, with every chart also available as a table. |
+| 16:32 | Spend by SKU | Spend by SKU shows where it went: almost all of it H200 serving. |
+| 16:37 | Invoice check | The shadow invoice is rebuilt from the usage ledger and checked against the invoice: 7,086.02 dollars against 7,089.76, a difference the check marks as a mismatch. |
+| 16:51 | Daily reconciliation | The daily reconciliation report shows its runs and their checks; the latest is reconciled within half a percent. |
+| 16:58 | Budget and roles | Settings hold the project's monthly budget of 2,000 dollars, and the role bindings that decide who sees what. |
+| 17:04 | Observability and security | Observability, and security and audit, appear here as services in the plan. There is no audit log or tracing screen in this build. |
+| 17:13 | Operator fleet | Platform staff see the whole fleet with an operator key. Allocation is 7.6 percent and utilisation 24.1 percent, with 25.4 of 336 GPUs held. |
+| 17:26 | By pool and tenant | The fleet breaks down by pool and by tenant, with token economics per pool. |
+| 17:31 | Weekly report | The weekly report puts the last seven days on one printable page. |
+| 17:35 | Data centre | The data centre view shows sites, racks, power and alerts. Sync from the DCIM: 3 sites, 17 racks and 64 devices, unchanged. |
+| 17:46 | **G. The platform assistant, end to end** (title card) | |
+| 17:47 | Plan from a request | The platform assistant, end to end. From Projects, we ask it to onboard risk data into the clusters. It plans six steps, and says where we are: step 1 of 6. |
+| 17:58 | Steps and what is worth knowing | Each step says why it is done or still to do. Worth knowing lists what it found: a GPU error on risk-train, and a confidential dataset to keep in a sovereign region. |
+| 18:09 | Options for step 1 | For step 1, it recommends the sovereign Australian region, and explains the risk of the shared default region, where data could be placed outside the country. |
+| 18:19 | Go to step | Go to step opens the right page, with the suggested choice marked and a draft ready. |
+| 18:26 | Commit | We make the project sovereign. It is committed, and the assistant moves on: step 1 is done, next is step 2, hold the GPU capacity. |
+| 18:36 | Capacity rule | For capacity, it recommends on-demand H200. The rule: reserve only when expected use would cost more on demand than the reservation commits you to. 792 GPU-hours last month projects to 2,409 over 3 months: 8,431.50 dollars on demand, against 49,056 for the reservation, which pays off only from 14,016 of its 17,520 hours. |
+| 19:03 | Bring the data in | For bringing the data in, it recommends finishing the upload of the registered dataset, and opens the upload at the right location. |
+| 19:16 | Check the upload | Check upload finds nothing there yet, so nothing is marked done. |
+| 19:23 | Ask why | Ask, which option? The answer repeats the numbers and the rule, and lists its sources: the catalogue, the rate card, quotas and metering. |
+| 19:33 | Reads only | The assistant reads only, and changes nothing until you commit. What you type is not stored or logged. The button keeps your place: step 2 of 6. |
+| 19:44 | **H. Close: safety model and what is simulated** (title card) | |
+| 19:44 | Sign-in and safety | To close: development sign-in exists only in mock mode. Real sign-in is single sign-on. |
+| 19:50 | What is simulated | Everything you have seen ran against simulated back ends in the browser, with fictitious data. Usage is read through the metering adapter, and amounts through the billing adapter. Thank you for watching. |

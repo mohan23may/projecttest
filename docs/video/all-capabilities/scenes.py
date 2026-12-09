@@ -13,6 +13,22 @@ S = {
  ("journeys", "Journeys", "Journeys are worked out from what already exists in the project. Fine-tune on my data shows 0 of 5 steps done. Upload your data comes first, and the later steps wait for it."),
  ("guide", "Guide", "The Guide panel keeps a next best step and the journey in progress beside every page. From here on, we start with what the projects in the pipeline will need, then each layer that delivers it."),
 ],
+"f": [
+ ("pipeline", "The pipeline", "Chapter F: predictability. Start from what the projects in the pipeline will need. Capacity, Pipeline lists GPU work that is planned but not running yet, across all projects. The evaluation cluster: 8 H100s for platform-lab, committed, at 100 percent. The support-chat expansion: 8 H200s for support-assistant, approved, at 80. Quarterly model retraining: 16 H200s for risk-models, proposed, at 50. And a fraud detection model: 8 H100s, still an idea, at 20."),
+ ("weights", "Weighted by likelihood", "The forecast weights each item by its likelihood. Organisation admins approve ideas and proposals, and commit approved items."),
+ ("add", "Add demand", "Project members can add demand. A document scanning batch: 2 H100s from February 2027, for 2 months. Saved, it joins the pipeline as proposed, at 50 percent."),
+ ("forecast", "Forecast and shortfall", "The forecast takes a scenario, likely; a horizon, 6 months; and a GPU type, H200. The banner: H200 runs short from January 2027 in Sydney. P50 demand is 32.4 GPUs, P90 34, against a supply of 32 set by the GPU quota. 9 more GPUs are needed at the peak in February, and it is short in 5 of the 6 months."),
+ ("chart", "Demand against supply", "The chart draws the P50 demand, the band up to P90, the demand from committed items alone, and the supply: reserved capacity plus on-demand headroom within the quota. Short months are shaded, with their labels in red."),
+ ("table", "The table", "Show table gives the same numbers. In February, today's run rate of 26 plus 14.4 from the pipeline makes a P50 of 40.4, and a P90 of 50, against a supply of 32: 8.4 short."),
+ ("scenario", "Scenarios", "With committed items only, H200 is not short. All ideas adds the fraud model, but that is on H100, so for H200 it reads the same as likely."),
+ ("contrib", "What makes up the demand", "What makes up the demand in January: today's metered run rate, 16 in risk-models and 8 in platform-lab; the support-chat expansion, weighted to 6.4; and support-assistant's own run rate of 2."),
+ ("quota", "Raise the quota", "Then the recommendations. Raise the H200 quota from 32 to 41, which covers the P50 peak of 40.4. A quota is a limit, not a charge."),
+ ("reserve", "Reserve, by the rule", "Reserve 8 H200s from January 2027 for 5 months, by the same rule the assistant uses. The forecast puts 29,200 GPU-hours on them: 102,200 dollars on demand, against 81,760 committed for the reservation, which pays off from 23,360 of those hours. So reserving costs less."),
+ ("alts", "Alternatives", "The alternatives: rightsize the idle risk-batch cluster, which frees 6 GPUs; or reserve H100 for the evaluation cluster, where the rule cannot be applied, because the rate card has no reserved H100 price."),
+ ("usethis", "Use this", "Use this opens Quotas and reservations with the form filled in: Sydney, H200, 8 GPUs, 5 months, from 1 January 2027, each marked as suggested. Nothing is reserved until someone presses Reserve, and we don't."),
+ ("regions", "Regions and sovereignty", "Regions and sovereignty: Sydney and Melbourne are sovereign eligible; Seoul is partner capacity, in preview. A project is made sovereign here, as the assistant does in chapter G."),
+ ("assistant", "Ask the assistant", "The assistant takes the same question: will we have enough H200s for the projects in the pipeline? The pipeline is reviewed and the forecast run, so it is on step 4 of 6, choosing an action, with the forecast's recommendations as its options."),
+],
 "a2": [
  ("bm", "Bare metal", "Chapter A: compute and bare metal, the first layer that delivers capacity. Bare metal is whole GPU servers on your own network overlay, with hardened images, billed per node-hour from acceptance."),
  ("order", "Order servers", "We order one H100 node of eight GPUs, called train-pool, with a hardened image. The allocation opens straight away."),
@@ -39,13 +55,13 @@ S = {
  ("method", "Base model and method", "Then the base model and the method: LoRA, QLoRA or full parameter, and the training dataset."),
  ("estimate", "Estimate", "Before launch, the estimate: 58 cents, for 0.17 GPU-hours of H200 training at 3.50 dollars each, about 12 steps over 57 training rows. Prices come from the billing rate card."),
  ("launch", "Launch", "Launch, and support-sft-v2 is queued as a training job."),
- ("measures", "Measures", "A finished 70-billion-parameter QLoRA run shows its measures: 831.6 tokens per second, model FLOPs utilisation of 23.7 percent, 234.8 of 989 teraflops, and a goodput of 10 percent, 71 seconds productive out of 11 minutes."),
- ("footnote", "Where the time went", "Where the time went explains the low goodput: start-up and checkpoints took most of the wall time. The formulas are on the page, and the insights flag the low utilisation."),
+ ("measures", "Measures", "A finished 70-billion-parameter QLoRA run shows its measures: 885.6 tokens per second, model FLOPs utilisation of 25.3 percent, 250.1 of 989 teraflops, and a goodput of 10 percent, 67 seconds productive out of 11 minutes."),
+ ("footnote", "Where the time went", "Where the time went explains the low goodput: start-up and checkpoints took most of the wall time. The formulas are on the page, and the insights say what to change: save checkpoints less often, and cache the image and weights."),
  ("curves", "Training curves", "The preference-tuning run shows its training curves: reward margin and preference accuracy."),
- ("checkpoints", "Checkpoints", "Its checkpoints carry the held-out loss. Step 200 has the lowest, 0.3799, and we register it."),
- ("eval", "Evaluation", "Evaluation gates promotion. The benchmark gate passed, and the judge win rate is 62 percent over 200 prompts: 115 wins, 16 ties and 69 for the base model, against a minimum of 55."),
+ ("checkpoints", "Checkpoints", "Its checkpoints carry the held-out loss. Step 200 has the lowest, 0.4033, and we register it."),
+ ("eval", "Evaluation", "Evaluation gates promotion. The benchmark gate passed, and the judge win rate is 63 percent over 200 prompts: 118 wins, 16 ties and 66 for the base model, against a minimum of 55."),
  ("manifest", "TrainJob manifest", "Every run has its manifest: a TrainJob, labelled for the Kueue queue."),
- ("compare", "Compare runs", "Compare runs puts them side by side. By model FLOPs utilisation, the preference-tuning run leads at 33.6 percent."),
+ ("compare", "Compare runs", "Compare runs puts them side by side. By model FLOPs utilisation, the preference-tuning run leads at 36.1 percent."),
  ("promote", "Promote", "Fine-tune and promote: support-tone-dpo has passed its gates, so we promote it."),
  ("registry", "Model registry", "The registry keeps its versions: version 1 live, and the new version 2 as a candidate."),
  ("byom", "Bring your own model", "You can also bring your own weights. Each import runs its checks; this one passed all six."),
@@ -119,7 +135,7 @@ S = {
  ("simulated", "What is simulated", "Everything you have seen ran against simulated back ends in the browser, with fictitious data. Usage is read through the metering adapter, and amounts through the billing adapter. Thank you for watching."),
 ],
 }
-ORDER = ["open", "a2", "b", "c", "d", "e", "g", "h"]
+ORDER = ["open", "f", "a2", "b", "c", "d", "e", "g", "h"]
 out = [[f"{c}-{a}", t, x, c, a] for c in ORDER for a, t, x in S[c]]
 assert len({s[0] for s in out}) == len(out), "duplicate scene ids"
 json.dump(out, open("scenes.json", "w"), indent=1)
