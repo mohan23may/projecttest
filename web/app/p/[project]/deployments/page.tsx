@@ -8,7 +8,7 @@ import { api, Model, Page, qs } from "@/lib/api";
 import { money, num } from "@/lib/format";
 import { Analytics } from "@/lib/gateway";
 import { InferenceCatalogue, send } from "@/lib/platform";
-import { costOf, Deployment, NimCatalogue, notBuilt, Plan, PlanRequest, SourceKind, Tier, TIERS } from "@/lib/deploy";
+import { costOf, Deployment, NimCatalogue, notBuilt, Plan, PlanRequest, SourceKind, SPECULATIVE_METHODS, SpeculativeMethod, Tier, TIERS } from "@/lib/deploy";
 import { useProject } from "@/lib/project";
 import { useLoad } from "@/lib/useLoad";
 import { loadJourneys } from "@/lib/journeys";
@@ -54,6 +54,9 @@ function Wizard() {
   const [load, setLoad] = useState({ requests_per_minute: 60, prompt_tokens: 800, output_tokens: 300 });
   const [gpu, setGpu] = useState("");
   const [precision, setPrecision] = useState("");
+  const [specMethod, setSpecMethod] = useState<SpeculativeMethod | "">("");
+  const [specTokens, setSpecTokens] = useState(3);
+  const [draftModel, setDraftModel] = useState("");
   const [plan, setPlan] = useState<Plan | null>(null);
   const [planErr, setPlanErr] = useState<unknown>(null);
   const [planning, setPlanning] = useState(false);
@@ -74,9 +77,15 @@ function Wizard() {
   const nim = kind === "nim" ? nims.data?.items.find((n) => n.id === id) : undefined;
   const sourceLabel = options.find((o) => o.id === id)?.label ?? id;
   const tierInfo = TIERS.find((t) => t.key === tier)!;
-  const body: PlanRequest = { source: { kind, id }, tier, load, ...(gpu ? { gpu_type: gpu } : {}), ...(precision ? { precision } : {}) };
+  // Speculative decoding is a dedicated-tier vLLM option (NIM containers bring their own engine settings).
+  const specAllowed = tier === "dedicated" && kind !== "nim";
+  const specDraft = SPECULATIVE_METHODS.find((m) => m.key === specMethod)?.draft ?? "none";
+  const speculative = specAllowed && specMethod ? { method: specMethod, num_speculative_tokens: specTokens,
+    ...(specDraft !== "none" && draftModel.trim() ? { draft_model: draftModel.trim() } : {}) } : null;
+  const body: PlanRequest = { source: { kind, id }, tier, load, ...(gpu ? { gpu_type: gpu } : {}), ...(precision ? { precision } : {}),
+    ...(speculative ? { speculative } : {}) };
 
-  useEffect(() => { setPlan(null); setPlanErr(null); }, [kind, id, tier, load.requests_per_minute, load.prompt_tokens, load.output_tokens, gpu, precision]);
+  useEffect(() => { setPlan(null); setPlanErr(null); }, [kind, id, tier, load.requests_per_minute, load.prompt_tokens, load.output_tokens, gpu, precision, specMethod, specTokens, draftModel]);
   useEffect(() => {
     if (!named && id) setName(`${(sourceLabel.split(/[ ·(/]/).filter(Boolean).pop() ?? "model").toLowerCase().replace(/[^a-z0-9-]/g, "-").slice(0, 24)}-${tier.replace("_", "-")}`);
   }, [id, tier, sourceLabel, named]);
@@ -175,6 +184,16 @@ function Wizard() {
                   <option value="">Recommend for me</option>{["H100", "H200", "B200"].map((g) => <option key={g}>{g}</option>)}</select></Field>
                 <Field label="Precision" htmlFor="pp"><select id="pp" className={inputCls} value={precision} onChange={(e) => setPrecision(e.target.value)} disabled={tier === "serverless"}>
                   <option value="">Recommend for me</option>{["bf16", "fp8", "nvfp4"].map((g) => <option key={g}>{g}</option>)}</select></Field>
+                {specAllowed && <>
+                  <Field label="Speculative decoding" htmlFor="sd" hint="Lowers time per output token when drafts are accepted; same GPUs and price.">
+                    <select id="sd" className={inputCls} value={specMethod} onChange={(e) => setSpecMethod(e.target.value as SpeculativeMethod | "")}>
+                      <option value="">Off</option>{SPECULATIVE_METHODS.map((m) => <option key={m.key} value={m.key}>{m.label}</option>)}</select></Field>
+                  {specMethod && <Field label="Tokens per step" htmlFor="st">
+                    <input id="st" type="number" min={1} max={8} className={`${inputCls} tabular`} value={specTokens} onChange={(e) => setSpecTokens(Number(e.target.value))} /></Field>}
+                  {specDraft !== "none" && <Field label={specDraft === "required" ? "Draft model" : "Draft model (optional)"} htmlFor="dm"
+                    hint="A model-store URI or a Hugging Face id of the draft head.">
+                    <input id="dm" className={inputCls} value={draftModel} onChange={(e) => setDraftModel(e.target.value)} placeholder="s3://models/drafts/…" /></Field>}
+                </>}
                 <Button type="submit" size="md" disabled={planning} icon="sparkles">{planning ? "Planning…" : plan ? "Plan again" : "Get a plan"}</Button>
               </form>
               <div className="mt-6">

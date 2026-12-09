@@ -91,6 +91,12 @@ class GpuSample:
 class TelemetryAdapter(Protocol):
     def series(self, target: GpuTarget, start: float, end: float) -> dict[int, Point]: ...   # hour start -> Point
     def gpus(self, target: GpuTarget, at: float) -> list[GpuSample]: ...
+    # Time per output token of one vLLM endpoint (vllm:inter_token_latency_seconds, labels namespace and model_name as
+    # the vllm-endpoint chart's PodMonitor scrapes them): {"itl_p50_ms", "itl_p95_ms"}, or None without samples.
+    def token_latency(self, namespace: str, model: str, start: float, end: float) -> dict | None: ...
+
+
+ITL_METRIC = "vllm:inter_token_latency_seconds"
 
 
 def _h(*parts) -> float:
@@ -173,6 +179,11 @@ class MockTelemetry:
         if xid and out:
             out[max(out)].xid = xid                # known events, shown in the latest hour
         return out
+
+    def token_latency(self, namespace, model, start, end):
+        """A fixed inter-token latency per endpoint: p50 12 to 30 ms, p95 1.7 times that."""
+        p50 = round(12 + 18 * _h("itl", namespace, model))
+        return {"itl_p50_ms": p50, "itl_p95_ms": round(p50 * 1.7)}
 
     def gpus(self, target, at):
         hour = int(at // HOUR * HOUR)
@@ -293,6 +304,18 @@ class PrometheusTelemetry:
                                  round(sm * 100, 1), round(v.get("tensor", 0.0) * 100, 1), round(used, 1),
                                  round(used + free, 1), round(v.get("power", 0.0), 1), round(v.get("temp", 0.0), 1),
                                  xid.get((host, gpu), 0)))
+        return out
+
+    def token_latency(self, namespace, model, start, end):
+        sel = f'namespace="{namespace}",model_name="{model}"'
+        window = max(60, int(end - start))
+        out = {}
+        for q, key in ((0.5, "itl_p50_ms"), (0.95, "itl_p95_ms")):
+            res = self.query(f"histogram_quantile({q}, sum by (le) (rate({ITL_METRIC}_bucket{{{sel}}}[{window}s])))", end)
+            v = res[0]["value"][1] if res else "NaN"
+            if v in ("NaN", "+Inf", "-Inf"):
+                return None
+            out[key] = round(float(v) * 1000)
         return out
 
 

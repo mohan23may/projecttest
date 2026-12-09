@@ -40,6 +40,7 @@ export default function DeploymentDetail() {
   const tier = TIERS.find((t) => t.key === x.tier);
   const cost = costOf(plan);
   const T = m.data?.totals;
+  const E = m.data?.engine_latency;
   const days = m.data?.by_day ?? [];
   const remove = async () => {
     try { await api(`/v1/deployments/${x.id}${q}`, { method: "DELETE" }); loadJourneys(project.id, can, true); router.push(`${base}/deployments?tab=list`); }
@@ -89,6 +90,8 @@ export default function DeploymentDetail() {
               <Kpi label="Output tokens" value={compact(T.output_tokens)} note={`${compact(T.input_tokens + T.cached_tokens)} input`} />
               <Kpi label="Latency p50" value={ms(T.p50_latency_ms)} note={`p95 ${ms(T.p95_latency_ms)}`} />
               <Kpi label="Time to first token" value={ms(T.p50_ttft_ms)} note="p50" />
+              <Kpi label="Time per output token" value={E ? ms(E.itl_p50_ms) : "–"}
+                note={E ? `p50 · p95 ${ms(E.itl_p95_ms)}` : "From the vLLM engine; not reported for this tier"} />
               <Kpi label="Cache hit rate" value={pct(T.cache_hit_rate)} note="of prompt tokens" />
               <Kpi label="Output tokens / GPU-hour" value={m.data!.efficiency.output_tokens_per_gpu_hour === null ? "–" : compact(m.data!.efficiency.output_tokens_per_gpu_hour)}
                 note={m.data!.efficiency.gpu_hours_in_window ? `${num(m.data!.efficiency.gpu_hours_in_window)} GPU-hours` : "Billed per token"} />

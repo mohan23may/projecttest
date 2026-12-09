@@ -6,7 +6,7 @@ argocd-applicationset argoproj/argo-cd/v3.0.6/manifests/crds/applicationset-crd.
 argocd-appproject argoproj/argo-cd/v3.0.6/manifests/crds/appproject-crd.yaml
 rollouts-rollout argoproj/argo-rollouts/v1.8.3/manifests/crds/rollout-crd.yaml
 rollouts-analysistemplate argoproj/argo-rollouts/v1.8.3/manifests/crds/analysis-template-crd.yaml
-keda-scaledobjects kedacore/keda/v2.17.1/config/crd/bases/keda.sh_scaledobjects.yaml
+keda-scaledobjects kedacore/keda/v2.21.1/config/crd/bases/keda.sh_scaledobjects.yaml
 prom-podmonitors prometheus-operator/prometheus-operator/v0.82.2/example/prometheus-operator-crd/monitoring.coreos.com_podmonitors.yaml
 prom-servicemonitors prometheus-operator/prometheus-operator/v0.82.2/example/prometheus-operator-crd/monitoring.coreos.com_servicemonitors.yaml
 prom-prometheusrules prometheus-operator/prometheus-operator/v0.82.2/example/prometheus-operator-crd/monitoring.coreos.com_prometheusrules.yaml
@@ -15,10 +15,10 @@ gwapi-gateways kubernetes-sigs/gateway-api/v1.3.0/config/crd/standard/gateway.ne
 gwapi-gatewayclasses kubernetes-sigs/gateway-api/v1.3.0/config/crd/standard/gateway.networking.k8s.io_gatewayclasses.yaml
 gie-inferencepools kubernetes-sigs/gateway-api-inference-extension/v1.0.0/config/crd/bases/inference.networking.k8s.io_inferencepools.yaml
 gie-inferenceobjectives kubernetes-sigs/gateway-api-inference-extension/v1.0.0/config/crd/bases/inference.networking.x-k8s.io_inferenceobjectives.yaml
-lws-leaderworkersets kubernetes-sigs/lws/v0.6.2/config/crd/bases/leaderworkerset.x-k8s.io_leaderworkersets.yaml
+lws-leaderworkersets kubernetes-sigs/lws/v1.1.0/config/crd/bases/leaderworkerset.x-k8s.io_leaderworkersets.yaml
 kyverno-clusterpolicies kyverno/kyverno/v1.14.1/config/crds/kyverno/kyverno.io_clusterpolicies.yaml
 chaos-mesh chaos-mesh/chaos-mesh/v2.7.2/manifests/crd.yaml
-kserve-inferenceservices kserve/kserve/v0.15.2/config/crd/full/serving.kserve.io_inferenceservices.yaml
+kserve-inferenceservices kserve/kserve/v0.21.0/config/crd/full/serving.kserve.io_inferenceservices.yaml
 eso-bundle external-secrets/external-secrets/v0.17.0/deploy/crds/bundle.yaml
 kueue-clusterqueues kubernetes-sigs/kueue/v0.12.2/config/components/crd/bases/kueue.x-k8s.io_clusterqueues.yaml
 kueue-localqueues kubernetes-sigs/kueue/v0.12.2/config/components/crd/bases/kueue.x-k8s.io_localqueues.yaml

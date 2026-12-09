@@ -76,6 +76,10 @@ def endpoint_values(*, tier: str, release: str, tenant: str, source: dict, plan:
         v["streamer"] |= {"enabled": True, "concurrency": STREAMER_CONCURRENCY.get(tp, 16)}
     if nodes > 1:
         v["multiNode"] = {"enabled": True, "size": nodes}
+    spec = plan.get("speculative")
+    if spec:                                    # dedicated tier only (planner.plan refuses the others)
+        v["engine"]["speculative"] |= {"method": spec["method"], "numSpeculativeTokens": spec["num_speculative_tokens"],
+                                       "draftModel": spec.get("draft_model") or ""}
     lo, hi = autoscaling(tier, plan)
     if lo == hi and lo > 0:
         v["autoscaling"]["enabled"], v["replicas"] = False, hi          # fixed size: no ScaledObject

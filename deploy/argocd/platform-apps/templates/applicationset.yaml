@@ -33,6 +33,7 @@ spec:
       name: {{`'{{ .name }}-{{ .component }}'`}}
       labels:
         platform.example/environment: {{ .Values.environment }}
+        platform.example/profile: {{ .Values.profile }}
         platform.example/component: {{`'{{ .component }}'`}}
     spec:
       project: platform-{{ .Values.environment }}
@@ -73,6 +74,7 @@ spec:
             ignoreMissingValueFiles: true
             valueFiles:
               - {{`'$values/deploy/components/{{ .component }}/values.yaml'`}}
+              - '$values/deploy/environments/profiles/{{ .Values.profile }}/values/{{`{{ .component }}`}}.yaml'
               - '$values/deploy/environments/{{ .Values.environment }}/values/{{`{{ .component }}`}}.yaml'
         - repoURL: {{ .Values.repoURL }}
           targetRevision: {{ .Values.revision }}
@@ -89,6 +91,7 @@ spec:
       {{`{{- range .valueFiles }}`}}
               - {{`'{{ . }}'`}}
       {{`{{- end }}`}}
+              - '../../environments/profiles/{{ .Values.profile }}/values/{{`{{ .component }}`}}.yaml'
               - '../../environments/{{ .Values.environment }}/values/{{`{{ .component }}`}}.yaml'
       {{`{{- end }}`}}
     {{`{{- end }}`}}

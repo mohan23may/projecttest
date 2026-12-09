@@ -84,14 +84,19 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        image: [api, web]
+        image: [api, web, nemo-guardrails]
+        include:
+          - {image: api, context: api}
+          - {image: web, context: web}
+          # NeMo Guardrails server built from the pinned PyPI release (deploy/components/nemo-guardrails/image).
+          - {image: nemo-guardrails, context: deploy/components/nemo-guardrails/image}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - uses: docker/setup-buildx-action@b5ca514318bd6ebac0fb2aedd5d36ec1b5c232a2 # v3.10.0
       - name: Build
         uses: docker/build-push-action@263435318d21b8e681c14492fe198d362a7d2c83 # v6.18.0
         with:
-          context: ${{ matrix.image }}
+          context: ${{ matrix.context }}
           load: true
           push: false
           tags: console-${{ matrix.image }}:${{ github.sha }}

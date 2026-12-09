@@ -1,0 +1,11 @@
+# vCluster OSS 0.38.0 for a dedicated tenant (keys from loft-sh/vcluster chart/values.yaml at tag v0.38.0): quotas
+# and a limit range on the host namespace, network policies isolating the virtual cluster, and no telemetry.
+policies:
+  resourceQuota:
+    enabled: true
+  limitRange:
+    enabled: true
+  networkPolicy:
+    enabled: true
+telemetry:
+  enabled: false

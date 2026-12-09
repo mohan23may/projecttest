@@ -7,7 +7,9 @@ export type Stats = { requests: number; errors: number; input_tokens: number; ca
 export type Analytics = { days: number; totals: Stats; by_day: (Stats & { day: string })[]; by_model: (Stats & { model: string })[];
   by_key: (Stats & { key_id: string; key: string })[]; by_tier: (Stats & { tier: string })[]; errors_by_code: { code: string; count: number }[] };
 export type DeploymentMetrics = Analytics & { deployment_id: string;
-  efficiency: { output_tokens_per_gpu_hour: number | null; gpu_hours_in_window: number } };
+  efficiency: { output_tokens_per_gpu_hour: number | null; gpu_hours_in_window: number };
+  // Time per output token (inter-token latency) from the engine's own histogram, for vLLM deployments.
+  engine_latency?: { metric: string; itl_p50_ms: number; itl_p95_ms: number } | null };
 export type GatewayOverview = { base_url: string; formats: { name: string; path: string; stream: boolean }[]; keys: number; key_policies: number;
   project_policy: { requests_per_minute: number | null; tokens_per_minute: number | null; token_budget: number | null; approved_models: string[] | null } | null;
   routes: number; reservations: number; guardrails_on: number; service_tiers: { tier: string; price_multiplier: string; shed_rank: number }[];

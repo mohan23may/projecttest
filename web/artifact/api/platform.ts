@@ -508,7 +508,8 @@ const ReservationIn = obj({ region: opt(str()), gpu_type: str(), gpus: int({ gt:
 const QuotaIn = obj({ quotas: dict(int()) });
 const OrderIn = obj({ order_ref: str({ min: 3, max: 80 }), customer_name: str({ min: 2, max: 120 }), admin_email: str(),
   billing_mode: def(str({ pattern: "^(usage|contract)$" }), "usage"), gpu_quota_total: def(int({ ge: 0 }), 0), skus: { s: list(str()), factory: () => [] },
-  services: { s: list(str()), factory: () => [] }, sovereign: def(bool(), false) });
+  services: { s: list(str()), factory: () => [] }, sovereign: def(bool(), false),
+  tenancy: def(str({ pattern: "^(shared|dedicated)$" }), "shared"), connectivity: def(str({ pattern: "^(connected|airgapped)$" }), "connected") });
 const PurchaseIn = obj({ sku_id: str(), region: opt(str()), order_ref: opt(str()) });
 const SovereigntyIn = obj({ sovereign: def(bool(), true), control_plane_region: opt(str()) });
 const EnclaveIn = obj({ name: str({ min: 2, max: 40, pattern: NAME }), sku_id: def(str(), "enclave-h100"), region: opt(str()) });
@@ -968,7 +969,8 @@ export function registerInternal(R: Router) {
     if (!org) {
       org = insert("organisations", { id: uuid(), name: body.customer_name, gpu_quota_total: body.gpu_quota_total, billing_mode: body.billing_mode, rafay_org_id: null });
       order = insert("platform_orders", { id: uuid(), organisation_id: org.id, order_ref: body.order_ref, kind: "tenant", status: "in_progress",
-        created_by: "operator", created_at: stamp(), detail: { skus: body.skus, catalogue_version: cat.version } });
+        created_by: "operator", created_at: stamp(), detail: { skus: body.skus, catalogue_version: cat.version,
+          tenancy: body.tenancy, connectivity: body.connectivity } });
     }
     const tenantId = org.id;
     org.rafay_org_id = A.orchCreateOrg(tenantId);
@@ -980,7 +982,8 @@ export function registerInternal(R: Router) {
     if (body.sovereign) setPolicy(org.id, null, { sovereign: true, control_plane_region: null }, "operator");
     order!.status = "completed";
     order!.detail = { ...order!.detail, tenant_id: tenantId, rafay_org_id: org.rafay_org_id, billing_account_id: b.accounts[tenantId].account_id,
-      services: sortedStrings(services), sovereign: body.sovereign };
+      services: sortedStrings(services), sovereign: body.sovereign, tenancy: body.tenancy, connectivity: body.connectivity,
+      deployment_profile: body.connectivity === "airgapped" ? "airgapped" : body.tenancy };
     P.auditAs(org.id, "operator", "order.complete", order!.id, { order_ref: body.order_ref });
     return orderOut(order!);
   }, 201);

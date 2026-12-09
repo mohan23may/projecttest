@@ -1,5 +1,6 @@
 """Routes for the deployment tiers and the NVIDIA NIM catalogue. Every query filters by the caller's organisation."""
 import re
+import time
 from datetime import datetime, timezone
 from types import SimpleNamespace
 
@@ -11,6 +12,7 @@ from sqlalchemy.orm import Session
 from ... import models, permissions as perm
 from ...adapters.gateway import get_gateway
 from ...adapters.serving import get_serving
+from ...adapters.telemetry import ITL_METRIC, get_telemetry
 from ...auth import current_user
 from ...db import get_db
 from ...routers.common import audit
@@ -54,6 +56,15 @@ class LoadIn(BaseModel):
     output_tokens: int = Field(default=200, ge=1, le=100_000)
 
 
+class SpeculativeIn(BaseModel):
+    """Speculative decoding on a dedicated vLLM deployment (chart engine.speculative, vLLM --speculative-config)."""
+    model_config = {"extra": "forbid"}
+    method: str = Field(pattern="^(ngram|eagle3|mtp)$")
+    num_speculative_tokens: int = Field(default=3, ge=1, le=8)
+    # eagle3: the draft head (a Hugging Face id or a model-store URI); mtp: an optional separate MTP checkpoint.
+    draft_model: str | None = Field(default=None, min_length=3, max_length=300, pattern=r"^[A-Za-z0-9][\w./:-]*$")
+
+
 class PlanIn(BaseModel):
     project_id: str | None = None
     source: SourceIn
@@ -61,6 +72,7 @@ class PlanIn(BaseModel):
     load: LoadIn = LoadIn()
     gpu_type: str | None = Field(default=None, pattern="^(H100|H200|B200)$")
     precision: str | None = Field(default=None, pattern="^(bf16|fp8|nvfp4|mxfp4)$")
+    speculative: SpeculativeIn | None = None
 
 
 class CreateIn(PlanIn):
@@ -140,9 +152,17 @@ def _plan(db: Session, project: models.Project, body: PlanIn, name: str) -> tupl
         why = {"serverless": "is not offered on the serverless pool", "shared": "is not a chat model, so it does not run on an llm-d pool"}
         perm.deny("tier_not_available", f"{source['name']} {why.get(body.tier, 'cannot run on this tier')}", 422)
     gpu = body.gpu_type or _project_gpu(db, project)
+    spec = body.speculative.model_dump() if body.speculative else None
+    if spec:
+        if body.tier != "dedicated" or source["engine"] != "vllm":
+            perm.deny("speculative_not_available", "Speculative decoding is offered on the dedicated tier with vLLM only", 422)
+        if spec["method"] == "eagle3" and not spec["draft_model"]:
+            perm.deny("invalid_request", "EAGLE-3 speculative decoding needs a draft model", 422)
+        if spec["method"] == "ngram" and spec["draft_model"]:
+            perm.deny("invalid_request", "N-gram speculative decoding uses no draft model", 422)
     try:
         p = planner.plan(source=source, tier=body.tier, load=body.load.model_dump(), org_id=project.organisation_id,
-                         gpu_type=gpu, precision=body.precision)
+                         gpu_type=gpu, precision=body.precision, speculative=spec)
     except ValueError as e:
         perm.deny("too_large", str(e), 422)
     p["manifests"], p["serving"] = _render(db, project, body.tier, name, source, p)
@@ -287,6 +307,14 @@ def deployment_metrics(deployment_id: str, project_id: str, days: int = Query(de
     gpu_hours = (endpoint.max_replicas * endpoint.gpus_per_replica * hours) if endpoint else 0
     out["efficiency"] = {"output_tokens_per_gpu_hour": round(tokens / gpu_hours, 1) if gpu_hours else None,
                          "gpu_hours_in_window": gpu_hours}
+    # Time per output token (TPOT / inter-token latency) from the engine's own histogram, read through the telemetry
+    # adapter, for vLLM dedicated and shared deployments; the gateway's counts above have no per-token timing.
+    _, s = _render(db, project, d.tier, d.name, d.source, d.plan)
+    tl = None
+    if s is not None:
+        end = time.time()
+        tl = get_telemetry().token_latency(s["namespace"], s["release"], end - days * 86400, end)
+    out["engine_latency"] = None if tl is None else {"metric": ITL_METRIC, **tl}
     return {"days": days, "deployment_id": d.id, **out}
 
 

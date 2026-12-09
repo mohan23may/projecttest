@@ -10,7 +10,16 @@ export type NimCatalogue = { items: NimItem[]; tasks?: { key: string; count: num
 export type Tier = "serverless" | "dedicated" | "shared" | "bare_metal";
 export type SourceKind = "nim" | "model_version" | "hf";
 export type PlanRequest = { source: { kind: SourceKind; id: string }; tier: Tier;
-  load: { requests_per_minute: number; prompt_tokens: number; output_tokens: number }; gpu_type?: string; precision?: string };
+  load: { requests_per_minute: number; prompt_tokens: number; output_tokens: number }; gpu_type?: string; precision?: string;
+  speculative?: Speculative | null };
+// Speculative decoding on a dedicated vLLM deployment (chart engine.speculative; vLLM --speculative-config).
+export type SpeculativeMethod = "ngram" | "eagle3" | "mtp";
+export type Speculative = { method: SpeculativeMethod; num_speculative_tokens?: number; draft_model?: string | null };
+export const SPECULATIVE_METHODS: { key: SpeculativeMethod; label: string; draft: "none" | "required" | "optional" }[] = [
+  { key: "ngram", label: "N-gram lookup (no draft model)", draft: "none" },
+  { key: "eagle3", label: "EAGLE-3 draft head", draft: "required" },
+  { key: "mtp", label: "Multi-token prediction (model's own layers)", draft: "optional" },
+];
 // One rendered object. role: gitops (the Argo CD Application and its chart values: what production applies), chart (preview
 // of what the vllm-endpoint chart renders from those values), pool (the llm-d pool's own objects), apply (other tiers).
 export type Manifest = { kind: string; name: string; yaml: string; role?: "gitops" | "chart" | "pool" | "apply" };
@@ -21,6 +30,7 @@ export type Plan = { tier: string; engine: string; gpu_type: string | null; gpu_
   pipeline_parallel?: number; nodes_per_replica?: number; gpus_per_replica?: number;
   monthly_cost: string | number | null; currency: string; notes: string[]; manifests: Manifest[]; serving?: Serving | null;
   precision?: string; price_basis?: string; throughput_tokens_per_second?: number;
+  speculative?: { method: SpeculativeMethod; num_speculative_tokens: number; draft_model: string | null } | null;
   source?: { kind: string; id: string; name: string; task?: string; engine?: string } };
 export type Deployment = { id: string; name: string; tier: string; status: string; source: { kind: string; id: string; name?: string } & Record<string, unknown>;
   plan: Plan | null; endpoint_id: string | null; allocation_id: string | null; model?: string | null;

@@ -1,0 +1,17 @@
+# Deployment profile `dedicated`: a single-tenant platform. One tenant gets its own Kubernetes control plane, in one
+# of two ways (docs/SERVING.md, Deployment profiles):
+#
+#   cluster   a whole cluster of its own: register it in Argo CD with the label platform.example/tenant=<org id>
+#             and it receives the environment's components like any platform cluster (clusterSelector below);
+#   vcluster  a virtual control plane on shared hosts: vCluster OSS (Apache-2.0; chart vcluster 0.38.0, image
+#             ghcr.io/loft-sh/vcluster-oss:0.38.0), the `vcluster` catalogue component with values/vcluster.yaml.
+#             The tenant's workloads still run on the host cluster's nodes; GPU nodes can be reserved for it with a
+#             node selector. Kamaji (Apache-2.0 hosted control planes) is the alternative for a tenant that needs
+#             its own worker nodes joined to a hosted control plane; its OSS project publishes edge builds only, so
+#             it is not pinned here.
+#
+# The console records the choice on the order (tenancy: dedicated, see the platform orders API); provisioning the
+# cluster or vCluster goes through the cluster adapter (Rafay) like any cluster order.
+profile: dedicated
+clusterSelector:
+  platform.example/tenancy: dedicated

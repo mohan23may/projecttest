@@ -1,7 +1,13 @@
+{{- include "vllm.validate" . }}
+{{- $e := .Values.engine }}
+{{- $dp := ternary (int $e.expertParallel.dataParallelSize) 1 $e.expertParallel.enabled }}
 {{- if and .Values.multiNode.enabled .Values.rollout.enabled }}
 {{- fail "rollout.enabled works with single-node endpoints only; multi-node endpoints use LeaderWorkerSet rolling updates" }}
 {{- end }}
 {{- if not .Values.multiNode.enabled }}
+{{- if and $e.expertParallel.enabled (ne (mul (int $e.tensorParallelSize) (int $e.pipelineParallelSize) $dp) (int .Values.gpu.count)) }}
+{{- fail "expert parallel: engine.tensorParallelSize x engine.pipelineParallelSize x engine.expertParallel.dataParallelSize must equal gpu.count" }}
+{{- end }}
 {{- if .Values.rollout.enabled }}
 # A1.22: a new model version (model.uri or image change) is released as a canary through the HTTPRoute.
 apiVersion: argoproj.io/v1alpha1
@@ -45,9 +51,8 @@ spec:
   template:
     {{- include "vllm.podTemplate" . | nindent 4 }}
 {{- else }}
-{{- $e := .Values.engine }}
-{{- if ne (mul (int $e.tensorParallelSize) (int $e.pipelineParallelSize)) (mul (int .Values.gpu.count) (int .Values.multiNode.size)) }}
-{{- fail "multi-node: engine.tensorParallelSize x engine.pipelineParallelSize must equal gpu.count x multiNode.size" }}
+{{- if ne (mul (int $e.tensorParallelSize) (int $e.pipelineParallelSize) $dp) (mul (int .Values.gpu.count) (int .Values.multiNode.size)) }}
+{{- fail "multi-node: engine.tensorParallelSize x engine.pipelineParallelSize (x engine.expertParallel.dataParallelSize) must equal gpu.count x multiNode.size" }}
 {{- end }}
 # Multi-node replica group (A1.2), vLLM's own multi-node launcher: every pod runs `vllm serve` with the same engine
 # arguments and --nnodes/--node-rank/--master-addr from the LeaderWorkerSet; the leader (rank 0) serves the API and
@@ -78,13 +83,16 @@ spec:
           {{- with .Values.podLabels }}
           {{- toYaml . | nindent 10 }}
           {{- end }}
+          {{- if .Values.disaggregation.enabled }}
+          llm-d.ai/role: {{ .Values.disaggregation.role }}
+          {{- end }}
           role: leader
       spec:
         {{- include "vllm.scheduling" . | nindent 8 }}
         terminationGracePeriodSeconds: 120
         containers:
           - name: vllm-leader
-            image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+            image: {{ include "vllm.image" . }}
             imagePullPolicy: {{ .Values.image.pullPolicy }}
             command: [vllm, serve]
             args:
@@ -95,8 +103,7 @@ spec:
             env:
               {{- include "vllm.env" . | nindent 14 }}
             {{- include "vllm.envFrom" . | nindent 12 }}
-            ports:
-              - {name: http, containerPort: {{ .Values.engine.port }}}
+            {{- include "vllm.ports" . | nindent 12 }}
             {{- include "vllm.probes" . | nindent 12 }}
             {{- include "vllm.resources" . | nindent 12 }}
             {{- include "vllm.securityContext" . | nindent 12 }}
@@ -106,13 +113,16 @@ spec:
       metadata:
         labels:
           {{- include "vllm.labels" . | nindent 10 }}
+          {{- if .Values.disaggregation.enabled }}
+          llm-d.ai/role: {{ .Values.disaggregation.role }}
+          {{- end }}
           role: worker
       spec:
         {{- include "vllm.scheduling" . | nindent 8 }}
         terminationGracePeriodSeconds: 120
         containers:
           - name: vllm-worker
-            image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+            image: {{ include "vllm.image" . }}
             imagePullPolicy: {{ .Values.image.pullPolicy }}
             command: [vllm, serve]
             args:

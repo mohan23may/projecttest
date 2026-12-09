@@ -6,7 +6,7 @@ writes its own Kubernetes YAML for vLLM.
 
 | Piece | Where | What |
 |---|---|---|
-| vLLM release | `api/app/config.py` `VLLM_VERSION` = `v0.35.0`; chart `values.yaml` `image.tag`, `Chart.yaml` `appVersion` | Set once in the API. `test_vllm_version_is_pinned_once` fails when the chart's tag, repository, app version or chart version (`VLLM_CHART_VERSION` = `0.2.0`) differ, or when any other API module hard-codes a `vllm-openai:` tag. |
+| vLLM release | `api/app/config.py` `VLLM_VERSION` = `v0.35.0`; chart `values.yaml` `image.tag`, `Chart.yaml` `appVersion` | Set once in the API. `test_vllm_version_is_pinned_once` fails when the chart's tag, repository, app version or chart version (`VLLM_CHART_VERSION` = `0.3.0`) differ, or when any other API module hard-codes a `vllm-openai:` tag. |
 | Chart | `deploy/charts/vllm-endpoint` | Deployment, LeaderWorkerSet (multi-node) or Argo Rollouts canary; Service; HTTPRoute to a Service or an llm-d `InferencePool`; PodMonitor; KEDA ScaledObject with scale to zero; LoRA; Run:ai Model Streamer. |
 | Chart values per deployment | `api/app/products/deploy/manifests.py` `endpoint_values` | Only the keys that differ from the chart's `values.yaml`: tenant, model, GPU product and count, pod size, engine (TP, PP, max model length, quantization, KV cache dtype), LoRA, streamer, multi-node, autoscaling from the deployment's bounds, gateway backend. |
 | What production applies | `manifests.argocd_application` | An Argo CD `Application` in project `tenant-endpoints-<env>` (`deploy/argocd/platform-apps/templates/appproject-endpoints.yaml`) that installs chart `vllm-endpoint` at `VLLM_CHART_VERSION` from `harbor.platform.example/charts` with `helm.valuesObject` = those values, into the project's namespace on its cluster. The deploy workflow pushes each new chart version to Harbor (`.github/workflows/deploy.yml`). |
@@ -69,14 +69,117 @@ Sources (2026-12-09):
 | `--load-format runai_streamer`, `--model-loader-extra-config {"concurrency": n}` | Present; `runai-model-streamer[s3]` is in the image. | None. |
 | Metrics | `vllm:num_requests_waiting`, `vllm:time_to_first_token_seconds`, `vllm:prefix_cache_hits` / `_queries`, `vllm:kv_cache_usage_perc`, `vllm:inter_token_latency_seconds`; `gpu_cache_usage_perc`, `gpu_prefix_cache_*` and `time_per_output_token_seconds` no longer exist. | The ScaledObject and AnalysisTemplate already used current names; the tenant dashboard (`deploy/components/platform-dashboards/manifests/tenant-overview.json`) moved to `prefix_cache_*`, `kv_cache_usage_perc` and `inter_token_latency_seconds`. |
 
+## Serving modes in chart 0.3.0
+
+All of these are off by default; a values file or the console turns them on. Each flag was checked against the vLLM
+v0.35.0 source distribution above (`vllm/engine/arg_utils.py`, `vllm/config/speculative.py`, `vllm/config/kv_transfer.py`,
+`vllm/distributed/kv_transfer/kv_connector/v1/nixl_connector.py`, `vllm/envs.py`, `vllm/tracing.py`,
+`vllm/v1/engine/output_processor.py`). `api/tests/test_serving_modes.py` covers the rendering and the refusals.
+
+| Mode | Values | Renders | Status |
+|---|---|---|---|
+| Speculative decoding | `engine.speculative.method` `ngram` / `eagle3` / `mtp`, `numSpeculativeTokens`, `draftModel` (required for `eagle3`), `promptLookupMin/Max` (ngram) | `--speculative-config` as one JSON object (keys sorted, as Go's `toJson`): `{"method": ..., "num_speculative_tokens": n, "model": draft?, "prompt_lookup_min/max"?}` | Planner and wizard: dedicated tier, vLLM sources only (`POST /v1/deployments/plan` `speculative`; 422 elsewhere). Golden scenario `8b-eagle3`. |
+| Tracing | `tracing.enabled`, `tracing.otlpEndpoint` (default `http://$(HOST_IP):4317`, the node's collector agent), `tracing.detailedTraces` (`model`, `worker`, `all`) | `--otlp-traces-endpoint`, `--collect-detailed-traces`; `HOST_IP` from the downward API | See "Prompt-safe tracing" below. |
+| SGLang | `engine.runtime: sglang`; image `sglang.image` (`harbor.platform.example/inference/sglang:v1.0.0`, mirrored from `docker.io/lmsysorg/sglang:v1.0.0`, pinned once in `api/app/config.py` `SGLANG_VERSION`) | `sglang serve --model-path` with `--tp-size`, `--pp-size`, `--context-length`, `--mem-fraction-static`, `--max-running-requests`, `--dtype`, `--quantization fp8`, `--kv-cache-dtype fp8_e4m3`, `--disable-radix-cache` (prefix cache off), `--chunked-prefill-size -1` (chunked prefill off), `--enable-metrics`; KEDA and the dashboard read `sglang:num_queue_reqs` / `sglang:time_to_first_token_seconds` | Values file `values/sglang-llama-3.1-8b-instruct-h100.yaml`. The chart refuses LoRA, the streamer, multi-node, speculative, expert parallel, P/D and tracing with SGLang (they map to different SGLang flags and are not verified here). Not offered in the console wizard. vLLM-Omni is not added. |
+| P/D disaggregation | `disaggregation.enabled`, `role` (`prefill` / `decode`), `kvConnector: NixlConnector`, `sideChannelPort`, `lwsVersion`, `rdma.enabled`, `rdma.resourceName` | `--kv-transfer-config {"kv_connector":"NixlConnector","kv_role":"kv_producer"/"kv_consumer"}`, `VLLM_NIXL_SIDE_CHANNEL_HOST` (pod IP) and `_PORT`, an RDMA resource request, `IPC_LOCK`, the `llm-d.ai/role` pod label | **Untested on hardware.** Refused without `rdma.enabled`, with an LWS version below 0.11.1, or with a canary rollout. Values files `values/pd-prefill-…` and `values/pd-decode-…`; the decode-side routing sidecar comes with the llm-d Router install. |
+| Expert parallel | `engine.expertParallel.enabled`, `dataParallelSize` | `--enable-expert-parallel --data-parallel-size n` | **Untested on hardware.** TP x PP x DP must equal the replica's GPUs. Values file `values/ep-qwen3-30b-a3b-instruct-h200.yaml`. |
+
+## Prompt-safe tracing
+
+Pipeline: vLLM (`--otlp-traces-endpoint`) and the Envoy AI Gateway external processor send OTLP to the OpenTelemetry
+Collector agent on each node (`deploy/components/opentelemetry-collector`, Service `opentelemetry-collector` with
+`internalTrafficPolicy: Local`); the collector's `traces` pipeline exports to Jaeger (`deploy/components/jaeger`, chart
+4.21.0, Jaeger v2.23.0, in-memory store, Service `jaeger.monitoring.svc:4317`).
+
+What keeps prompts and outputs out of traces:
+- vLLM's `llm_request` span carries timings, token counts, sampling parameters and the request id, never prompt or
+  output text. `--enable-log-requests` stays refused.
+- The AI Gateway (`deploy/components/ai-gateway/values.yaml`, `extProc.extraEnvVars`) sets
+  `AI_GATEWAY_TRACING_SEMCONV=gen_ai`, `OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT=false`,
+  `OPENINFERENCE_HIDE_INPUTS=true`, `OPENINFERENCE_HIDE_OUTPUTS=true`, `OPENINFERENCE_HIDE_EMBEDDINGS_TEXT=true`, and
+  `extProc.enableRedaction: true`.
+- The collector's `attributes/no-prompts` processor deletes the content attributes of both conventions
+  (`gen_ai.prompt`, `gen_ai.completion`, `gen_ai.input.messages`, `gen_ai.output.messages`,
+  `gen_ai.system_instructions`, `llm.prompts`, `input.value`, `output.value`, `llm.input_messages.*`,
+  `llm.output_messages.*`) before any exporter, as a second line if a sender is misconfigured.
+- NeMo Guardrails never runs with `--verbose` (it logs prompts).
+
+`api/tests/test_tracing_prompt_safety.py` fails if any of these changes, if anything but the collector exports to
+Jaeger, or if any file under `deploy/` opts into message capture.
+
+## NeMo Guardrails
+
+`deploy/components/nemo-guardrails` runs the NeMo Guardrails server (pip `nemoguardrails[server]==0.25.0`, image built
+from `image/Dockerfile` in CI and pushed to `harbor.platform.example/inference/nemo-guardrails:0.25.0` by the deploy
+workflow) in `envoy-ai-gateway-system`: a Deployment, a Service on 8000 and the ConfigMap `nemo-guardrails-configs`,
+which is the API's `render_config` output for the standard rails under the id `config_id(cfg)`
+(`"rails-" + sha256(config.yml)[:16]`, also returned by `GET /v1/gateway/config`). Usage statistics and the chat UI are
+off.
+
+The API's guardrails adapter (`api/app/adapters/guardrails.py`) is chosen by `GUARDRAILS_ADAPTER`: `mock` (default,
+the in-process checks) or `nemo`, which posts `{"model", "messages", "guardrails": {"config_id", "rail_types"}}` to
+`NEMO_GUARDRAILS_URL/v1/checks` for each active stage and maps `blocked` to a refusal. It fails closed: an error or
+timeout from the server blocks the request. Only the verdict and rail name are stored, never the text.
+`api/tests/test_nemo_guardrails.py` runs it against a fake HTTP server.
+
+## Deployment profiles
+
+`deploy/argocd/platform-apps/values.yaml` `profile` (default `shared`) adds
+`deploy/environments/profiles/<profile>/values/<component>.yaml` to each component's value files, after the base and
+before the environment, and labels each Application `platform.example/profile`.
+
+| Profile | What changes |
+|---|---|
+| `shared` | Nothing: the catalogue as it is. Tenants share clusters; isolation is namespaces, quotas and network policies. |
+| `dedicated` | `profile.yaml` sends tenant workloads to clusters labelled `platform.example/tenancy: dedicated`. A tenant gets either its own cluster or a virtual cluster: vCluster `0.38.0` (component `vcluster`, values with resource quota, limit range, network policy, telemetry off). Kamaji (hosted control planes) is documented as the alternative but not pinned: its open-source project publishes edge builds only. |
+| `airgapped` | Every chart from `harbor.platform.example/chart-mirror`, every image from `harbor.platform.example/...`, Git from the internal Git server. `airgapped/zarf.yaml` (Zarf v1.1.0 package schema) lists the 30 charts and 13 images to carry across; `zarf package mirror-resources --no-img-checksum` pushes them to Harbor. |
+
+`scripts/check-airgapped.py` fails when the airgapped profile, the merged component values, the path manifests, the
+`vllm-endpoint` values or a rendered Application set refer to a public registry or chart repository, or when
+`zarf.yaml` misses an image or chart; `--write` regenerates the generated parts. `scripts/validate-deploy.sh` renders
+the three profiles and runs it on the airgapped render.
+
+Orders (`POST /internal/platform/orders`) take `tenancy` (`shared` | `dedicated`) and `connectivity` (`connected` |
+`airgapped`) and record the resulting `deployment_profile` in the order detail (no new columns);
+`test_order_records_the_deployment_profile_per_tenant` checks it per organisation.
+
+## Time per output token in the console
+
+The deployment page shows "Time per output token" (p50, with p95) next to TTFT. It is the engine's own
+`vllm:inter_token_latency_seconds` histogram read through the telemetry adapter (`token_latency`, mock values by
+default; Prometheus `histogram_quantile` over the deployment's namespace and served model name). The console counts no
+tokens and prices nothing from it. NIM and serverless deployments show "–".
+
+## Pin upgrades (2026-12-09)
+
+Each was checked against its upstream tag (chart `values.yaml` and CRDs fetched; images checked on Docker Hub or GHCR).
+
+| Component | Before | Now | Source |
+|---|---|---|---|
+| Envoy Gateway | v1.6.0 | v1.10.0 | Docker Hub `envoyproxy/gateway:v1.10.0` |
+| Envoy AI Gateway (+ CRDs) | v0.4.0 | v1.3.0 | Docker Hub `envoyproxy/ai-gateway-controller` / `-extproc:v1.3.0` |
+| OpenTelemetry Collector chart | 0.125.0 | 0.184.3 (collector-k8s 0.166.0; new component names) | chart tag, Docker Hub |
+| Loki | grafana/helm-charts 6.30.1 | grafana-community/helm-charts `loki-21.6.6` (Loki 3.7.11) | chart tag, Docker Hub |
+| kube-prometheus-stack, DCGM exporter, network operator, KEDA, LWS, KServe, keycloakx, MLflow | 72.6.2, 4.1.3, 25.4.0, 2.17.1, 0.6.2, v0.15.2, 7.0.1, 1.3.0 | 94.6.0, 4.10.0, 26.10.0, 2.21.1, v1.1.0, v0.21.0 (chart `kserve-resources`), 7.4.0, 1.11.7 | `deploy/tests/upstream-chart-sources.txt`, `crd-sources.txt` |
+| Jaeger | new | chart 4.21.0, Jaeger 2.23.0 | Docker Hub `jaegertracing/jaeger:2.23.0` |
+| vCluster | new | 0.38.0 | Go module tag, `ghcr.io/loft-sh/vcluster-oss:0.38.0`; the chart repository was not reachable, so the chart version is unverified |
+
+Left as they were, because the migration could not be verified:
+- **GPU operator** v25.3.0: the v26.7.3 tag's `Chart.yaml` reads `v1.0.0-devel` and NGC was not reachable.
+- **Kueue** 0.12.2: 0.21.0 serves only `v1beta2`; our objects are `v1beta1`.
+- **Slinky slurm-operator** 0.3.0: 1.3.0 needs Slurm 25.11 and our adapter speaks slurmrestd v0.0.40.
+- **llm-d Router** `llm-d-inference-scheduler:v0.3.0`: v1.1.0 changes the EPP config API version and scorer
+  parameters, and the scorers we use are not documented for it.
+
 ## Parity between the chart and the console
 
 `scripts/check-serving-parity.sh` (needs Helm; part of `scripts/validate-deploy.sh`):
-1. runs the wizard's planner for six representative plans in `api/tests/serving_scenarios.py` (8B on one H100; 70B at
-   FP8 with tensor parallel 2; 405B multi-node; a LoRA version with several adapters; an llm-d pool; scale to zero),
+1. runs the wizard's planner for seven representative plans in `api/tests/serving_scenarios.py` (8B on one H100; 70B
+   at FP8 with tensor parallel 2; 405B multi-node; a LoRA version with several adapters; an llm-d pool; scale to zero;
+   8B with EAGLE-3 speculative decoding),
    renders the chart with `helm template` and compares values and objects with the golden files in
    `api/tests/fixtures/serving/` (`--update` rewrites them);
-2. compares the Python renderer with `helm template` for those six and for every per-model template in
+2. compares the Python renderer with `helm template` for those seven and for every per-model template in
    `deploy/charts/vllm-endpoint/values/`;
 3. when Node is there, compares the in-browser copy (`web/artifact/check/serving-parity.mjs`) with the API.
 

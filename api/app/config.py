@@ -16,6 +16,11 @@ REGISTRY_ADAPTER = os.getenv("REGISTRY_ADAPTER", "mock")  # mock | mlflow
 MLFLOW_TRACKING_URI = os.getenv("MLFLOW_TRACKING_URI", "http://localhost:5000")
 SERVING_ADAPTER = os.getenv("SERVING_ADAPTER", "mock")  # mock | kserve | rafay
 GATEWAY_ADAPTER = os.getenv("GATEWAY_ADAPTER", "mock")  # mock | litellm | rafay
+# Guardrail checks (adapters/guardrails.py): mock, or nemo = the NeMo Guardrails server (deploy/components/nemo-guardrails).
+GUARDRAILS_ADAPTER = os.getenv("GUARDRAILS_ADAPTER", "mock")  # mock | nemo
+NEMO_GUARDRAILS_URL = os.getenv("NEMO_GUARDRAILS_URL", "http://nemo-guardrails.envoy-ai-gateway-system.svc:8000")
+# The `model` field the checks API requires; the rails themselves call the safety NIMs named in config.yml.
+NEMO_GUARDRAILS_MODEL = os.getenv("NEMO_GUARDRAILS_MODEL", "guardrails-check")
 GATEWAY_URL = os.getenv("GATEWAY_URL", "http://localhost:4000/v1")  # OpenAI-compatible base URL customers call
 STORAGE_ADAPTER = os.getenv("STORAGE_ADAPTER", "mock")    # mock | s3
 DATASET_BUCKET = os.getenv("DATASET_BUCKET", "console-datasets")
@@ -172,8 +177,12 @@ VLLM_VERSION = "v0.35.0"
 VLLM_IMAGE_REPOSITORY = "harbor.platform.example/inference/vllm-openai"   # Harbor mirror of docker.io/vllm/vllm-openai
 VLLM_IMAGE = f"{VLLM_IMAGE_REPOSITORY}:{VLLM_VERSION}"
 VLLM_PUBLIC_IMAGE = f"docker.io/vllm/vllm-openai:{VLLM_VERSION}"           # bare metal: the customer's servers pull it
-VLLM_CHART_VERSION = "0.2.0"                                               # deploy/charts/vllm-endpoint/Chart.yaml version
+VLLM_CHART_VERSION = "0.3.0"                                               # deploy/charts/vllm-endpoint/Chart.yaml version
 VLLM_CHART_REPOSITORY = "harbor.platform.example/charts"                   # OCI repository the deploy workflow pushes it to
+# SGLang, the chart's second engine (engine.runtime: sglang): the release the chart's sglang.image pins (Docker Hub
+# lmsysorg/sglang:v1.0.0, mirrored into Harbor). Checked by the same test as the vLLM pin.
+SGLANG_VERSION = "v1.0.0"
+SGLANG_IMAGE_REPOSITORY = "harbor.platform.example/inference/sglang"
 # The Argo CD that installs tenant endpoints: its namespace and the AppProject deploy/argocd/platform-apps makes for them.
 ARGOCD_NAMESPACE = os.getenv("ARGOCD_NAMESPACE", "argocd")
 ARGOCD_ENDPOINT_PROJECT = os.getenv("ARGOCD_ENDPOINT_PROJECT", "tenant-endpoints-dev")

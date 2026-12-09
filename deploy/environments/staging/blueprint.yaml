@@ -19,6 +19,7 @@ enabled:
   - kube-prometheus-stack
   - loki
   - opentelemetry-collector
+  - jaeger
   - platform-dashboards
   - envoy-gateway
   - harbor
@@ -32,6 +33,7 @@ enabled:
   - argo-rollouts
   - ai-gateway-crds
   - ai-gateway
+  - nemo-guardrails
   - kserve-crd
   - kserve
   - inference-reference

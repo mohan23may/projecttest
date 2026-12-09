@@ -1,0 +1,10 @@
+# Deployment profile `shared` (today's platform): one multi-tenant platform per environment. Tenants share the
+# clusters' control planes and are separated by namespace, Kyverno policies (F.7), quotas and the organisation_id on
+# every console query; dedicated-tier endpoints get reserved GPUs inside the shared cluster.
+#
+# A profile is a second values file for deploy/argocd/platform-apps, after the environment's blueprint:
+#   helm template platform-dev deploy/argocd/platform-apps -f deploy/environments/dev/blueprint.yaml \
+#     -f deploy/environments/profiles/shared/profile.yaml
+# (deploy/argocd/root/root-apps.yaml does the same). Its values/<component>.yaml files, if any, sit between a
+# component's shared values and the environment's override in every Application of the profile.
+profile: shared

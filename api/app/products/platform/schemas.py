@@ -52,6 +52,11 @@ class OrderIn(BaseModel):
     skus: list[str] = []
     services: list[str] = []        # extra service keys sold with the order (e.g. inference, models)
     sovereign: bool = False
+    # The deployment profile the tenant's platform runs (deploy/environments/profiles, docs/SERVING.md): shared
+    # (multi-tenant clusters) or dedicated (a cluster or vCluster of its own); connected or airgapped (Harbor mirror,
+    # no internet). Recorded on the order; provisioning reads it through the orchestration adapter like any order.
+    tenancy: str = Field(default="shared", pattern="^(shared|dedicated)$")
+    connectivity: str = Field(default="connected", pattern="^(connected|airgapped)$")
 
 
 class PurchaseIn(BaseModel):

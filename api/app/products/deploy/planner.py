@@ -68,8 +68,23 @@ def replica_tokens_per_second(active_b: float, gpu: str, tp: int) -> float:
     return 2500.0 * (8.0 / max(active_b, 0.5)) ** 0.8 * GPU_SPEED[gpu] * (0.8 * tp if tp > 1 else 1.0)
 
 
-def plan(*, source: dict, tier: str, load: dict, org_id: str, gpu_type: str | None, precision: str | None) -> dict:
-    """source: {kind, id, name, params_b, active_params_b, task, serverless_name}."""
+SPECULATIVE_METHODS = ("ngram", "eagle3", "mtp")
+
+
+def speculative_note(spec: dict) -> str:
+    how = {"ngram": "n-gram lookup in the prompt (no draft model)", "eagle3": f"an EAGLE-3 draft head ({spec.get('draft_model')})",
+           "mtp": "the model's own multi-token-prediction layers"}[spec["method"]]
+    return (f"Speculative decoding: {how}, {spec['num_speculative_tokens']} tokens proposed per step. It lowers time per output "
+            "token when drafts are accepted and costs some throughput when they are not; the GPU count and price do not "
+            "change. Measure the acceptance rate (vllm:spec_decode_* metrics) before go-live.")
+
+
+def plan(*, source: dict, tier: str, load: dict, org_id: str, gpu_type: str | None, precision: str | None,
+         speculative: dict | None = None) -> dict:
+    """source: {kind, id, name, params_b, active_params_b, task, serverless_name}. speculative: {method,
+    num_speculative_tokens, draft_model} for a dedicated vLLM deployment (chart engine.speculative)."""
+    if speculative and (tier != "dedicated" or source.get("engine", "vllm") != "vllm"):
+        raise ValueError("Speculative decoding is offered on the dedicated tier with vLLM only")
     billing = get_billing()
     params, active, task = source["params_b"], source.get("active_params_b") or source["params_b"], source["task"]
     rpm, p_tok, o_tok = load.get("requests_per_minute", 60), load.get("prompt_tokens", 500), load.get("output_tokens", 200)
@@ -137,7 +152,13 @@ def plan(*, source: dict, tier: str, load: dict, org_id: str, gpu_type: str | No
     layout = f"tensor parallel {tp}" + (f" x pipeline parallel {nodes}" if nodes > 1 else "")
     notes.append(f"Weights at {prec.upper()}: about {params * BYTES[prec]:.0f} GB, so {layout} on {gpu} "
                  f"({GPU_MEMORY_GB[gpu]} GB each). Estimate: confirm with the engine's profile list before go-live.")
+    out_spec = None
+    if speculative:
+        out_spec = {"method": speculative["method"], "num_speculative_tokens": speculative.get("num_speculative_tokens") or 3,
+                    "draft_model": speculative.get("draft_model") if speculative["method"] != "ngram" else None}
+        notes.append(speculative_note(out_spec))
     return {"tier": tier, "engine": source.get("engine", "vllm"), "gpu_type": gpu, "gpu_count": gpus, "tensor_parallel": tp,
+            **({"speculative": out_spec} if out_spec else {}),
             "pipeline_parallel": nodes, "nodes_per_replica": nodes, "gpus_per_replica": tp * nodes, "replicas": replicas, "precision": prec, "monthly_cost": str(Decimal(cost).quantize(Decimal("0.01"))),
             "currency": price.currency, "price_basis": basis, "throughput_tokens_per_second": round(per_replica * replicas),
             "notes": notes}

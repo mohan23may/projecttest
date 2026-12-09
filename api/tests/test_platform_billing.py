@@ -18,7 +18,7 @@ from app.db import SessionLocal
 from app.products.platform import adapters as pa, models as pm, reconciliation
 
 from .conftest import ADMIN, DEV, OTHER
-from .platform_util import OPERATOR, bank_project, clock, err, get_cluster, make_cluster, new_project, order, q  # noqa: F401
+from .platform_util import OPERATOR, as_user, bank_project, clock, err, get_cluster, make_cluster, new_project, order, q  # noqa: F401
 
 DAY = {"day": "2026-12-07"}
 PERIOD = {"from": "2026-12-07T00:00:00Z", "to": "2026-12-08T00:00:00Z"}
@@ -57,6 +57,27 @@ def test_order_creates_tenant_with_one_id_in_both_systems(client):              
                                                              "skus": ["nope"]}, headers=OPERATOR).status_code == 422
     assert client.post("/v1/internal/platform/orders", json={}, headers=ADMIN).status_code == 403
     assert client.get(f"/v1/internal/platform/orders/{o['id']}", headers=OPERATOR).json()["order_ref"] == "ord-001"
+
+
+def test_order_records_the_deployment_profile_per_tenant(client):                                   # profiles
+    """tenancy and connectivity are kept on the order; each tenant sees only its own orders (E3)."""
+    base = {"customer_name": "Contoso Air", "admin_email": "admin@contoso.test", "skus": ["k8s-h200-node"]}
+    r = client.post("/v1/internal/platform/orders", headers=OPERATOR,
+                    json={**base, "order_ref": "ord-contoso", "tenancy": "dedicated", "connectivity": "airgapped"})
+    assert r.status_code == 201, r.text
+    d = r.json()["detail"]
+    assert (d["tenancy"], d["connectivity"], d["deployment_profile"]) == ("dedicated", "airgapped", "airgapped")
+    shared, other = order(client, "Fabrikam Labs")
+    assert (shared["detail"]["tenancy"], shared["detail"]["connectivity"], shared["detail"]["deployment_profile"]) == \
+        ("shared", "connected", "shared")
+    contoso = as_user("admin@contoso.test")
+    mine = client.get("/v1/platform/orders", headers=contoso).json()["items"]
+    assert [o["order_ref"] for o in mine] == ["ord-contoso"] and mine[0]["detail"]["tenancy"] == "dedicated"
+    theirs = client.get("/v1/platform/orders", headers=other).json()["items"]
+    assert [o["order_ref"] for o in theirs] == ["ord-fabrikam"] and theirs[0]["detail"]["connectivity"] == "connected"
+    for bad in ({"tenancy": "hybrid"}, {"connectivity": "offline"}):
+        r = client.post("/v1/internal/platform/orders", headers=OPERATOR, json={**base, "order_ref": "ord-bad", **bad})
+        assert r.status_code == 422, bad
 
 
 def test_thin_slice_tenant_cluster_endpoint_ledger(client, clock):                                 # E2 (F.8)

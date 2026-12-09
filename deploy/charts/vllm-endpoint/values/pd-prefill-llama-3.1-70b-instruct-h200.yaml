@@ -1,0 +1,33 @@
+# Prefill/decode disaggregation, prefill side (untested on hardware): Llama 3.1 70B Instruct at FP8 on 2 H200.
+# Installed together with pd-decode-llama-3.1-70b-instruct-h200.yaml; both join the llm-d InferencePool, which sends
+# each request's prefill here and its decode to the decode release. The KV cache moves over RDMA with NIXL.
+model:
+  servedName: llama-3.1-70b-instruct
+  uri: s3://models/meta-llama/Llama-3.1-70B-Instruct
+gpu:
+  product: NVIDIA-H200
+  count: 2
+resources:
+  limits: {memory: 96Gi}
+  requests: {cpu: "16", memory: 64Gi}
+engine:
+  tensorParallelSize: 2
+  maxModelLen: 32768
+  gpuMemoryUtilization: 0.92
+  quantization: fp8
+  kvCacheDtype: fp8
+streamer:
+  enabled: true
+autoscaling:
+  minReplicas: 1
+  maxReplicas: 4
+gateway:
+  backend: inferencePool
+  inferencePoolName: reference-llama-70b-pd
+podLabels:
+  llm-d.ai/inference-pool: reference-llama-70b-pd
+disaggregation:
+  enabled: true
+  role: prefill
+  rdma:
+    enabled: true

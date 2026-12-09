@@ -1,0 +1,23 @@
+# Second engine: Llama 3.1 8B Instruct on one H100 80GB served by SGLang v1.0.0 (engine.runtime: sglang) instead of
+# vLLM. Same Service, route, PodMonitor and autoscaling; the ScaledObject reads SGLang's queue and TTFT metrics.
+# SGLang reads weights from the read-only model PVC (the Run:ai streamer is a vLLM load format).
+model:
+  servedName: llama-3.1-8b-instruct-sglang
+  uri: /models/meta-llama/Llama-3.1-8B-Instruct
+storage:
+  pvc: model-store
+gpu:
+  product: NVIDIA-H100-80GB-HBM3
+  count: 1
+engine:
+  runtime: sglang
+  tensorParallelSize: 1
+  maxModelLen: 32768
+  gpuMemoryUtilization: 0.88
+  maxNumSeqs: 256
+  kvCacheDtype: fp8
+autoscaling:
+  minReplicas: 1
+  maxReplicas: 8
+  waitingRequestsPerReplica: 16
+  ttftP95Seconds: 1.0
