@@ -22,15 +22,19 @@ bare metal as a service (`api/app/products/baremetal`), the platform (`.../platf
 AI workloads (`.../workloads`), the console screens (`web/`), infrastructure as code (`deploy/`, `infra/`), the CI/CD
 pipeline (`.github/workflows/`), performance tests (`perf/`) and the developer platform. `docs/PROGRAMME-STATUS.md`
 says, per work package, what is built, how it is tested here and what waits for hardware or partner access.
-**Demo video:** `docs/video/journey-demo.mp4` (about 5 minutes, narrated; script and timings in
-`docs/video/journey-demo.md`) follows Harbour Bank through the redesigned console: journeys and the Guide, fine-tuning,
-the deployment wizard's four tiers, the AI gateway (overview, keys and policies, service tiers, guardrails), the
-playground, the model library, an llm-d shared fleet, bare metal, workloads and usage. `docs/TEST-SCENARIO.md` section
-D3 lists the steps.
+**Demo video:** `docs/video/training-inference-cloud.mp4` (about 7 minutes, narrated; script and timings in
+`docs/video/training-inference-cloud.md`) shows the console's training and inference capabilities under the
+programme's two product lines, recorded on the in-browser build with its simulated back ends: training (fine-tune
+objectives and methods, a DPO run with its evaluation, a GRPO run, promotion, weights import, training templates and
+Kueue queues), the inference platform (model library, deployment tiers and an H200 plan, autoscaling, multi-LoRA, the
+AI gateway, guardrails, the playground, token economics) and the virtual cloud (managed Kubernetes and Slurm clusters,
+fractional GPU instances, bare metal, GPU utilisation, quotas and reservations, regions and sovereignty, marketplace,
+confidential AI, usage and billing).
 
-Earlier versions, recorded on the previous console: `docs/video/narrated-demo.mp4` (narrated, account to invoice; script
-in `docs/video/narrated-demo.md`), `docs/video/platform-walkthrough.mp4` and `docs/video/full-app-walkthrough.mp4`
-(console screens; section D2).
+Earlier versions: `docs/video/journey-demo.mp4` (narrated, the journeys through the redesigned console; script in
+`docs/video/journey-demo.md`, steps in `docs/TEST-SCENARIO.md` section D3); recorded on the previous console,
+`docs/video/narrated-demo.mp4` (narrated, account to invoice; script in `docs/video/narrated-demo.md`),
+`docs/video/platform-walkthrough.mp4` and `docs/video/full-app-walkthrough.mp4` (console screens; section D2).
 
 ## What is here (phases 0 to 5a of the spec, and the web console)
 
