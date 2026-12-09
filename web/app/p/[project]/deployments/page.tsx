@@ -117,7 +117,11 @@ function Wizard() {
     } catch (e) { setCreateErr(e); }
     finally { setBusy(false); }
   };
-  const canNext = [!!id, !!tier, !!plan || notBuilt(planErr), !!name][step];
+  // An open model outside the library has no registry version yet: say so at the first step, before the wizard.
+  const unregistered = kind === "hf" && !!id && !cat.loading && !(cat.data?.items ?? []).some((c) => c.source_repo.toLowerCase() === id.toLowerCase());
+  const canNext = [!!id && !unregistered, !!tier, !!plan || notBuilt(planErr), !!name][step];
+  // A link that names an unregistered model starts at the source step, where the check and its way out are shown.
+  useEffect(() => { if (unregistered && step > 0) setStep(0); }, [unregistered, step]);
   const createAllowed = can(["inference", "serverless"], "create");
 
   if (created) return (
@@ -164,6 +168,9 @@ function Wizard() {
                     </select>
                   </Field>
                 )}
+                {unregistered && <div className="mt-3" data-testid="deploy-register-first"><Note tone="warn">Not in the model library: register it before you deploy.
+                  <span className="ml-2"><LinkButton variant="secondary" href={`/p/${project.id}/registry?tab=onboarding`}>Register this model</LinkButton></span></Note></div>}
+                {kind === "hf" && id && !unregistered && <p className="mt-2 text-xs text-muted" data-testid="deploy-library-version">Deploys the library&apos;s approved registry version.</p>}
                 {kind === "model_version" && !versions.length && !models.loading && <p className="mt-2 text-[13px] text-muted">No versions yet. <Link className="font-medium text-accent hover:underline" href={`/p/${project.id}/journey/fine-tune`}>Fine-tune a model</Link> first.</p>}
               </div>
             </>

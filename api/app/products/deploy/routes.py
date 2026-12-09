@@ -115,9 +115,20 @@ def resolve_source(db: Session, project: models.Project, s: SourceIn) -> tuple[d
                  "tiers": planner.tiers_for(serverless or "", "chat")}, version)
     if not re.fullmatch(r"[\w.-]+/[\w.-]+", s.id):
         perm.deny("invalid_request", "A Hugging Face source is <organisation>/<repository>", 422)
+    # An open model from the library (the catalogue's licence-checked models) already has an approved version in the
+    # model registry: the deployment serves that version, so nothing has to be registered first.
+    library = library_name(s.id)
+    version = _catalogue_version(db, library) if library else None
     return ({"kind": "hf", "id": s.id, "name": s.id.split("/")[1].lower(), "task": "chat", "model_ref": s.id,
              "params_b": _params_from(s.id), "active_params_b": None, "engine": "vllm", "serverless_name": None,
-             "tiers": ["dedicated", "shared", "bare_metal"]}, None)
+             "tiers": ["dedicated", "shared", "bare_metal"], "library_model": library,
+             "model_version_id": version.id if version else None}, version)
+
+
+def library_name(repo: str) -> str | None:
+    """The library (catalogue) model whose Hugging Face repository this is, if any."""
+    from ..inference.catalogue import CATALOGUE_PROVENANCE
+    return next((n for n, p in CATALOGUE_PROVENANCE.items() if p["source_repo"].lower() == repo.lower()), None)
 
 
 def _namespace(db: Session, project: models.Project) -> str:
@@ -217,9 +228,9 @@ def create_deployment(body: CreateIn, project_id: str | None = None, user=Depend
             Deployment.name == body.name, Deployment.status != "deleted")):
         perm.deny("already_exists", "A deployment with this name exists in the project", 409)
     source, p, version = _plan(db, project, body, body.name)
-    if source["kind"] == "hf" and body.tier != "bare_metal":
-        perm.deny("register_first", "Register the Hugging Face model in the model registry first (Model registry, Onboarding); "
-                  "then deploy the registered version", 422)
+    if source["kind"] == "hf" and body.tier != "bare_metal" and version is None:
+        perm.deny("register_first", f"{source['id']} is not in the model library. Register it in the model registry first "
+                  "(Model registry, Onboarding); then deploy the registered version", 422)
     plan = {k: v for k, v in p.items() if k not in ("manifests", "serving")}
     d = Deployment(organisation_id=project.organisation_id, project_id=project.id, name=body.name, tier=body.tier,
                    source=source, plan=plan, created_by=user.email)
@@ -253,6 +264,7 @@ def create_deployment(body: CreateIn, project_id: str | None = None, user=Depend
     db.add(d)
     db.flush()
     audit(db, user, "deployment.create", d.id, {"after": {"name": d.name, "tier": d.tier, "source": source["id"],
+                                                          "model_version_id": version.id if version is not None else None,
                                                           "gpu_type": plan["gpu_type"], "gpu_count": plan["gpu_count"]}})
     db.commit()
     return deployment_out(db, d)

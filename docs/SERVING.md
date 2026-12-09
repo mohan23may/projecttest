@@ -171,6 +171,14 @@ Left as they were, because the migration could not be verified:
 - **llm-d Router** `llm-d-inference-scheduler:v0.3.0`: v1.1.0 changes the EPP config API version and scorer
   parameters, and the scorers we use are not documented for it.
 
+## Deploying an open model
+
+An open model (`source.kind` `hf`) whose repository is in the model library deploys from the library's approved
+registry version: the plan and the deployment carry `library_model` and `model_version_id`, and the audit record names
+the version. Only a repository outside the library is refused with `register_first`, and the console says so at the
+wizard's first step ("Not in the model library", with **Register this model**), before the rest of the wizard is
+filled in.
+
 ## Parity between the chart and the console
 
 `scripts/check-serving-parity.sh` (needs Helm; part of `scripts/validate-deploy.sh`):

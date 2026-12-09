@@ -4,7 +4,7 @@
 import * as A from "./adapters";
 import { def, deny, int, iso, obj, opt, round, Router, Row, str, uuid } from "./core";
 import { keyNames, records, summarise } from "./analytics";
-import { checkDeployable, SERVERLESS } from "./infcatalogue";
+import { CATALOGUE_PROVENANCE, checkDeployable, SERVERLESS } from "./infcatalogue";
 import * as P from "./perm";
 import * as Sv from "./services";
 import { byId, find, insert, where } from "./state";
@@ -552,8 +552,16 @@ function resolveSource(project: Row, s: Row): [Row, Row | undefined] {
       serverless_name: serverless, tiers: tiersFor(serverless || "", "chat") }, version];
   }
   if (!/^[\w.-]+\/[\w.-]+$/.test(s.id)) deny("invalid_request", "A Hugging Face source is <organisation>/<repository>", 422);
+  // An open model from the library already has an approved version in the model registry: the deployment serves it.
+  const library = libraryName(s.id);
+  const version = library ? catalogueVersion(library) : undefined;
   return [{ kind: "hf", id: s.id, name: s.id.split("/")[1].toLowerCase(), task: "chat", model_ref: s.id, params_b: paramsFrom(s.id),
-    active_params_b: null, engine: "vllm", serverless_name: null, tiers: ["dedicated", "shared", "bare_metal"] }, undefined];
+    active_params_b: null, engine: "vllm", serverless_name: null, tiers: ["dedicated", "shared", "bare_metal"], library_model: library,
+    model_version_id: version ? version.id : null }, version];
+}
+
+export function libraryName(repo: string): string | null {
+  return Object.entries(CATALOGUE_PROVENANCE).find(([, p]) => p.source_repo.toLowerCase() === repo.toLowerCase())?.[0] ?? null;
 }
 
 const namespaceOf = (project: Row) => find("project_clusters", (pc) => pc.project_id === project.id)?.namespace || slug(project.name);
@@ -663,9 +671,9 @@ export function register(R: Router) {
     if (where("deployments", (d) => d.organisation_id === project.organisation_id && d.project_id === project.id && d.name === body.name &&
       d.status !== "deleted").length) deny("already_exists", "A deployment with this name exists in the project", 409);
     const [source, p, version] = makePlan(project, body, body.name);
-    if (source.kind === "hf" && body.tier !== "bare_metal")
-      deny("register_first", "Register the Hugging Face model in the model registry first (Model registry, Onboarding); " +
-        "then deploy the registered version", 422);
+    if (source.kind === "hf" && body.tier !== "bare_metal" && !version)
+      deny("register_first", `${source.id} is not in the model library. Register it in the model registry first ` +
+        "(Model registry, Onboarding); then deploy the registered version", 422);
     const { manifests: _m, serving: _s, ...planOut } = p; void _m; void _s;
     const d: Row = { id: uuid(), organisation_id: project.organisation_id, project_id: project.id, name: body.name, tier: body.tier,
       source, plan: planOut, endpoint_id: null, allocation_id: null, status: "provisioning", created_by: user.email, created_at: stamp(), deleted_at: null };
@@ -692,7 +700,8 @@ export function register(R: Router) {
       d.endpoint_id = endpoint.id; d.status = endpoint.status;
     }
     insert("deployments", d);
-    P.audit(user, "deployment.create", d.id, { after: { name: d.name, tier: d.tier, source: source.id, gpu_type: planOut.gpu_type,
+    P.audit(user, "deployment.create", d.id, { after: { name: d.name, tier: d.tier, source: source.id,
+      model_version_id: version ? version.id : null, gpu_type: planOut.gpu_type,
       gpu_count: planOut.gpu_count } });
     return deploymentOut(d);
   }, 201);

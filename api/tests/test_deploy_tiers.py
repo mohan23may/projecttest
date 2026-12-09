@@ -63,7 +63,7 @@ def test_bare_metal_needs_servers(client, project):
     assert r.status_code == 409 and r.json()["error"]["code"] == "no_bare_metal"
 
 
-def test_hf_source_plans_but_must_be_registered(client, project):
+def test_hf_source_from_the_library_deploys_its_registry_version(client, project):
     body = {"source": {"kind": "hf", "id": "Qwen/Qwen2.5-7B-Instruct"}, "tier": "dedicated"}
     p = client.post("/v1/deployments/plan", params=q(project), json=body, headers=ADMIN)
     assert p.status_code == 200, p.text
@@ -71,8 +71,28 @@ def test_hf_source_plans_but_must_be_registered(client, project):
     assert kinds[:3] == [("Application", "gitops"), ("Values", "gitops"), ("Deployment", "chart")], kinds
     assert "--tensor-parallel-size=1" in p.json()["manifests"][2]["yaml"]
     assert p.json()["serving"]["values"]["model"] == {"servedName": "qwen2-5-7b-instruct", "uri": "Qwen/Qwen2.5-7B-Instruct"}
+    # An open model from the library deploys straight away: it serves the library's approved registry version.
     r = client.post("/v1/deployments", params=q(project), json={**body, "name": "qwen"}, headers=ADMIN)
+    assert r.status_code == 201, r.text
+    ep = client.get(f"/v1/endpoints/{r.json()['endpoint_id']}", params=q(project), headers=ADMIN).json()
+    models = client.get("/v1/models", params={**q(project), "source": "catalogue", "limit": 100}, headers=ADMIN).json()["items"]
+    qwen = next(m for m in models if m["name"] == "qwen2.5-7b-instruct")["latest_version"]["id"]
+    assert [x["model_version_id"] for x in ep["routes"]] == [qwen]
+    from app import models as m
+    from app.db import SessionLocal
+    with SessionLocal() as s:
+        created = s.query(m.AuditLog).filter_by(action="deployment.create", target=r.json()["id"]).one()
+    assert created.detail["after"]["model_version_id"] == qwen and created.actor == "admin@harbourbank.test"
+
+
+def test_hf_source_outside_the_library_must_be_registered(client, project):
+    body = {"source": {"kind": "hf", "id": "acme-labs/custom-chat-7b"}, "tier": "dedicated", "name": "custom"}
+    r = client.post("/v1/deployments", params=q(project), json=body, headers=ADMIN)
     assert r.status_code == 422 and r.json()["error"]["code"] == "register_first"
+    assert "not in the model library" in r.json()["error"]["message"]
+    # The plan still works: sizing does not need the registry.
+    assert client.post("/v1/deployments/plan", params=q(project), json={k: v for k, v in body.items() if k != "name"},
+                       headers=ADMIN).status_code == 200
 
 
 def test_deployments_tenant_isolation(client, project):
