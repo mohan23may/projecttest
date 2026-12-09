@@ -102,7 +102,7 @@ export function endpointOut(e: Row) {
   const routes = Sv.routesOf(e).map((r) => {
     const v = byId("model_versions", r.model_version_id)!;
     const m = byId("models", v.model_id)!;
-    return { model_version_id: v.id, model_id: m.id, model_name: m.name, version: v.version, kind: v.kind, traffic_percent: r.traffic_percent,
+    return { model_version_id: v.id, model_id: m.id, model_name: m.name, base_model: m.base_model ?? null, version: v.version, kind: v.kind, traffic_percent: r.traffic_percent,
       role: canary && v.id === canary.canary_version_id ? "canary" : "stable" };
   });
   return { id: e.id, project_id: e.project_id, name: e.name, type: e.type, gpu_type: e.gpu_type, gpus_per_replica: e.gpus_per_replica,

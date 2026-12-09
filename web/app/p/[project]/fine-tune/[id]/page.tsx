@@ -130,7 +130,8 @@ function Checkpoints({ f, items, canCreate, onDone }: { f: FineTuneDetail; items
   const lora = (f.spec?.method ?? f.method) === "lora";
   const resumable = ["failed", "cancelled"].includes(f.training_job.status);
   const candidates = (endpoints.data?.items ?? []).filter((e) => e.status !== "deleted" && e.type === "dedicated");
-  const forBase = candidates.filter((e) => e.model === f.base_model);
+  // An endpoint serves the base when its stable route's model has the same base (what the API checks before a hot load).
+  const forBase = candidates.filter((e) => (e.routes ?? []).some((r) => r.kind !== "lora" && (r.base_model === f.base_model || r.model_name === f.base_model)));
   const choices = lora ? (forBase.length ? forBase : candidates) : candidates;
   if (!items) return <Loading rows={2} />;
   if (!items.length) return <Empty>No checkpoints yet.</Empty>;

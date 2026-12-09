@@ -55,6 +55,12 @@ def test_catalogue_model_deploys_and_playground_replies(client, project, live): 
     assert ("publish_endpoint", live["id"], "demo-prod/chat") in gw.get_gateway().calls
 
 
+def test_routes_name_the_base_model_a_lora_adapter_must_match(client, project, live):
+    # The console picks a LoRA target by this field; endpoint.model is the gateway name, never the base's repo id.
+    (route,) = live["routes"]
+    assert route["base_model"] == "meta-llama/Llama-3.1-8B-Instruct" != live["model"]
+
+
 def test_deploying_a_catalogue_model_does_not_change_its_shared_stage(client, project, live):
     assert catalogue_version(client, project)["stage"] == "approved"
 

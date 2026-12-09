@@ -76,7 +76,7 @@ export type Version = { id: string; version: number; stage: string; kind: string
   created_by: string; registry_version: number };
 export type Model = { id: string; name: string; source: string; base_model: string | null; description: string | null;
   license: string | null; latest_version: Version | null };
-export type Route = { model_version_id: string; model_name: string; version: number; kind: string; traffic_percent: number;
+export type Route = { model_version_id: string; model_name: string; base_model?: string | null; version: number; kind: string; traffic_percent: number;
   role: "stable" | "canary" };
 export type Endpoint = { id: string; name: string; type: string; gpu_type: string | null; min_replicas: number;
   max_replicas: number; routing: string; status: string; url: string | null; model: string; routes: Route[];

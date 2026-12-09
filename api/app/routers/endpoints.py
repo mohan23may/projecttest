@@ -25,7 +25,7 @@ def endpoint_out(db: Session, e: models.Endpoint) -> dict:
     for r in lifecycle.routes_of(db, e):
         v = db.get(models.ModelVersion, r.model_version_id)
         m = db.get(models.Model, v.model_id)
-        routes.append({"model_version_id": v.id, "model_id": m.id, "model_name": m.name, "version": v.version,
+        routes.append({"model_version_id": v.id, "model_id": m.id, "model_name": m.name, "base_model": m.base_model, "version": v.version,
                        "kind": v.kind, "traffic_percent": r.traffic_percent})
     canary = lifecycle.canary_of(db, e)
     for r in routes:
