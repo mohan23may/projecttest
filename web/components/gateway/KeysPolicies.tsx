@@ -10,6 +10,10 @@ import { Policy, send, ServerlessModel } from "@/lib/platform";
 import { useProject } from "@/lib/project";
 import { useLoad } from "@/lib/useLoad";
 import { Badge, Button, CodeBlock, EmptyState, ErrorBox, Field, inputCls, Loading, MultiSelect, Note, Panel, SideSheet, Table, TextLink } from "@/components/ui";
+import { DraftBanner } from "@/components/Assistant";
+import { useDraft } from "@/lib/assistant";
+
+type AssistantDraft = ReturnType<typeof useDraft>;
 import { Icon } from "@/components/icons";
 
 type Draft = { rpm: string; tpm: string; budget: string; models: string[] };
@@ -37,6 +41,9 @@ export default function KeysPolicies() {
   const [creating, setCreating] = useState(false);
   const [editing, setEditing] = useState<{ key: ApiKey | null } | null>(null);
   const [err, setErr] = useState<unknown>(null);
+  // The assistant's drafts (docs/ASSISTANT.md) open the key or project-policy sheet filled in; their buttons commit.
+  const keyDraft = useDraft("api-key", () => setCreating(true));
+  const policyDraft = useDraft("policy", () => setEditing({ key: null }));
   const canCreate = can(["inference", "serverless"], "create");
   const canManage = can(["inference", "serverless"], "manage");
   const all = keys.data?.items ?? [];
@@ -107,16 +114,16 @@ export default function KeysPolicies() {
         </Panel>
       </aside>
 
-      {creating && <CreateKey onClose={() => setCreating(false)} onCreated={() => keys.reload()} />}
-      {editing && <PolicySheet apiKey={editing.key} policy={editing.key ? policyOf(editing.key) : projectPolicy} options={options}
+      {creating && <CreateKey ad={keyDraft} onClose={() => setCreating(false)} onCreated={() => keys.reload()} />}
+      {editing && <PolicySheet ad={editing.key ? null : policyDraft} apiKey={editing.key} policy={editing.key ? policyOf(editing.key) : projectPolicy} options={options}
         onClose={() => setEditing(null)} onSaved={() => { policies.reload(); setEditing(null); }} />}
     </div>
   );
 }
 
-function CreateKey({ onClose, onCreated }: { onClose: () => void; onCreated: () => void }) {
+function CreateKey({ ad, onClose, onCreated }: { ad: AssistantDraft; onClose: () => void; onCreated: () => void }) {
   const { project } = useProject();
-  const [name, setName] = useState("");
+  const [name, setName] = useState(typeof ad.draft?.d.name === "string" ? ad.draft.d.name : "");
   const [secret, setSecret] = useState<string | null>(null);
   const [err, setErr] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
@@ -133,7 +140,8 @@ function CreateKey({ onClose, onCreated }: { onClose: () => void; onCreated: () 
       <ErrorBox error={err} />
       {!secret ? (
         <form onSubmit={(e) => { e.preventDefault(); if (name.length >= 2) create(); }}>
-          <Field label="Name" htmlFor="kname" hint="For example web-app, mobile-app or nightly-evals."><input id="kname" autoFocus className={inputCls} value={name} onChange={(e) => setName(e.target.value)} /></Field>
+          <DraftBanner draft={ad.draft} committed={false} onDismiss={ad.dismiss} commit="Create key" />
+          <Field label="Name" htmlFor="kname" hint="For example web-app, mobile-app or nightly-evals." suggested={ad.has("name")}><input id="kname" autoFocus className={inputCls} value={name} onChange={(e) => setName(e.target.value)} /></Field>
         </form>
       ) : (
         <>
@@ -148,11 +156,12 @@ function CreateKey({ onClose, onCreated }: { onClose: () => void; onCreated: () 
   );
 }
 
-function PolicySheet({ apiKey, policy, options, onClose, onSaved }: { apiKey: ApiKey | null; policy: Policy | null;
+function PolicySheet({ ad, apiKey, policy, options, onClose, onSaved }: { ad: AssistantDraft | null; apiKey: ApiKey | null; policy: Policy | null;
   options: { key: string; label: string; group?: string }[]; onClose: () => void; onSaved: () => void }) {
   const { project } = useProject();
   const q = qs({ project_id: project.id });
-  const [d, setD] = useState<Draft>(toDraft(policy));
+  const suggested = ad?.has("token_budget") ? String(ad.draft!.d.token_budget) : null;
+  const [d, setD] = useState<Draft>(() => ({ ...toDraft(policy), ...(suggested ? { budget: suggested } : {}) }));
   const [err, setErr] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
   const path = apiKey ? `/v1/inference/policies/keys/${apiKey.id}${q}` : `/v1/inference/policies/project${q}`;
@@ -176,11 +185,12 @@ function PolicySheet({ apiKey, policy, options, onClose, onSaved }: { apiKey: Ap
       </div>}>
       <ErrorBox error={err} />
       <form className="space-y-5" onSubmit={(e) => { e.preventDefault(); save(); }}>
+        {ad && <DraftBanner draft={ad.draft} committed={false} onDismiss={ad.dismiss} commit="Save policy" />}
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Requests per minute" htmlFor="p-rpm" hint="Empty uses the published limit."><input id="p-rpm" type="number" min={1} className={`${inputCls} tabular`} value={d.rpm} onChange={(e) => setD({ ...d, rpm: e.target.value })} placeholder="Published" /></Field>
           <Field label="Tokens per minute" htmlFor="p-tpm" hint="Input and output together."><input id="p-tpm" type="number" min={1} className={`${inputCls} tabular`} value={d.tpm} onChange={(e) => setD({ ...d, tpm: e.target.value })} placeholder="Published" /></Field>
         </div>
-        <Field label="Monthly token budget" htmlFor="p-bud" hint="Resets on the first of each month (UTC). Requests over it are refused with token_budget_exceeded.">
+        <Field label="Monthly token budget" htmlFor="p-bud" suggested={!!suggested && d.budget === suggested} hint="Resets on the first of each month (UTC). Requests over it are refused with token_budget_exceeded.">
           <input id="p-bud" type="number" min={0} className={`${inputCls} tabular`} value={d.budget} onChange={(e) => setD({ ...d, budget: e.target.value })} placeholder="No budget" /></Field>
         <div>
           <label htmlFor="p-models" className="block text-[13px] font-medium text-ink">Approved models</label>

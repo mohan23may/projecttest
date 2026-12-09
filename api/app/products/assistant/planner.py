@@ -1,0 +1,996 @@
+"""The deterministic planner (docs/ASSISTANT.md). Given a workflow and the caller's ToolBox, it works out each step's
+status from the project's real state, the options at each open decision from platform data, the insights and the
+citations. The same code backs both adapters: the gateway adapter only chooses the workflow and words the summary.
+
+Nothing here writes. Numbers come from the tools (routes and adapters); when a tool has no data the option says so
+instead of guessing.
+"""
+import base64
+import json
+import math
+import re
+from decimal import Decimal
+from pathlib import Path
+
+from .tools import ToolBox, money
+
+CAT = json.loads((Path(__file__).parent / "catalogue.json").read_text())
+WORKFLOWS = {w["id"]: w for w in CAT["workflows"]}
+HOURS_PER_MONTH = 730
+SENSITIVE = ("confidential", "restricted")
+SERVICE_NAMES = {"k8s": "Managed Kubernetes", "slurm": "Managed Slurm", "models": "Models", "jobs": "Jobs and queues",
+                 "inference": "Inference endpoints", "serverless": "Serverless tokens"}
+RECOMMENDATION_CODES = ("release", "rightsize", "scale_to_zero", "move_to_serverless")
+
+
+# ------------------------------------------------------------------ intent: workflow and parameters
+
+def _words(text: str) -> list[str]:
+    t = text.lower().replace("fine tune", "fine-tune").replace("fine tuned", "fine-tuned")
+    return re.findall(r"[a-z0-9][a-z0-9-]*", t)
+
+
+def classify(text: str, page: str) -> tuple[str, str]:
+    """(workflow id, how it was matched: keywords | page | default)."""
+    words = _words(text)
+    scores = []
+    for i, w in enumerate(CAT["workflows"]):
+        scores.append((sum(w["keywords"].get(x, 0) for x in words), -i, w["id"]))
+    best = max(scores)
+    if best[0] > 0:
+        return best[2], "keywords"
+    path = page.split("?")[0]
+    for w in CAT["workflows"]:
+        if path and any(CAT["steps"][s]["page"].split("?")[0] == path for s, _ in w["steps"]):
+            return w["id"], "page"
+    return CAT["workflows"][0]["id"], "default"
+
+
+def parameters(text: str) -> dict:
+    """Structured parameters read from the intent. Only these (never the text) are returned or carried in drafts."""
+    t = text.lower()
+    out = {"months": None, "gpus": None, "gpu_type": None, "prefer_cost": False, "sovereign": False, "scheduler": None}
+    m = re.search(r"\b(\d{1,2})\s*(?:-\s*)?(?:months?|mo)\b", t)
+    if m:
+        out["months"] = max(1, min(12, int(m.group(1))))
+    elif re.search(r"\b(a|one)\s+year\b|\b12\s*months\b", t):
+        out["months"] = 12
+    m = re.search(r"\b(\d{1,3})\s*(?:x\s*)?(?:gpus?|h100s?|h200s?|b200s?)\b", t)
+    if m:
+        out["gpus"] = max(1, min(512, int(m.group(1))))
+    m = re.search(r"\b(h100|h200|b200)\b", t)
+    if m:
+        out["gpu_type"] = m.group(1).upper()
+    out["prefer_cost"] = bool(re.search(r"cheap|low[- ]cost|budget|save|saving|cost[- ]effective|inexpensive|frugal", t))
+    out["sovereign"] = bool(re.search(r"sovereign|australia|onshore|residency|in-country|data must stay", t))
+    if re.search(r"\bslurm\b", t):
+        out["scheduler"] = "slurm"
+    elif re.search(r"\bkubernetes\b|\bk8s\b", t):
+        out["scheduler"] = "kubernetes"
+    return out
+
+
+def clean_parameters(p: dict | None) -> dict:
+    base = {"months": None, "gpus": None, "gpu_type": None, "prefer_cost": False, "sovereign": False, "scheduler": None}
+    for k in base:
+        if p and k in p and p[k] is not None:
+            base[k] = p[k]
+    return base
+
+
+def merge_parameters(read: dict, given: dict | None) -> dict:
+    """Parameters read from the intent, overridden by those the console sends: a value it leaves unset (None or
+    False) keeps what the intent said."""
+    return clean_parameters({**read, **{k: v for k, v in (given or {}).items() if v is not None and v is not False}})
+
+
+def draft_token(workflow_id: str, step_id: str, form: str, fields: dict) -> str:
+    """URL-safe draft: the form and its field values, never the intent. Not stored anywhere."""
+    raw = json.dumps({"v": 1, "w": workflow_id, "s": step_id, "f": form, "d": fields}, separators=(",", ":"), sort_keys=True)
+    return base64.urlsafe_b64encode(raw.encode()).decode().rstrip("=")
+
+
+def _href(page: str, token: str | None) -> str:
+    if not token:
+        return page
+    return page + ("&" if "?" in page else "?") + "draft=" + token
+
+
+def _plural(n, word: str) -> str:
+    return f"{n} {word}{'' if n == 1 else 's'}"
+
+
+def lc(text: str) -> str:
+    """A title inside a sentence: the first letter lowercased, unless the first word is an acronym (GPU, VAST)."""
+    first = text.split(" ", 1)[0]
+    return text if len(first) > 1 and first.isupper() else text[:1].lower() + text[1:]
+
+
+def _num(x) -> str:
+    """One decimal at most, thousands separated, no trailing .0: 792, 1,234.5."""
+    t = f"{float(x):,.1f}"
+    return t[:-2] if t.endswith(".0") else t
+
+
+def _pct(x) -> str:
+    return f"{float(x):.0f}%"
+
+
+def _ceil_to(x: float, step: int) -> int:
+    return int(math.ceil(x / step) * step)
+
+
+# ------------------------------------------------------------------ the context every rule reads
+
+class Ctx:
+    def __init__(self, tb: ToolBox, workflow_id: str, params: dict):
+        self.tb, self.workflow_id, self.p = tb, workflow_id, params
+        self.prefix = re.split(r"[-_]", tb.project.name)[0] or tb.project.name
+
+    @property
+    def f(self):
+        return self.tb.facts()
+
+    def own_deployed(self) -> bool:
+        f = self.f
+        return f.own_routes > 0 or any(f.tiers.get(t) for t in ("dedicated", "shared", "bare_metal"))
+
+    def sensitive_datasets(self) -> list[dict]:
+        return [d for d in (self.tb.datasets() or []) if d.get("classification") in SENSITIVE]
+
+    def gpu(self) -> str:
+        return self.p.get("gpu_type") or "H200"
+
+    def placement_region(self) -> str | None:
+        s = self.tb.sovereignty()
+        applies = (s or {}).get("applies")
+        if applies and applies["sovereign"]:
+            return applies["control_plane_region"]
+        regs = self.tb.regions()
+        return regs["default_region"] if regs else None
+
+    def sku_of(self, *, pricing: str, gpu: str, products: tuple[str, ...]) -> dict | None:
+        cat = self.tb.catalogue()
+        if not cat:
+            return None
+        return next((s for s in cat["skus"] if s["pricing"] == pricing and s.get("gpu_type") == gpu and s["product"] in products
+                     and s["status"] == "active"), None)
+
+    def gpu_hour(self, billing_sku: str | None) -> dict | None:
+        if not billing_sku:
+            return None
+        return self.tb.price(billing_sku)
+
+    def quota_room(self, gpu: str) -> tuple[int | None, int, int | None]:
+        """(quota for the GPU type, GPUs held of it, room left) from GET /v1/platform/capacity; None when not visible."""
+        cap = self.tb.capacity()
+        if cap is None:
+            return None, 0, None
+        quota = cap["quotas_by_gpu_type"].get(gpu, cap["gpu_quota_total"])
+        held = sum(p["held"] for p in cap["pools"] if p["gpu_type"] == gpu)
+        return quota, held, quota - held
+
+    def flagged(self) -> list[dict]:
+        u = self.tb.utilisation()
+        return [r for r in (u or {}).get("resources", []) if r.get("recommendation") and r["recommendation"]["code"] in RECOMMENDATION_CODES]
+
+
+def _cost(amount, currency, unit, basis, sku=None, missing=None) -> dict:
+    return {"amount": None if amount is None else money(amount), "currency": currency, "unit": unit, "basis": basis,
+            "sku": sku, "missing": missing}
+
+
+def _no_cost(basis: str, missing: str | None = None) -> dict:
+    return {"amount": None, "currency": None, "unit": None, "basis": basis, "sku": None, "missing": missing}
+
+
+def _option(oid, title, recommended, why, tradeoffs, cost, risk_level, risk_text, cites, form=None, fields=None) -> dict:
+    return {"id": oid, "title": title, "recommended": recommended, "why": why, "tradeoffs": tradeoffs, "cost": cost,
+            "risk": {"level": risk_level, "text": risk_text}, "citations": cites,
+            "draft": {"form": form, "fields": fields} if form else None}
+
+
+def _term_cost(ctx: Ctx, price: dict | None, gpus: int, months: int, label: str):
+    """GPUs x 730 h x months at a GPU-hour price from the BillingAdapter."""
+    if ctx.tb.contract_billing:
+        return _no_cost("Billed on contract: amounts come from the contract schedule, not the rate card")
+    if price is None:
+        return _no_cost(f"No {label} price in the rate card", missing="price")
+    amount = Decimal(price["unit_price"]) * gpus * HOURS_PER_MONTH * months
+    assumed = [w for w, k in (("GPU count", "gpus"), ("term", "months")) if ctx.p.get(k) is None]
+    note = f" ({' and '.join(assumed)} assumed: say them in your request to change)" if assumed else ""
+    return _cost(amount, price["currency"], f"for {_plural(months, 'month')}",
+                 f"{price['unit_price']} {price['currency']} per GPU-hour ({price['sku']}) x {gpus} GPUs x {HOURS_PER_MONTH} h x {months}{note}",
+                 price["sku"])
+
+
+# ------------------------------------------------------------------ decisions: options from platform data
+
+def opts_residency(ctx: Ctx) -> list[dict]:
+    tb = ctx.tb
+    regs = tb.regions()
+    if regs is None:
+        return []
+    cites = [tb.cite("regions"), tb.cite("sovereignty")]
+    gpu = ctx.gpu()
+    eligible = [r for r in regs["regions"] if r["sovereign_eligible"] and r["status"] == "active"]
+    elsewhere = [r for r in regs["regions"] if not r["sovereign_eligible"] or r["country"] != "AU"]
+    sens = ctx.sensitive_datasets()
+    if tb.datasets() is not None:
+        cites.append(tb.cite("datasets"))
+    first = next((r for r in eligible if gpu in r["gpu_types"]), eligible[0] if eligible else None)
+    why_data = (f"{sens[0]['name']} is classified {sens[0]['classification']}. " if sens else "")
+    sovereign_rec = bool(sens) or ctx.p["sovereign"] or ctx.workflow_id == "sovereign-cluster"
+    from ... import permissions as perm
+    enclaves = "confidential_ai" in perm.entitled_keys(tb.db, tb.user.organisation_id)
+    names = ", ".join(f"{r['name']} ({r['id']})" for r in eligible)
+    out = []
+    if first:
+        trade = [f"Resources can be placed only in {names}", "Assurance evidence records where each resource ran"]
+        if enclaves:
+            trade.append("Encryption in use is available through Confidential AI enclaves in Settings")
+        out.append(_option("sovereign", f"Sovereign Australian region ({first['name']})", sovereign_rec,
+                           why_data + f"A sovereign project keeps its data and control plane in {names}; {first['id']} offers {', '.join(first['gpu_types'])}.",
+                           trade, _no_cost("The rate card prices GPU-hours by SKU, not by region: no uplift for sovereignty"),
+                           "low", f"{_plural(len(eligible), 'region')} to fail over between.", cites,
+                           "sovereignty", {"sovereign": True, "control_plane_region": first["id"]}))
+    other = ", ".join(f"{r['id']} ({r['country']}, {r['status']})" for r in elsewhere) or "none"
+    out.append(_option("shared", f"Shared default region ({regs['default_region']})", not sovereign_rec,
+                       f"Placement starts in {regs['default_region']} and may use every active region, including {other}.",
+                       ["Every region and GPU pool is available", "No residency evidence is kept"],
+                       _no_cost("Same GPU-hour prices as the sovereign option"),
+                       "high" if sens else "low",
+                       (f"Data classified {sens[0]['classification']} could be placed outside Australia." if sens
+                        else "Fine for data classified public or internal."), cites, "sovereignty", {"sovereign": False}))
+    return out
+
+
+def opts_capacity(ctx: Ctx) -> list[dict]:
+    tb = ctx.tb
+    gpu, gpus, months = ctx.gpu(), ctx.p.get("gpus") or 8, ctx.p.get("months") or 3
+    alt = "H100" if gpu != "H100" else "H200"
+    cites = [tb.cite("catalogue"), tb.cite("prices")]
+    reserved_sku = ctx.sku_of(pricing="reserved", gpu=gpu, products=("gpu_instance", "vm_instance"))
+    ondemand_sku = ctx.sku_of(pricing="on_demand", gpu=gpu, products=("managed_kubernetes", "gpu_instance"))
+    alt_sku = ctx.sku_of(pricing="on_demand", gpu=alt, products=("managed_kubernetes", "gpu_instance"))
+    p_res = ctx.gpu_hour(reserved_sku and reserved_sku["billing_sku"])
+    p_on = ctx.gpu_hour(ondemand_sku and ondemand_sku["billing_sku"])
+    p_alt = ctx.gpu_hour(alt_sku and alt_sku["billing_sku"])
+    quota, held, room = ctx.quota_room(gpu)
+    if quota is not None:
+        cites.append(tb.cite("capacity"))
+    use = tb.usage()
+    gh = float((use or {}).get("totals", {}).get("gpu_hours") or 0)
+    if use is not None:
+        cites.append(tb.cite("usage"))
+    region = ctx.placement_region()
+    fits = room is None or room >= gpus
+    steady = gh >= gpus * 24 * 30 * 0.5
+    why = []
+    if use is not None:
+        why.append(f"This project used {_num(gh)} GPU-hours in the last 30 days.")
+    if quota is not None:
+        why.append(f"Your {gpu} quota is {quota:g}; {held:g} are held, so {room:g} more fit.")
+    else:
+        why.append("Quota and holdings are visible to organisation admins only.")
+    if p_res and p_on:
+        saving = (1 - Decimal(p_res["unit_price"]) / Decimal(p_on["unit_price"])) * 100
+        why.append(f"The reserved rate is {p_res['unit_price']} against {p_on['unit_price']} {p_on['currency']} on demand per GPU-hour ({saving:.0f}% less).")
+    reserve_rec = fits and (ctx.p.get("months") is not None or steady) and not (ctx.p["prefer_cost"] and months < 2)
+    out = [_option("reserve", f"Reserve {gpus} x {gpu} for {_plural(months, 'month')}", reserve_rec, " ".join(why),
+                   ["Capacity is held for the term whether it is used or not", "Preemptible instances are moved off to make room",
+                    f"Placed in {region or 'the default region'}"],
+                   _term_cost(ctx, p_res, gpus, months, f"reserved {gpu}"),
+                   "low" if fits else "high",
+                   "Fits the quota." if fits and room is not None else
+                   ("Quota not visible: the reservation is checked against it when you submit." if room is None
+                    else f"Needs {gpus} GPUs but only {room} fit the {gpu} quota: the platform would refuse it (quota_exceeded)."),
+                   cites, "reservation", {"region": region, "gpu_type": gpu, "gpus": gpus, "months": months})]
+    out.append(_option("on-demand-alt", f"On-demand {alt} ({gpus} GPUs)", not reserve_rec and ctx.p["prefer_cost"],
+                       f"No commitment: launch and release {alt} GPUs at any time"
+                       + (f", at {p_alt['unit_price']} {p_alt['currency']} per GPU-hour." if p_alt else "."),
+                       ["Nothing is held: a launch can be refused when the pool is full (capacity_unavailable)",
+                        f"{alt} has less memory per GPU than {gpu}" if alt == "H100" else f"{alt} costs more per GPU-hour"],
+                       _term_cost(ctx, p_alt, gpus, months, f"on-demand {alt}"), "medium",
+                       "Capacity is not guaranteed for the term.", cites))
+    out.append(_option("on-demand", f"On-demand {gpu} ({gpus} GPUs)", not reserve_rec and not ctx.p["prefer_cost"],
+                       f"Same GPU as the reservation without the commitment" + (f", at {p_on['unit_price']} {p_on['currency']} per GPU-hour." if p_on else "."),
+                       ["Release at any time", "Highest hourly price of the three"],
+                       _term_cost(ctx, p_on, gpus, months, f"on-demand {gpu}"), "medium",
+                       "Capacity is not guaranteed for the term.", cites))
+    return out
+
+
+def opts_scheduler(ctx: Ctx) -> list[dict]:
+    tb = ctx.tb
+    cat = tb.catalogue()
+    if cat is None:
+        return []
+    cites = [tb.cite("catalogue"), tb.cite("prices")]
+    shapes = {s["id"]: s for s in cat["cluster_shapes"]}
+    clusters = tb.clusters() or []
+    util = {r["id"]: r for r in (tb.utilisation() or {}).get("resources", []) if r["kind"] == "cluster"}
+    region = ctx.placement_region()
+    from ... import permissions as perm
+    services = perm.project_service_keys(tb.db, tb.project.id)
+    out = []
+    reuse = None
+    for c in clusters:
+        u = util.get(c["id"])
+        if c["status"] == "ready" and u and u.get("recommendation") and u["recommendation"]["code"] in ("rightsize", "release"):
+            reuse = (c, u)
+            break
+    if reuse:
+        c, u = reuse
+        cites += [tb.cite("clusters"), tb.cite("utilisation")]
+        out.append(_option("reuse", f"Reuse {c['name']} ({c['type']}, {c['gpus']} x {c['gpu_type']})", True,
+                           f"{c['name']} was busy {_pct(u['utilisation_pct'])} of the time over 7 days; its idle time cost {u['idle_cost']} USD. "
+                           "Running the new jobs there uses GPUs you already pay for.",
+                           ["No new cluster to run", f"Stays in {c['region']}", "Shares the cluster with the work already on it"],
+                           _cost(0, "USD", "extra", "No new GPUs: the jobs use the cluster's existing GPU-hours") if not tb.contract_billing
+                           else _no_cost("Billed on contract"),
+                           "low", "Jobs share the cluster's queue with the existing work.", cites))
+    pref = ctx.p.get("scheduler")
+    for sid, kind, label, why, trade in (
+            ("slurm-h100-small", "slurm", "Slurm", "Batch training and scoring with sbatch, fair share and per-job accounting.",
+             ["Familiar to HPC and quant teams", "No serving or notebooks on the same cluster"]),
+            ("k8s-h200-small", "kubernetes", "Kubernetes", "Containers, Kueue queues, serving and notebooks on one cluster.",
+             ["One cluster for training and serving", "Jobs are containers: images must be built first"])):
+        s = shapes.get(sid)
+        if s is None:
+            continue
+        sku = next((x for x in cat["skus"] if x["id"] == s["sku"]), None)
+        price = ctx.gpu_hour(sku and sku["billing_sku"])
+        gpus = s["gpus_per_node"] * s["nodes"]
+        enabled = ("slurm" if kind == "slurm" else "k8s") in services
+        rec = not reuse and ((pref == kind) or (pref is None and kind == ("slurm" if ctx.workflow_id in ("onboard-data", "sovereign-cluster") else "kubernetes")))
+        tr = list(trade)
+        if not enabled:
+            tr.append(f"{SERVICE_NAMES['slurm' if kind == 'slurm' else 'k8s']} is not enabled in this project: a project admin enables it in Settings")
+        out.append(_option(kind, f"New {label} cluster ({s['id']}: {gpus} x {s['gpu_type']})", rec and enabled, why, tr,
+                           _term_cost(ctx, price, gpus, 1, f"{label} {s['gpu_type']}") if not tb.contract_billing else _no_cost("Billed on contract"),
+                           "low" if enabled else "medium",
+                           f"Billed per GPU-hour from creation, {_plural(s['min_nodes'], 'node')} to {s['max_nodes']} nodes."
+                           if enabled else "Needs the service enabled first.",
+                           cites, "cluster", {"name": f"{ctx.prefix}-{'slurm' if kind == 'slurm' else 'k8s'}", "shape": s["id"],
+                                              "region": region or ""}))
+    if out and not any(o["recommended"] for o in out):
+        out[0]["recommended"] = True
+    return out
+
+
+def opts_data_source(ctx: Ctx) -> list[dict]:
+    from ...routers.datasets import project_prefix
+    tb = ctx.tb
+    ds = tb.datasets()
+    if ds is None:
+        return []
+    cites = [tb.cite("datasets")]
+    sens = ctx.sensitive_datasets()
+    classification = sens[0]["classification"] if sens else (ds[0]["classification"] if ds else "internal")
+    prefix = project_prefix(tb.project)
+    name = f"{ctx.prefix}-features" if ctx.workflow_id == "onboard-data" else f"{ctx.prefix}-train"
+    if any(d["name"] == name for d in ds):
+        name = f"{name}-{len(ds) + 1}"
+    waiting = [d for d in ds if d["status"] == "awaiting_upload"]
+    why_wait = f" {waiting[0]['name']} is registered but nothing has been uploaded to it yet." if waiting else ""
+    rec_vast = bool(sens) or ctx.workflow_id == "onboard-data"
+    return [
+        _option("vast", "Register it from the project's VAST S3 prefix", rec_vast,
+                f"The data stays in object storage: the dataset points at {prefix} and is validated in place.{why_wait}"
+                + (f" It is classified {classification}, so it should not pass through a laptop." if sens else ""),
+                ["Files must already be under the project prefix; other locations are refused (uri_outside_project)",
+                 "No browser upload, so large files are fine"],
+                _no_cost("Storage is not priced in the rate card, so no amount is shown"), "low",
+                "The project prefix is the only location the platform reads from.", cites,
+                "dataset", {"mode": "import", "name": name, "format": "jsonl", "uri": f"{prefix}{name}.jsonl", "classification": classification}),
+        _option("upload", "Upload a file through the console", not rec_vast,
+                "A pre-signed upload URL takes one JSONL file or documents (PDF, Word, text, a zip of a folder).",
+                ["The file is copied from your computer", "Counts and line numbers are kept, never the content"],
+                _no_cost("Storage is not priced in the rate card, so no amount is shown"),
+                "medium" if sens else "low",
+                f"A {classification} file leaves the controlled store for a laptop first." if sens else "Fine for small files.",
+                cites, "dataset", {"mode": "upload", "name": name, "format": "jsonl", "classification": classification}),
+    ]
+
+
+def opts_method(ctx: Ctx) -> list[dict]:
+    tb = ctx.tb
+    ds = [d for d in (tb.datasets() or []) if d["status"] == "ready" and d.get("kind", "chat") == "chat"]
+    base_name = "qwen2.5-7b-instruct"
+    base = tb.catalogue_version(base_name)
+    gpu = ctx.gpu()
+    runs = tb.measures() or []
+    cites = [tb.cite("datasets")]
+    if runs:
+        cites.append(tb.cite("measures"))
+    texts = {"lora": ("LoRA", "Trains a small adapter on a frozen base; many adapters share one base deployment.",
+                      ["Cheapest and fastest", "Served as an adapter on the base model"]),
+             "qlora": ("QLoRA", "LoRA on a 4-bit base: fits larger bases on fewer GPUs, a little slower per step.",
+                       ["Fewest GPUs", "Dequantising the base lowers MFU"]),
+             "full": ("Full fine-tuning", "Updates every weight: the highest quality ceiling, the most GPUs.",
+                      ["Most GPUs and the highest cost", "Needs its own dedicated deployment"])}
+    est = {}
+    for method in ("lora", "qlora", "full"):
+        if ds and base:
+            e = tb.estimate(method, gpu, ds[0]["id"], base)
+            if e is not None:
+                est[method] = e
+    if est:
+        cites.append(tb.cite("estimate"))
+    cheapest = min(est, key=lambda m: Decimal(est[m]["total"])) if est else "lora"
+    rec = cheapest if ctx.p["prefer_cost"] else ("lora" if "lora" in est or not est else cheapest)
+    past = {}
+    for r in runs:
+        past.setdefault(r["method"], r)
+    out = []
+    for method, (label, why, trade) in texts.items():
+        e = est.get(method)
+        w = why
+        if method in past and past[method]["mfu"] is not None:
+            w += f" Your run {past[method]['name']} reached MFU {past[method]['mfu'] * 100:.0f}%."
+        if e is None:
+            cost = _no_cost("The estimate needs a ready chat dataset" if not ds else (tb.gaps.get("estimate") or "No estimate"),
+                            missing="estimate")
+        elif tb.contract_billing:
+            cost = _no_cost("Billed on contract")
+        else:
+            cost = _cost(Decimal(e["total"]), e["currency"], "for the run",
+                         f"Estimate for {base_name} on {ds[0]['name']}: {e['gpus']} x {gpu} for {e['hours']} h ({e['sku']})", e["sku"])
+        out.append(_option(method, f"{label} on {base_name}", method == rec, w, trade, cost,
+                           "low" if method != "full" else "medium",
+                           "Quality depends on the data more than the method." if method != "full" else "Most GPUs held for the longest time.",
+                           cites, "finetune", {"objective": "sft", "method": method, "base": base_name,
+                                               "dataset_id": ds[0]["id"] if ds else "", "gpu_type": gpu,
+                                               "output_model_name": f"{ctx.prefix}-{method}"}))
+    return out
+
+
+def _deploy_source(ctx: Ctx) -> tuple[dict | None, str]:
+    tb = ctx.tb
+    if ctx.workflow_id == "fine-tune-deploy":
+        v = tb.own_versions(("approved", "canary", "live"))
+        if v:
+            return {"kind": "model_version", "id": v[0]["id"]}, f"{v[0]['model']} v{v[0]['version']}"
+        return None, ""
+    vid = tb.catalogue_version("llama-3.1-8b-instruct")
+    return ({"kind": "model_version", "id": vid}, "llama-3.1-8b-instruct") if vid else (None, "")
+
+
+def opts_tier(ctx: Ctx) -> list[dict]:
+    from ..deploy.routes import PlanIn, plan_deployment
+    tb = ctx.tb
+    source, label = _deploy_source(ctx)
+    if source is None:
+        return []
+    an = tb.gateway()
+    load = {}
+    if an and an["totals"]["requests"]:
+        t = an["totals"]
+        load = {"requests_per_minute": max(1, math.ceil(t["requests"] / (7 * 1440))),
+                "prompt_tokens": max(1, (t["input_tokens"] + t["cached_tokens"]) // t["requests"]),
+                "output_tokens": max(1, t["output_tokens"] // t["requests"])}
+    cites = [tb.cite("gateway")] if an else []
+    out = []
+    choices = [("serverless", None, "Serverless (pay per token)"), ("dedicated", "H100", "Dedicated H100"),
+               ("dedicated", "H200", "Dedicated H200")]
+    plans = {}
+    for tier, gpu, title in choices:
+        key = f"plan:{tier}:{gpu}"
+
+        def run(tier=tier, gpu=gpu):
+            body = PlanIn(source=source, tier=tier, load=load or {}, gpu_type=gpu)
+            return plan_deployment(body=body, project_id=tb.project.id, user=tb.user, db=tb.db)
+        p = tb._get(key, run)
+        tb.gaps.pop(key, None)
+        if p is not None:
+            plans[(tier, gpu)] = p
+    if not plans:
+        return []
+    cites.append(tb.cite("plan"))
+    cheapest = min(plans, key=lambda k: Decimal(plans[k]["monthly_cost"]))
+    rec = cheapest if (ctx.p["prefer_cost"] or not load) else min(
+        [k for k in plans if k[0] == "dedicated"] or list(plans), key=lambda k: Decimal(plans[k]["monthly_cost"]))
+    traffic = (f"At your traffic over 7 days ({load['requests_per_minute']} requests a minute, {load['prompt_tokens']} prompt and "
+               f"{load['output_tokens']} output tokens each). ") if load else "At the planner's default load (no traffic yet). "
+    for (tier, gpu), p in plans.items():
+        title = next(t for ti, g, t in choices if ti == tier and g == gpu)
+        if tier == "serverless":
+            why = traffic + f"Billed per token ({p['price_basis']}); nothing to size or keep running."
+            trade = ["Scales to zero by design", "Published rate limits apply", "Shared pool: latency varies with load"]
+            risk = ("medium", "Latency is not reserved for you.")
+        else:
+            why = traffic + f"{p['gpu_count']} x {p['gpu_type']} at {p['precision']}, {_plural(p['replicas'], 'replica')}; {p['price_basis']}."
+            trade = ["GPUs reserved for this project", "Set minimum replicas to 0 to scale to zero when idle",
+                     "LoRA adapters share the base deployment"]
+            risk = ("low", "Predictable latency; you pay for idle time unless it scales to zero.")
+        cost = _no_cost("Billed on contract") if tb.contract_billing else _cost(
+            Decimal(p["monthly_cost"]), p["currency"], "a month", f"Deployment planner: {p['price_basis']}", None)
+        out.append(_option(f"{tier}-{gpu or 'pool'}".lower(), f"{title}: {label}", (tier, gpu) == rec, why, trade, cost,
+                           risk[0], risk[1], cites, "deployment",
+                           {"kind": source["kind"], "id": source["id"], "tier": tier, "gpu_type": gpu or "",
+                            "name": f"{ctx.prefix}-{tier}" + (f"-{gpu.lower()}" if gpu else "")}))
+    return out
+
+
+def opts_slo(ctx: Ctx) -> list[dict]:
+    tb = ctx.tb
+    an = tb.gateway()
+    if an is None:
+        return []
+    cites = [tb.cite("gateway")]
+    t, slo = an["totals"], an["slo"]
+    default = slo["default"]
+    traffic = bool(t["requests"]) and t["p95_ttft_ms"] is not None
+    out = []
+    if traffic:
+        ttft = _ceil_to(t["p95_ttft_ms"] * 1.25, 50)
+        itl = max(1, math.ceil((t["p95_itl_ms"] or default["itl_ms"]) * 1.25))
+        g = f"{t['goodput'] * 100:.1f}%" if t["goodput"] is not None else "not measured"
+        out.append(_option("observed", f"Match today's service: TTFT {ttft} ms, ITL {itl} ms", True,
+                           f"Over 7 days p95 time to first token was {t['p95_ttft_ms']} ms and p95 inter-token latency {t['p95_itl_ms']} ms "
+                           f"across {t['requests']} requests; goodput against the objective in force is {g}. This sets the objective 25% above p95.",
+                           ["Goodput then tracks real regressions", "Tighter than the platform default"],
+                           _no_cost("An objective changes no price"), "low", "Few requests should miss it on a normal day.",
+                           cites, "slo", {"scope": "project", "ttft_ms": ttft, "itl_ms": itl}))
+    out.append(_option("default", f"Platform default: TTFT {default['ttft_ms']} ms, ITL {default['itl_ms']} ms", not traffic,
+                       f"The default objective ({default['source']})." + ("" if traffic else " There is no traffic in the last 7 days to measure against yet."),
+                       ["Loose enough for batch and background work", "May hide a slow interactive model"],
+                       _no_cost("An objective changes no price"), "low" if not traffic else "medium",
+                       "Interactive users may notice slowness before goodput drops.", cites,
+                       "slo", {"scope": "project", "ttft_ms": default["ttft_ms"], "itl_ms": default["itl_ms"]}))
+    out.append(_option("interactive", "Interactive reference: TTFT 450 ms, ITL 40 ms", False,
+                       "The MLPerf Inference v5.0 interactive limits (TTFT p99 450 ms, TPOT 40 ms; docs/MEASUREMENTS.md).",
+                       ["Strict: suits chat and agents", "Usually needs dedicated GPUs"],
+                       _no_cost("An objective changes no price"), "high" if traffic and (t["p95_ttft_ms"] or 0) > 450 else "medium",
+                       "Requests above it count against goodput." + (f" Today's p95 TTFT is {t['p95_ttft_ms']} ms." if traffic else ""),
+                       cites, "slo", {"scope": "project", "ttft_ms": 450, "itl_ms": 40}))
+    return out
+
+
+def opts_budget(ctx: Ctx) -> list[dict]:
+    tb = ctx.tb
+    an = tb.gateway()
+    if an is None:
+        return []
+    cites = [tb.cite("gateway")]
+    pol = tb.project_policy()
+    if pol is not None:
+        cites.append(tb.cite("policies"))
+    t = an["totals"]
+    tokens = t["input_tokens"] + t["cached_tokens"] + t["output_tokens"]
+    if not tokens:
+        return [_option("wait", "Set per-minute limits now, a budget after a week of traffic", True,
+                        "There is no gateway traffic in the last 7 days, so any monthly budget would be a guess.",
+                        ["Limits stop bursts now", "Revisit once usage appears"], _no_cost("No traffic to price"), "medium",
+                        "Spend is uncapped until a budget is set.", cites)]
+    month = tokens * 30 // 7
+    cost_by_model = {m["model"]: m for m in an["by_model"]}
+    per_m = [Decimal(m["cost_per_million_tokens"]) for m in cost_by_model.values() if m.get("cost_per_million_tokens")]
+    unit = max(per_m) if per_m else None
+    out = []
+    for oid, factor, rec in (("headroom", Decimal("1.5"), True), ("loose", Decimal("3"), False)):
+        budget = int(_ceil_to(int(Decimal(month) * factor), 1_000_000))
+        cost = (_cost(Decimal(budget) / 1_000_000 * unit, "USD", "a month at most",
+                      f"{budget} tokens at the highest cost per 1M tokens of your models ({unit} USD)")
+                if unit is not None and not tb.contract_billing else _no_cost("Dedicated models are billed on GPU time, not tokens"))
+        out.append(_option(oid, f"Monthly budget of {budget:,} tokens", rec,
+                           f"{tokens:,} tokens went through the gateway in 7 days, about {month:,} a month; this allows {factor}x that.",
+                           ["Requests over it are refused with token_budget_exceeded", "Resets on the 1st of each month (UTC)"],
+                           cost, "low" if rec else "medium",
+                           "A traffic spike above it is refused." if rec else "A runaway client can spend up to this before it stops.",
+                           cites, "policy", {"token_budget": budget}))
+    out.append(_option("none", "No budget", False, "Keep only the published per-minute limits.",
+                       ["Nothing refused for spend", "Spend is uncapped"], _no_cost("Uncapped"), "high",
+                       "A leaked key or a loop can spend without limit until someone notices.", cites))
+    return out
+
+
+def opts_idle(ctx: Ctx) -> list[dict]:
+    tb = ctx.tb
+    flagged = ctx.flagged()
+    if not flagged:
+        return []
+    cites = [tb.cite("utilisation")]
+    idle = sum(Decimal(r["idle_cost"]) for r in flagged)
+    items = "; ".join(f"{r['name']}: {_pct(r['utilisation_pct'])} busy, idle cost {r['idle_cost']} USD ({r['recommendation']['code'].replace('_', ' ')})"
+                      for r in flagged)
+    return [
+        _option("act", "Act on the recommendations", True, f"Over 7 days: {items}.",
+                ["Release stops the billing at once", "Rightsize keeps the resource with fewer GPUs"],
+                _no_cost("Billed on contract") if tb.contract_billing else _cost(idle, "USD", "idle cost in 7 days",
+                                                                               "Sum of the idle cost of the flagged resources (GPU utilisation)"),
+                "low", "Check nobody still needs a resource before releasing it.", cites),
+        _option("keep", "Keep them as they are", False, "Keep the capacity for work that is coming.",
+                ["No change to running work", "The idle cost continues"],
+                _no_cost("Billed on contract") if tb.contract_billing else _cost(idle, "USD", "every 7 days",
+                                                                               "The same idle cost again next week, if usage stays the same"),
+                "medium", "Idle GPUs keep billing.", cites),
+    ]
+
+
+DECISIONS = {"residency": opts_residency, "capacity_term": opts_capacity, "scheduler": opts_scheduler,
+             "data_source": opts_data_source, "method": opts_method, "tier": opts_tier, "slo": opts_slo,
+             "budget": opts_budget, "idle": opts_idle}
+
+
+# ------------------------------------------------------------------ step states
+
+def _job_count(ctx: Ctx) -> int:
+    from sqlalchemy import func, select
+    from ..workloads.tables import SlurmJob, WorkloadJob
+    tb = ctx.tb
+    n = 0
+    for table, services in ((WorkloadJob, ["jobs"]), (SlurmJob, ["slurm"])):
+        if tb.can("read", services):
+            n += tb.db.scalar(select(func.count()).select_from(table).where(
+                table.organisation_id == tb.user.organisation_id, table.project_id == tb.project.id)) or 0
+    return n + ctx.f.jobs
+
+
+def state_of(sid: str, ctx: Ctx) -> tuple[bool, str, str]:
+    """(done, why it is done, what is missing)."""
+    tb, f = ctx.tb, ctx.f
+    if sid == "region":
+        s = tb.sovereignty()
+        tb.cite("sovereignty")
+        a = (s or {}).get("applies")
+        if a:
+            return True, (f"Sovereign ({a['scope']}): control plane in {a['control_plane_region']}." if a["sovereign"]
+                          else "Recorded as not sovereign."), ""
+        return False, "", "No residency decision is recorded for this project."
+    if sid == "capacity":
+        res = tb.reservations()
+        if res is None:
+            return False, "", "Reservations are visible to organisation admins only."
+        tb.cite("reservations")
+        active = [r for r in res if r["status"] == "active"]
+        if active:
+            r = active[0]
+            return True, f"{_plural(len(active), 'active reservation')}: {r['gpus']} x {r['gpu_type']} in {r['region']} for {_plural(r['months'], 'month')}.", ""
+        return False, "", "No reservation: the organisation runs on demand."
+    if sid == "compute":
+        cl = tb.clusters() or []
+        ready = [c for c in cl if c["status"] == "ready"]
+        if cl:
+            tb.cite("clusters")
+        if ready:
+            c = ready[0]
+            return True, f"{c['name']} ({c['type']}, {c['gpus']} x {c['gpu_type']}, {c['region']}) is ready.", ""
+        if f.clusters:
+            return True, f"The project runs on {_plural(f.clusters, 'shared cluster')}.", ""
+        busy = [c for c in cl if c["status"] in ("provisioning", "updating", "scaling", "repairing")]
+        if busy:
+            return False, "", f"{busy[0]['name']} is {busy[0]['status']}; this step is done when it is ready."
+        return False, "", "The project has no cluster yet."
+    if sid == "data":
+        ds = tb.datasets()
+        if ds is None:
+            return False, "", "Datasets are not visible to you."
+        tb.cite("datasets")
+        ready = [d for d in ds if d["status"] == "ready"]
+        if ready:
+            return True, f"{_plural(len(ready), 'dataset')} ready: {', '.join(d['name'] for d in ready[:3])}.", ""
+        waiting = [d for d in ds if d["status"] == "awaiting_upload"]
+        if waiting:
+            return False, "", f"{waiting[0]['name']} ({waiting[0]['classification']}) is registered but nothing is uploaded yet."
+        return False, "", "No datasets yet."
+    if sid == "first-job":
+        n = _job_count(ctx)
+        return (n > 0), f"{_plural(n, 'job')} submitted.", "No job has run on the project's queue yet."
+    if sid == "evidence":
+        from ..platform.routes import list_evidence
+        ev = tb._get("evidence", lambda: list_evidence(user=tb.user, db=tb.db))
+        if ev is None:
+            return False, "", "Evidence is recorded by organisation admins."
+        tb.cite("evidence")
+        if ev["items"]:
+            e = ev["items"][-1]
+            return True, f"Evidence recorded ({e['status']}).", ""
+        return False, "", "No evidence recorded yet."
+    if sid == "launch":
+        return f.jobs > 0, f"{_plural(f.jobs, 'training job')}" + (f", {f.jobs_running} running." if f.jobs_running else "."), "No fine-tune yet."
+    if sid == "evaluate":
+        return f.evaluations > 0, f"{_plural(f.evaluations, 'evaluation')} finished.", "No evaluation has finished."
+    if sid == "approve":
+        return f.approved > 0, f"{_plural(f.approved, 'version')} approved.", "No version is approved yet."
+    if sid == "deploy":
+        return ctx.own_deployed(), "Your fine-tuned model is serving.", "Your model is not deployed yet."
+    if sid == "pick":
+        any_tier = sum(f.tiers.values())
+        return any_tier > 0 or f.routes > 0, "A model is deployed or reachable.", "No model is deployed in this project."
+    if sid == "serve":
+        any_tier = sum(f.tiers.values())
+        return any_tier > 0 or f.endpoints > 0, f"{_plural(f.endpoints, 'endpoint')} in this project.", "Nothing is deployed yet."
+    if sid == "slo":
+        an = tb.gateway()
+        if an is None:
+            return False, "", "Gateway data is not visible to you."
+        tb.cite("gateway")
+        p = an["slo"]["project"]
+        if p:
+            return True, f"Objective set: TTFT {p['ttft_ms']} ms, ITL {p['itl_ms']} ms.", ""
+        return False, "", f"The platform default applies (TTFT {an['slo']['default']['ttft_ms']} ms, ITL {an['slo']['default']['itl_ms']} ms)."
+    if sid == "guardrails":
+        return f.guardrails, "Guardrails are set for this project.", "No guardrails are set."
+    if sid == "key":
+        return f.keys > 0, f"{_plural(f.keys, 'active key')}.", "No API key yet."
+    if sid == "test":
+        return f.usage_events > 0 and f.routes > 0, "Requests have reached the gateway.", "No requests yet."
+    if sid == "budget":
+        pol = tb.project_policy()
+        if pol is None:
+            return False, "", "Gateway policies are not visible to you."
+        tb.cite("policies")
+        p = pol["project"]
+        if p and p["token_budget"] is not None:
+            return True, f"Monthly budget: {p['token_budget']:,} tokens.", ""
+        return False, "", "No token budget on the project policy."
+    if sid == "routes":
+        return f.routing_rules > 0, f"{_plural(f.routing_rules, 'routing rule')}.", "No routing rule yet."
+    if sid == "review":
+        u = tb.utilisation()
+        held = [r for r in (u or {}).get("resources", []) if r["gpu_hours_allocated"] >= 24]
+        if u is not None:
+            tb.cite("utilisation")
+        if held:
+            return True, f"Utilisation over 7 days: {_pct(u['totals']['utilisation_pct'])} busy.", ""
+        return False, "", "Less than a day of GPU time to judge yet."
+    if sid == "usage":
+        use = tb.usage()
+        if use is None:
+            return False, "", "Usage is not visible to you."
+        tb.cite("usage")
+        t = use["totals"]
+        if t["gpu_hours"] or t["tokens"]:
+            amount = f", {money(t['amount'])} {use['currency']}" if t.get("amount") is not None and use["currency"] else ""
+            return True, f"Last 30 days: {t['gpu_hours']:.1f} GPU-hours and {t['tokens']:,} tokens{amount}.", ""
+        return False, "", "No usage in the last 30 days."
+    if sid == "idle":
+        flagged = ctx.flagged()
+        if tb.utilisation() is not None:
+            tb.cite("utilisation")
+        if not flagged:
+            return True, "No resource is flagged as idle.", ""
+        return False, "", f"{_plural(len(flagged), 'resource')} flagged: " + ", ".join(
+            f"{r['name']} ({r['recommendation']['code'].replace('_', ' ')})" for r in flagged) + "."
+    if sid == "training-efficiency":
+        runs = tb.measures()
+        if runs is None:
+            return False, "", "Fine-tune measures are not visible to you."
+        tb.cite("measures")
+        warn = [r for r in runs if any(i["severity"] in ("warning", "critical") for i in r["insights"])]
+        if not warn:
+            return True, (f"{_plural(len(runs), 'run')}, no warnings." if runs else "No fine-tunes to review."), ""
+        return False, "", f"{_plural(len(warn), 'run')} with findings: " + ", ".join(
+            f"{r['name']} ({', '.join(i['code'] for i in r['insights'] if i['severity'] in ('warning', 'critical'))})" for r in warn[:3]) + "."
+    if sid == "goodput":
+        an = tb.gateway()
+        if an is None:
+            return False, "", "Gateway data is not visible to you."
+        tb.cite("gateway")
+        t = an["totals"]
+        if not t["requests"]:
+            return True, "No traffic in the last 7 days.", ""
+        if t["goodput"] is not None and t["goodput"] >= 0.99:
+            return True, f"Goodput {t['goodput'] * 100:.1f}% over 7 days.", ""
+        return False, "", f"Goodput {t['goodput'] * 100:.1f}% over 7 days, under the 99% target." if t["goodput"] is not None else "Goodput is not measured."
+    raise KeyError(sid)
+
+
+def blocked_reason(spec: dict, ctx: Ctx) -> str | None:
+    from ... import permissions as perm
+    tb = ctx.tb
+    if spec["admin"] and not tb.is_admin:
+        return "Needs an organisation admin. Ask one to do this step."
+    services = spec["services"]
+    if services:
+        enabled = perm.project_service_keys(tb.db, tb.project.id)
+        if not any(s in enabled for s in services):
+            names = " or ".join(SERVICE_NAMES.get(s, s) for s in services)
+            return f"{names} is not enabled in this project. A project admin can enable it in Settings."
+        action = "create" if spec["form"] or spec["decision"] else "read"
+        if not tb.can(action, services):
+            return "Your role cannot do this step in this project."
+    return None
+
+
+# ------------------------------------------------------------------ the plan
+
+def insights(ctx: Ctx) -> list[dict]:
+    tb = ctx.tb
+    out = []
+    for r in ctx.flagged()[:3]:
+        out.append({"id": f"util-{r['id'][:8]}", "severity": r["recommendation"]["severity"],
+                    "text": f"{r['name']}: {r['recommendation']['message']}", "citations": [tb.cite("utilisation")]})
+    u = tb.utilisation() or {}
+    for r in u.get("resources", []):
+        rec = r.get("recommendation")
+        if rec and rec["code"] == "health_check":
+            out.append({"id": f"health-{r['id'][:8]}", "severity": "critical", "text": f"{r['name']}: {rec['message']}",
+                        "citations": [tb.cite("utilisation")]})
+    for d in ctx.sensitive_datasets()[:2]:
+        out.append({"id": f"class-{d['id'][:8]}", "severity": "info",
+                    "text": f"{d['name']} is classified {d['classification']}: keep it in a sovereign region and out of laptops.",
+                    "citations": [tb.cite("datasets")]})
+    if ctx.workflow_id in ("fine-tune-deploy", "cost-review"):
+        for r in (tb.measures() or [])[:5]:
+            for i in r["insights"]:
+                if i["severity"] in ("warning", "critical"):
+                    out.append({"id": f"ft-{r['id'][:8]}-{i['code']}", "severity": i["severity"],
+                                "text": f"{r['name']}: {i['message']}", "citations": [tb.cite("measures")]})
+                    break
+    if ctx.workflow_id in ("deploy-endpoint", "gateway-setup", "cost-review", "fine-tune-deploy"):
+        an = tb.gateway()
+        if an and an["totals"]["requests"] and an["totals"]["goodput"] is not None and an["totals"]["goodput"] < 0.99:
+            out.append({"id": "goodput", "severity": "warning",
+                        "text": f"Goodput is {an['totals']['goodput'] * 100:.1f}% over 7 days: some requests miss the latency objective.",
+                        "citations": [tb.cite("gateway")]})
+    if ctx.workflow_id in ("onboard-data", "sovereign-cluster", "cost-review"):
+        quota, held, room = ctx.quota_room(ctx.gpu())
+        if room is not None and room <= 0:
+            out.append({"id": "quota", "severity": "warning",
+                        "text": f"The {ctx.gpu()} quota ({quota}) is fully held: new {ctx.gpu()} capacity will be refused until something is released.",
+                        "citations": [tb.cite("capacity")]})
+    if tb.contract_billing:
+        out.append({"id": "contract", "severity": "info", "text": "Your organisation is billed on contract, so no amounts are shown.",
+                    "citations": [tb.cite("usage")]})
+    return out[:6]
+
+
+def build(tb: ToolBox, workflow_id: str, params: dict, page: str) -> dict:
+    wf = WORKFLOWS[workflow_id]
+    ctx = Ctx(tb, workflow_id, params)
+    tb.cite("journeys")
+    rows = []
+    for n, (sid, prereq) in enumerate(wf["steps"], start=1):
+        spec = CAT["steps"][sid]
+        done, why_done, why_todo = state_of(sid, ctx)
+        rows.append({"id": sid, "n": n, "spec": spec, "done": done, "why_done": why_done, "why_todo": why_todo, "prereq": prereq,
+                     "blocked": None if done else blocked_reason(spec, ctx)})
+    by_id = {r["id"]: r for r in rows}
+    steps, next_seen = [], False
+    for r in rows:
+        spec = r["spec"]
+        waiting = [p for p in r["prereq"] if not by_id[p]["done"]]
+        if r["done"]:
+            status, reason = "done", r["why_done"]
+        elif r["blocked"]:
+            status, reason = "blocked", r["blocked"]
+        elif waiting:
+            status, reason = "todo", f"After step {by_id[waiting[0]]['n']}: {lc(by_id[waiting[0]]['spec']['title'])}. {r['why_todo']}".strip()
+        elif not next_seen:
+            status, reason, next_seen = "next", r["why_todo"], True
+        else:
+            status, reason = "todo", r["why_todo"]
+        options = DECISIONS[spec["decision"]](ctx) if spec["decision"] and status != "done" else []
+        rec = next((o for o in options if o["recommended"]), None)
+        draft = (rec or {}).get("draft") if rec else None
+        if draft is None and spec["form"] and status != "done":
+            draft = {"form": spec["form"], "fields": default_fields(spec["form"], ctx)}
+        token = draft_token(workflow_id, r["id"], draft["form"], draft["fields"]) if draft else None
+        steps.append({"id": r["id"], "n": r["n"], "title": spec["title"], "page": spec["page"],
+                      "page_label": page_label(spec["page"]), "section": spec["section"], "action": spec["action"],
+                      "prerequisites": r["prereq"], "status": status, "reason": reason,
+                      "decision": CAT["decisions"].get(spec["decision"]) if spec["decision"] else None,
+                      "options": options, "draft": draft, "href": _href(spec["page"], token)})
+    nxt = next((s for s in steps if s["status"] == "next"), None)
+    here = page_step(steps, page, open_only=True)
+    decision = next((s for s in (here, nxt) if s and s["options"]), None) or next((s for s in steps if s["options"]), None)
+    done = sum(s["status"] == "done" for s in steps)
+    total = len(steps)
+    position = (f"You are on step {nxt['n']} of {total}: {lc(nxt['title'])}." if nxt else
+                f"All {total} steps are done." if done == total else
+                f"{done} of {total} steps are done; the rest are blocked or waiting.")
+    return {"workflow_id": workflow_id, "title": wf["title"], "description": wf["description"],
+            "project": {"id": tb.project.id, "name": tb.project.name}, "parameters": params,
+            "steps": steps, "current_step": nxt["id"] if nxt else None,
+            "position": {"n": nxt["n"] if nxt else None, "of": total, "done": done, "text": position},
+            "on_page_step": here["id"] if here else None,
+            "decision": {"step_id": decision["id"], "question": decision["decision"]} if decision else None,
+            "options": decision["options"] if decision else [],
+            "insights": insights(ctx), "citations": [], "data_gaps": []}
+
+
+def finish(tb: ToolBox, plan: dict) -> dict:
+    """Citations and data gaps last, once every tool has run."""
+    plan["citations"] = tb.citations()
+    plan["data_gaps"] = [{"source": k, "reason": v} for k, v in sorted(tb.gaps.items()) if not k.startswith("plan:")]
+    return plan
+
+
+def default_fields(form: str, ctx: Ctx) -> dict:
+    if form == "api-key":
+        return {"name": f"{ctx.prefix}-app"}
+    if form == "policy":
+        return {}
+    if form == "slo":
+        return {"scope": "project"}
+    return {}
+
+
+def page_label(page: str) -> str:
+    path = page.split("?")[0]
+    p = CAT["pages"].get(path)
+    tab = re.search(r"tab=([a-z-]+)", page)
+    return (p["title"] if p else path) + (f" · {tab.group(1).replace('-', ' ')}" if tab else "")
+
+
+def page_help(page: str) -> tuple[str, dict]:
+    path = page.split("?")[0]
+    keys = sorted((k for k in CAT["pages"] if k and (path == k or path.startswith(k + "/"))), key=len, reverse=True)
+    key = keys[0] if keys else ""
+    return key, CAT["pages"][key]
+
+
+# ------------------------------------------------------------------ follow-up questions
+
+def question_kind(text: str) -> str:
+    t = text.lower()
+    if re.search(r"this page|what does|explain|what can i do here|what is this|how does this", t):
+        return "page"
+    if re.search(r"which|pick|choose|recommend|should i|best option|better", t):
+        return "choose"
+    if re.search(r"cost|price|how much|cheap|expensive|spend", t):
+        return "cost"
+    return "progress"
+
+
+def _cost_text(o: dict) -> str:
+    c = o["cost"]
+    if c["amount"] is not None:
+        return f"{c['amount']} {c['currency']} {c['unit']}"
+    return c["basis"]
+
+
+def page_step(steps: list, page: str, open_only: bool = False) -> dict | None:
+    """The step whose page is the one shown: the same tab first, then the same path."""
+    if not page:
+        return None
+    pool = [s for s in steps if s["status"] != "done"] if open_only else steps
+    return (next((s for s in pool if s["page"] == page), None)
+            or next((s for s in pool if s["page"].split("?")[0] == page.split("?")[0]), None))
+
+
+def answer(plan: dict, kind: str, page: str, step_id: str | None) -> dict:
+    steps = {s["id"]: s for s in plan["steps"]}
+    target = steps.get(step_id) if step_id else None
+    if target is None and plan["on_page_step"]:
+        target = steps[plan["on_page_step"]]
+    if target is None and plan["decision"]:
+        target = steps[plan["decision"]["step_id"]]
+    if target is None and plan["current_step"]:
+        target = steps[plan["current_step"]]
+    options = target["options"] if target else []
+    if kind == "page":
+        _, h = page_help(page)
+        on = page_step(plan["steps"], page)
+        text = f"{h['title']}: {h['does']} Here you can: {'; '.join(lc(a) for a in h['actions'])}."
+        if on:
+            text += f" In your plan this is step {on['n']} of {len(plan['steps'])}, {lc(on['title'])} ({on['status']}): {on['action']}"
+            target, options = on, on["options"]
+    elif kind == "choose":
+        rec = next((o for o in options if o["recommended"]), None)
+        if rec is None:
+            text = (f"Step {target['n']}, {lc(target['title'])}, has no choice to make: {target['action']}" if target
+                    else plan["position"]["text"])
+        else:
+            others = "; ".join(f"{o['title']} ({o['risk']['level']} risk, {_cost_text(o)})" for o in options if o is not rec)
+            text = f"For {lc(target['decision'])} I suggest {rec['title']}. {rec['why']} Cost: {_cost_text(rec)}."
+            if others:
+                text += f" The other options: {others}."
+    elif kind == "cost":
+        if options:
+            text = "Costs for " + (lc(target["decision"]) if target and target["decision"] else "this step") + ": " + "; ".join(
+                f"{o['title']}: {_cost_text(o)}" for o in options) + "."
+        else:
+            text = "This step has no priced options. " + plan["position"]["text"]
+    else:
+        nxt = steps.get(plan["current_step"]) if plan["current_step"] else None
+        blocked = [s for s in plan["steps"] if s["status"] == "blocked"]
+        text = plan["position"]["text"]
+        if nxt:
+            text += f" {nxt['action']} Go to {nxt['page_label']}."
+        if blocked:
+            text += " Blocked: " + "; ".join(f"step {s['n']} ({s['reason']})" for s in blocked) + "."
+    return {"kind": kind, "answer": text, "step_id": target["id"] if target else None, "options": options}

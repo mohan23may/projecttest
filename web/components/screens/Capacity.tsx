@@ -7,6 +7,8 @@ import { Capacity, Regions, Reservation, send } from "@/lib/platform";
 import { useAction } from "@/lib/useAction";
 import { useLoad } from "@/lib/useLoad";
 import { Badge, Button, Card, ErrorBox, Field, inputCls, Loading, PageHeader, Section, StatTile, Table } from "@/components/ui";
+import { DraftBanner } from "@/components/Assistant";
+import { useDraft } from "@/lib/assistant";
 
 export default function CapacityPage() {
   const cap = useLoad(() => api<Capacity>("/v1/platform/capacity"), []);
@@ -17,6 +19,13 @@ export default function CapacityPage() {
   const [gpu, setGpu] = useState("H100");
   const [gpus, setGpus] = useState(8);
   const [months, setMonths] = useState(3);
+  // The assistant's draft (docs/ASSISTANT.md): fills the form; Reserve still commits.
+  const d = useDraft("reservation", (f) => {
+    if (typeof f.region === "string") setRegion(f.region);
+    if (typeof f.gpu_type === "string") setGpu(f.gpu_type);
+    if (typeof f.gpus === "number") setGpus(f.gpus);
+    if (typeof f.months === "number") setMonths(f.months);
+  });
   const r = regions.data?.regions.find((x) => x.id === (region || regions.data?.default_region));
 
   const reserve = () => act.run(() => api("/v1/platform/reservations", send("POST", { region: region || undefined, gpu_type: gpu, gpus, months })));
@@ -43,17 +52,18 @@ export default function CapacityPage() {
         ]} />}
       </Section>
       <Card className="mb-6">
-        <h2 className="mb-3 text-base font-semibold">Reserve capacity</h2>
+        <h2 id="reservation-create" className="mb-3 text-base font-semibold">Reserve capacity</h2>
+        <DraftBanner draft={d.draft} committed={d.committed} onDismiss={d.dismiss} commit="Reserve" />
         <div className="grid gap-4 sm:grid-cols-4">
-          <Field label="Region" htmlFor="rregion">
+          <Field label="Region" htmlFor="rregion" suggested={d.has("region")}>
             <select id="rregion" className={inputCls} value={region} onChange={(e) => setRegion(e.target.value)}>
               <option value="">Default ({regions.data?.default_region ?? "…"})</option>
               {(regions.data?.regions ?? []).map((x) => <option key={x.id} value={x.id}>{x.name} ({x.id})</option>)}</select></Field>
-          <Field label="GPU type" htmlFor="rgpu">
+          <Field label="GPU type" htmlFor="rgpu" suggested={d.has("gpu_type")}>
             <select id="rgpu" className={inputCls} value={gpu} onChange={(e) => setGpu(e.target.value)}>
               {(r?.gpu_types ?? ["H100", "H200"]).map((g) => <option key={g}>{g}</option>)}</select></Field>
-          <Field label="GPUs" htmlFor="rgpus"><input id="rgpus" type="number" min={1} className={inputCls} value={gpus} onChange={(e) => setGpus(Number(e.target.value))} /></Field>
-          <Field label="Months" htmlFor="rmonths"><input id="rmonths" type="number" min={1} max={12} className={inputCls} value={months} onChange={(e) => setMonths(Number(e.target.value))} /></Field>
+          <Field label="GPUs" htmlFor="rgpus" suggested={d.has("gpus")}><input id="rgpus" type="number" min={1} className={inputCls} value={gpus} onChange={(e) => setGpus(Number(e.target.value))} /></Field>
+          <Field label="Months" htmlFor="rmonths" suggested={d.has("months")}><input id="rmonths" type="number" min={1} max={12} className={inputCls} value={months} onChange={(e) => setMonths(Number(e.target.value))} /></Field>
         </div>
         <div className="mt-3"><Button onClick={reserve} disabled={act.busy || gpus < 1}>Reserve</Button></div>
       </Card>

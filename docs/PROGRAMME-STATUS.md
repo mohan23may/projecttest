@@ -185,3 +185,19 @@ server and a warm rack inlet. `PUT /v1/dev/clock` now also moves the platform cl
 
 Notes: no API changes. The operator key is entered on the operator page and kept in the tab's session storage; the
 batch page takes an API key and keeps it in memory only. Screenshots: `docs/screenshots/platform-*.png`.
+
+## Platform assistant
+
+Package `api/app/products/assistant/`, console `web/components/Assistant.tsx`, in-browser mirror
+`web/artifact/api/assistant.ts`. Reference: `docs/ASSISTANT.md`. Tests: `api/tests/test_assistant.py` (33 tests),
+the assistant steps of the artifact contract check and browser walk. Schema: `datasets.classification`, migration `0003_dataset_classification`.
+
+| Area | What is built (files) | How it is tested here | What waits for real access |
+|---|---|---|---|
+| Planning | `catalogue.json` (six workflows: onboard data, fine-tune and deploy, deploy an endpoint with SLOs, sovereign cluster with a reservation, gateway set-up, cost review), `planner.py` (keyword classification, parameters from the intent, step status from project state, options at nine decisions, insights, citations, data gaps). `GET /v1/assistant/workflows`, `POST /v1/assistant/plan`, `POST /v1/assistant/ask` | Classification; the risk onboarding plan's status from project state (provisioning, then ready cluster); capacity prices equal the BillingAdapter's, including a contract price; contract billing hides amounts; idle-cluster reuse; missing data said, not guessed; fine-tune options priced by the launch estimate and reading earlier runs' measures; asks of each kind | Real prices, usage and capacity through the production adapters |
+| Read-only tools | `tools.py`: `ToolBox` calls the existing GET routes with the caller's user inside `readonly(db)` (commit becomes flush, rolled back) | All tables unchanged after plans and asks; the audit has `{workflow_id, step_count}` only; tenant isolation; permissions follow the caller; rate-limited like other routes | — |
+| AssistantAdapter | `adapters.py`: `mock` (default) and `gateway` (OpenAI-compatible chat completions through the platform gateway, read-only tools, schema check, no invented numbers, fallback to the mock with the reason) | A fake gateway over `httpx.MockTransport`: success, and fallback for an invented number, bad schema, unknown workflow, not JSON, HTTP 500, unknown tool, too many rounds and no key. A marker intent is found in neither the database nor the logs | A model served by the gateway (`ASSISTANT_ADAPTER=gateway`, key in the variable named by `ASSISTANT_GATEWAY_KEY_ENV`) and an evaluation of its classification on real intents |
+| Console | Assistant panel (top bar, Alt+Shift+A): prompts, stepper, option cards, Go to step, ask buttons, sources. Drafts in `?draft=` pre-fill and mark regions, reservations, clusters, datasets (now with VAST S3 import and classification), fine-tune launch, deployment wizard, keys, project policy and objectives. Re-plans after each successful commit | `npm run typecheck`, `npm run build`, artifact contract check (assistant routes equal to the API's, value checks on six intents), browser walk: plan, explain, Go to step with the draft, commit with the page button, step done, shortcut | — |
+
+The demo seed's risk-models project now also has Slurm, jobs and models enabled, and a confidential dataset
+`risk-features-2026q3`.

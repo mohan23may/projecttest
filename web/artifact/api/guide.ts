@@ -7,7 +7,7 @@ import { byId, where } from "./state";
 const count = (P0: Row, table: string, pred: (r: Row) => boolean = () => true) =>
   where(table, (r) => r.organisation_id === P0.organisation_id && r.project_id === P0.id && pred(r)).length;
 
-function facts(p: Row) {
+export function facts(p: Row) {
   const own = (m: Row) => m.source !== "catalogue";
   const ownIds = new Set(where("models", (m) => m.organisation_id === p.organisation_id && m.project_id === p.id && own(m)).map((m) => m.id));
   const ownVersion = (v: Row) => ownIds.has(v.model_id);

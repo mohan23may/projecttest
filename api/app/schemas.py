@@ -100,6 +100,8 @@ class DatasetIn(BaseModel):
     # Leave out to get a pre-signed upload URL. To point to data already uploaded, give a URI under the project's own
     # prefix in the dataset bucket; other locations are refused so one tenant cannot read another's files.
     uri: str | None = Field(default=None, max_length=500)
+    # The owner's classification of the data; read by the assistant when it suggests a region (docs/ASSISTANT.md).
+    classification: str = Field(default="internal", pattern="^(public|internal|confidential|restricted)$")
 
 
 class Hyperparams(BaseModel):

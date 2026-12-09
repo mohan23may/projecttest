@@ -8,6 +8,8 @@ import { useAction } from "@/lib/useAction";
 import { useProject } from "@/lib/project";
 import { useLoad } from "@/lib/useLoad";
 import { Badge, Button, EmptyState, ErrorBox, Field, inputCls, KeyValue, Loading, PageHeader, Section, SideSheet, Table } from "@/components/ui";
+import { DraftBanner } from "@/components/Assistant";
+import { useDraft } from "@/lib/assistant";
 
 export default function Clusters() {
   const { project, can } = useProject();
@@ -31,6 +33,13 @@ export default function Clusters() {
   const [region, setRegion] = useState("");
   const [nodes, setNodes] = useState<number | "">("");
   const [version, setVersion] = useState("");
+  // The assistant's draft (docs/ASSISTANT.md) opens this sheet filled in; Create cluster commits.
+  const d = useDraft("cluster", (f) => {
+    if (typeof f.name === "string") setName(f.name);
+    if (typeof f.shape === "string") setShape(f.shape);
+    if (typeof f.region === "string") setRegion(f.region);
+    setCreating(true);
+  });
   const chosen = shape || shapes[0]?.id || "";
   const shapeObj = shapes.find((s) => s.id === chosen);
 
@@ -69,15 +78,16 @@ export default function Clusters() {
         footer={<div className="flex justify-end gap-2"><Button variant="secondary" onClick={() => setCreating(false)}>Cancel</Button>
           <Button onClick={create} disabled={act.busy || !chosen || name.length < 2}>{act.busy ? "Creating…" : "Create cluster"}</Button></div>}>
         <ErrorBox error={act.error} />
+        <DraftBanner draft={d.draft} committed={false} onDismiss={d.dismiss} commit="Create cluster" />
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Name" htmlFor="cname"><input id="cname" className={inputCls} value={name} onChange={(e) => setName(e.target.value)} /></Field>
-          <Field label="Shape" htmlFor="cshape" hint={shapeObj && `${shapeObj.type}, ${shapeObj.gpus_per_node} × ${shapeObj.gpu_type} per node`}>
+          <Field label="Name" htmlFor="cname" suggested={d.has("name")}><input id="cname" className={inputCls} value={name} onChange={(e) => setName(e.target.value)} /></Field>
+          <Field label="Shape" htmlFor="cshape" suggested={d.has("shape")} hint={shapeObj && `${shapeObj.type}, ${shapeObj.gpus_per_node} × ${shapeObj.gpu_type} per node`}>
             <select id="cshape" className={inputCls} value={chosen} onChange={(e) => setShape(e.target.value)}>
               {shapes.map((s) => <option key={s.id} value={s.id}>{s.id}</option>)}</select></Field>
           <Field label="Nodes" htmlFor="cnodes" hint={shapeObj && `${shapeObj.min_nodes} to ${shapeObj.max_nodes}; default ${shapeObj.nodes}`}>
             <input id="cnodes" type="number" className={inputCls} value={nodes} placeholder={String(shapeObj?.nodes ?? "")}
               onChange={(e) => setNodes(e.target.value === "" ? "" : Number(e.target.value))} /></Field>
-          <Field label="Region" htmlFor="cregion">
+          <Field label="Region" htmlFor="cregion" suggested={d.has("region")}>
             <select id="cregion" className={inputCls} value={region} onChange={(e) => setRegion(e.target.value)}>
               <option value="">Default ({regions.data?.default_region ?? "…"})</option>
               {(regions.data?.regions ?? []).filter((r) => !shapeObj || r.gpu_types.includes(shapeObj.gpu_type))

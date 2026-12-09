@@ -87,7 +87,7 @@ function shapeDiff(a, b, path = "$", out = []) {
   return out;
 }
 // Objects keyed by data (ids, SKUs, days): their keys are values, so only their presence is compared.
-const DYNAMIC_KEYS = new Set([]);
+const DYNAMIC_KEYS = new Set(["fields"]);   // assistant drafts: the fields depend on the form
 const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;   // maps keyed by id compare their values
 
 
@@ -582,6 +582,33 @@ const steps = [
   { name: "GET dcim sync-runs", run: (s) => s.send("GET", "/v1/internal/dcim/sync-runs", { operator: true }), same: (b) => b?.items?.length },
   { name: "GET internal host (location)", run: (s, v) => s.send("GET", `/v1/internal/bare-metal/hosts/${v.host}`, { operator: true }),
     expect: (b) => (b?.location?.rack ? null : "no location"), same: (b) => b?.location && [b.location.site, b.location.rack, b.location.position] },
+
+  // platform assistant (docs/ASSISTANT.md): plans grounded in the project, the same statuses, options, costs and citations
+  { name: "POST datasets classified", run: (s, v) => s.send("POST", "/v1/datasets", { params: P(v), json: { name: "lab-features", classification: "confidential" } }),
+    same: (b) => b?.classification },
+  { name: "POST datasets classification 422", run: (s, v) => s.send("POST", "/v1/datasets", { params: P(v), json: { name: "lab-secret", classification: "secret" } }) },
+  { name: "GET assistant workflows", run: (s) => s.send("GET", "/v1/assistant/workflows"),
+    same: (b) => b && [b.version, b.workflows.map((w) => [w.id, w.steps.map((x) => x.id)]), b.suggested_prompts] },
+  ...["I'm onboarding my risk data into the clusters", "deploy our fine-tuned support model cheaply", "we need a sovereign training cluster for 3 months",
+    "set up gateway keys, budgets and guardrails", "deploy an endpoint with SLOs", "review our costs and utilisation"].map((intent) => (
+    { name: `POST assistant plan: ${intent}`, run: (s, v) => s.send("POST", "/v1/assistant/plan", { json: { project_id: v.lab, intent, page: "/clusters" } }),
+      same: (b) => b?.steps && { w: b.workflow_id, pos: b.position.text, steps: b.steps.map((x) => [x.id, x.status, x.reason, x.options.map((o) => [o.id, o.recommended, o.cost.amount, o.citations])]),
+        decision: b.decision, cites: b.citations.map((c) => c.id), gaps: b.data_gaps.map((g) => g.source), insights: b.insights.map((i) => i.id.split("-")[0]) } })),
+  { name: "POST assistant plan (dev)", run: (s, v) => s.send("POST", "/v1/assistant/plan", { as: "dev", json: { project_id: v.lab, intent: "reserve 16 H100 GPUs for 6 months" } }),
+    same: (b) => b?.steps && [b.parameters, b.steps.map((x) => [x.id, x.status])] },
+  { name: "POST assistant plan parameters", run: (s, v) => s.send("POST", "/v1/assistant/plan",
+    { json: { project_id: v.lab, intent: "hold capacity for the risk data", parameters: { months: 2, gpus: 4, gpu_type: "H100" } } }),
+    same: (b) => b?.steps && [b.workflow_id, b.parameters, b.steps.find((x) => x.id === "capacity")?.options.map((o) => [o.id, o.cost.amount, o.cost.basis])] },
+  { name: "POST assistant plan chosen workflow", run: (s, v) => s.send("POST", "/v1/assistant/plan",
+    { json: { project_id: v.lab, intent: "Cost and utilisation review", workflow_id: "cost-review", page: "/usage" } }),
+    same: (b) => b?.steps && [b.workflow_id, b.matched_by, b.on_page_step, b.steps.map((x) => [x.id, x.status])] },
+  { name: "POST assistant plan 422", run: (s, v) => s.send("POST", "/v1/assistant/plan", { json: { project_id: v.lab, intent: "", extra: 1 } }) },
+  { name: "POST assistant plan (other org)", run: (s, v) => s.send("POST", "/v1/assistant/plan", { as: "other", json: { project_id: v.lab, intent: "costs" } }) },
+  { name: "POST assistant plan (no sign-in)", run: (s, v) => s.send("POST", "/v1/assistant/plan", { as: null, json: { project_id: v.lab, intent: "costs" } }) },
+  ...[["what does this page do?", "/capacity?tab=quotas"], ["which option should I pick?", ""], ["how much will it cost?", "/data"], ["where am I?", ""]].map(([q, page]) => (
+    { name: `POST assistant ask: ${q}`, run: (s, v) => s.send("POST", "/v1/assistant/ask", { json: { project_id: v.lab, question: q, page, workflow_id: "onboard-data" } }),
+      same: (b) => b?.options && [b.kind, b.answer, b.step_id, b.options.map((o) => o.id), b.citations.map((c) => c.id)] })),
+  { name: "POST assistant ask 422", run: (s, v) => s.send("POST", "/v1/assistant/ask", { json: { project_id: v.lab, question: "hi", workflow_id: "launch-rockets" } }) },
 ];
 
 // ------------------------------------------------------------------ run

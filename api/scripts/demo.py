@@ -12,7 +12,8 @@ What it creates (organisation "Harbour Bank", signed in as admin@harbourbank.tes
     "support-chat" that is left for you to promote or roll back
   - an API key
   - a second organisation, "Northwind Labs", billed on contract, so its usage shows without amounts
-  - project "risk-models" (bare metal, Kubernetes, GPU instances): an 8-GPU H200 server training for six days, a
+  - project "risk-models" (bare metal, Kubernetes, Slurm, GPU instances, jobs, models): a confidential dataset not
+    uploaded yet (the assistant's risk-data plan, docs/ASSISTANT.md), an 8-GPU H200 server training for six days, a
     Kubernetes cluster for four, and a half-H100 notebook instance left idle for two; the DCIM layout synced, an Xid
     error on the server, and a warm rack inlet, so GPU utilisation, token economics and DCIM (docs/FLEET.md) have data
 
@@ -145,9 +146,11 @@ def main() -> None:
          json={"quotas": {"H200": 32, "H100": 16}})
     risk = call("POST", "/v1/projects", json={
         "name": "risk-models", "environment": "production", "gpu_quota": 20,
-        "services": ["bare_metal", "k8s", "gpu_instances"],
+        "services": ["bare_metal", "k8s", "slurm", "gpu_instances", "jobs", "models"],
         "grants": [{"principal_type": "group", "principal_id": groups["ML engineering"], "role": "developer"}]})
     rq = {"project_id": risk["id"]}
+    # A confidential dataset registered but not uploaded yet: the assistant's "onboard my risk data" plan starts here.
+    call("POST", "/v1/datasets", params=rq, json={"name": "risk-features-2026q3", "classification": "confidential"})
     clock(6)
     server = call("POST", "/v1/bare-metal", params=rq, json={"name": "risk-train", "gpu_type": "H200", "nodes": 1})
     clock(4)

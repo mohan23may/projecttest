@@ -200,6 +200,28 @@ With the demo and the D2 set-up loaded, signed in as `admin@harbourbank.test` on
 
 Screenshots: `docs/screenshots/redesign-*.png` and `docs/screenshots/pro-*.png`.
 
+## D4. Platform assistant (docs/ASSISTANT.md)
+
+With the demo loaded, signed in as `admin@harbourbank.test` on **risk-models**, in a window at least 1280 px wide.
+
+| # | Do | Expect |
+|---|----|--------|
+| 1 | **Assistant** in the top bar (or Alt+Shift+A) | The side panel opens next to the page without covering it, with six suggested prompts. The guide panel closes. |
+| 2 | Type "I'm onboarding my risk data into the clusters", **Plan** | "You are on step 1 of 6: decide where the data may live." Six steps with their status and reason. Two option cards: Sovereign Australian region (Recommended) and Shared default region, each with why, trade-offs, cost basis ("no uplift for sovereignty"), risk and sources. An insight that `risk-features-2026q3` is confidential. |
+| 3 | **Explain this page**, then **Which option?** and **What will it cost?** | Answers below the buttons, grounded in the same sources. Nothing changes in the project. |
+| 4 | Open step 2 in the stepper | Hold the GPU capacity: reserve against on-demand, with the quota and what is held ("quota is N; M are held"), the reserved and on-demand rates from the rate card and the term total. |
+| 5 | Step 1, **Go to step** | Capacity › Regions opens with a "Draft from the assistant" banner; the control plane region is outlined "Suggested by assistant", and a chip suggests **Make project sovereign**. The address holds `?draft=` (fields only, not the request). |
+| 6 | **Make project sovereign** | "Committed" on the banner. The panel shows "Step 1, decide where the data may live, is done. Next: step 2, hold the GPU capacity." The top-bar button counts the steps done when the panel is closed. |
+| 7 | Step 2, **Go to step** | risk-models used little GPU time in the last 30 days, so on-demand is recommended: the banner says the assistant suggests no values here. **Use this** on "Reserve 8 x H200 for 3 months" fills in region, GPU type, count and months, each marked. After **Reserve** the step is done and the next is proposed. |
+| 8 | Step 3, **Use this** on a "New ... cluster" option | The Clusters page opens the Create cluster sheet with the name, shape and region filled in. |
+| 9 | Step 4, **Go to step** | Data › Datasets opens the Add dataset sheet in **From object storage (VAST S3)** mode with the name, URI and classification filled in; **Register dataset** commits it. |
+| 10 | Try "deploy our fine-tuned support model cheaply" on **support-assistant** and "we need a sovereign training cluster for 3 months" | The fine-tune and deploy plan (method options priced by the launch estimate) and the sovereign cluster plan (term read as 3 months). Go to step pre-fills the fine-tune launch, the deployment wizard, the key, the project policy budget or the latency objective. |
+| 11 | Sign in as a developer without the admin role, plan the risk intent | The region, capacity and evidence steps are blocked: "Needs an organisation admin." Quotas show as a data gap, not a number. |
+| 12 | Reload the page | The request and plan are gone; nothing was stored. The audit log has `assistant.plan` with the workflow id and the step count only. |
+
+At 1024 px or on a phone the panel overlays the page and **Go to step** minimises it, so the form's buttons stay
+reachable.
+
 ## E. The full flow with real training (local mode)
 
 Follow `docs/RUN-LOCALLY.md`. Expected, on a laptop CPU with Qwen 0.5B and `support-chats.jsonl`:

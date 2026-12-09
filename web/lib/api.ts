@@ -4,6 +4,8 @@
 // - "oidc": the console and the API sit behind oauth2-proxy (deploy/components/oauth2-proxy) on one origin. The browser
 //   holds only the proxy's HttpOnly session cookie: no token or email is stored in the browser. Who is signed in comes
 //   from GET /v1/me; sign-out goes through the proxy's sign-out URL, which also ends the Keycloak session.
+import { announceMutation } from "./events";
+
 export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 export const AUTH_MODE: "mock" | "oidc" = process.env.NEXT_PUBLIC_AUTH_MODE === "oidc" ? "oidc" : "mock";
 // oauth2-proxy's sign-out; in production its `rd` parameter names Keycloak's end-session URL (docs/IDENTITY-AND-ROLES.md).
@@ -92,6 +94,10 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
     } catch { /* not JSON */ }
     throw new ApiError(res.status, code, message, errors);
   }
+  const method = (init?.method ?? "GET").toUpperCase();
+  // A change went through: the assistant panel re-plans so the step it belongs to shows as done (docs/ASSISTANT.md).
+  // Its own routes are read-only POSTs and are not announced.
+  if (method !== "GET" && !path.startsWith("/v1/assistant/")) announceMutation(method, path);
   return (res.status === 204 ? undefined : await res.json()) as T;
 }
 
@@ -143,7 +149,7 @@ export type DocumentReport = { files: { file: string; chunks: number; records: n
   skipped: { file: string; reason: string }[]; words: number };
 export type Validation = { valid_rows: number; error_count: number; errors: { line: number; reason: string }[];
   shape: Record<string, number>; documents?: DocumentReport };
-export type Dataset = { id: string; name: string; status: string; format: string; kind?: string; rows: number | null; size_bytes: number | null;
+export type Dataset = { id: string; name: string; status: string; format: string; kind?: string; classification?: string; rows: number | null; size_bytes: number | null;
   created_at: string; validation: Validation | null; upload?: { url: string; method: string } | null };
 export type Evaluation = { id: string; model_version_id: string; baseline_version_id: string; suite: string; status: string;
   gate_passed: boolean | null; results: { tasks: Record<string, { candidate: number; baseline: number; delta: number; passed: boolean }> } | null;

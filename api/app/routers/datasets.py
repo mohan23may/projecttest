@@ -17,7 +17,7 @@ SERVICE = "models"
 def dataset_out(d: models.Dataset) -> dict:
     return {"id": d.id, "project_id": d.project_id, "name": d.name, "uri": d.uri, "format": d.format,
             "kind": FORMAT_KIND.get(d.format, "chat"), "rows": d.rows,
-            "size_bytes": d.size_bytes, "status": d.status, "validation": d.validation,
+            "size_bytes": d.size_bytes, "status": d.status, "validation": d.validation, "classification": d.classification,
             "created_at": d.created_at.isoformat(), "created_by": d.created_by}
 
 
@@ -89,7 +89,7 @@ def create_dataset(project_id: str, body: schemas.DatasetIn, user=Depends(curren
     if body.uri is not None and (not body.uri.startswith(prefix) or ".." in body.uri):
         perm.deny("uri_outside_project", f"Point only to data under {prefix}", 422)
     d = models.Dataset(organisation_id=project.organisation_id, project_id=project.id, name=body.name, format=body.format,
-                       uri=body.uri or "", created_by=user.email)
+                       uri=body.uri or "", created_by=user.email, classification=body.classification)
     db.add(d)
     db.flush()
     upload = None
@@ -109,7 +109,7 @@ def create_dataset(project_id: str, body: schemas.DatasetIn, user=Depends(curren
         upload = {"url": target.url, "method": "PUT", "expires_at": target.expires_at}
     else:
         _validate(db, storage, d)
-    audit(db, user, "dataset.create", d.id, {"after": {"name": d.name, "status": d.status}})
+    audit(db, user, "dataset.create", d.id, {"after": {"name": d.name, "status": d.status, "classification": d.classification}})
     db.commit()
     return {**dataset_out(d), "upload": upload}
 

@@ -266,13 +266,23 @@ export function StatTile({ label, value, note, icon }: { label: string; value: R
 
 export const inputCls = "mt-1.5 block h-9 w-full rounded-lg border border-line bg-white px-3 text-[13px] text-ink shadow-sm placeholder:text-slate-400 focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/20 disabled:bg-slate-50";
 
-export function Field({ label, htmlFor, hint, children }: { label: string; htmlFor: string; hint?: React.ReactNode; children: React.ReactNode }) {
+// `suggested`: the value came from the assistant's draft (docs/ASSISTANT.md). It is only a suggestion: the page's own
+// button still commits it.
+export function Field({ label, htmlFor, hint, children, suggested }: { label: string; htmlFor: string; hint?: React.ReactNode; children: React.ReactNode;
+  suggested?: boolean }) {
   return (
-    <div className="min-w-0">
-      <label className="block text-[13px] font-medium text-ink" htmlFor={htmlFor}>{label}</label>
+    <div className={`min-w-0 ${suggested ? "rounded-md outline outline-2 outline-offset-4 outline-violet-200" : ""}`} data-suggested={suggested ? "true" : undefined}>
+      <label className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[13px] font-medium text-ink" htmlFor={htmlFor}>{label}{suggested && <Suggested />}</label>
       {children}
       {hint && <p className="mt-1 text-xs text-muted">{hint}</p>}
     </div>
+  );
+}
+
+export function Suggested({ text = "Suggested by assistant" }: { text?: string }) {
+  return (
+    <span className="inline-flex items-center gap-1 rounded-full bg-violet-100 px-1.5 py-px text-[10.5px] font-medium text-violet-800">
+      <Icon name="sparkles" size={11} />{text}</span>
   );
 }
 

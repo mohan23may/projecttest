@@ -245,6 +245,9 @@ class Dataset(Base):
     validation: Mapped[dict | None] = mapped_column(JSON, nullable=True)     # counts and line numbers only, never content
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
     created_by: Mapped[str] = mapped_column(String)
+    # The owner's classification of the data: public | internal | confidential | restricted. It does not change how the
+    # data is stored; the assistant (docs/ASSISTANT.md) reads it when it suggests where data and compute should live.
+    classification: Mapped[str] = mapped_column(String, default="internal", server_default="internal")
 
 
 class TrainingJob(Base):

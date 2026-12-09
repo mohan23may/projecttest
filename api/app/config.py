@@ -192,3 +192,12 @@ VLLM_MAX_LORA_RANK = int(os.getenv("VLLM_MAX_LORA_RANK", "64"))
 WEIGHTS_SOURCE_ADAPTER = os.getenv("WEIGHTS_SOURCE_ADAPTER", "mock")     # mock | hf (Hugging Face Hub HTTP API)
 HF_API_URL = os.getenv("HF_API_URL", "https://huggingface.co")
 HF_TOKEN_ENV = os.getenv("HF_TOKEN_ENV", "HF_TOKEN")                     # NAME of the variable holding a Hub token
+# Platform assistant (docs/ASSISTANT.md). mock: deterministic, rule-based and offline. gateway: an LLM behind the
+# platform's own OpenAI-compatible gateway classifies the intent and words the summary; the plan, options and numbers
+# still come from the read-only tools. Prompts and replies are never stored or logged.
+ASSISTANT_ADAPTER = os.getenv("ASSISTANT_ADAPTER", "mock")                 # mock | gateway
+ASSISTANT_GATEWAY_URL = os.getenv("ASSISTANT_GATEWAY_URL", GATEWAY_URL)    # OpenAI-compatible base URL (.../v1)
+ASSISTANT_MODEL = os.getenv("ASSISTANT_MODEL", "llama-3.3-70b-instruct")
+ASSISTANT_GATEWAY_KEY_ENV = os.getenv("ASSISTANT_GATEWAY_KEY_ENV", "ASSISTANT_GATEWAY_KEY")   # NAME of the key variable
+ASSISTANT_TIMEOUT_S = float(os.getenv("ASSISTANT_TIMEOUT_S", "20"))
+ASSISTANT_MAX_TOOL_ROUNDS = int(os.getenv("ASSISTANT_MAX_TOOL_ROUNDS", "4"))

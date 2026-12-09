@@ -10,6 +10,7 @@ import { HttpError, Invalid, json, Reply, Req, Router, Row, wall } from "./core"
 import { S } from "./state";
 import * as Core from "./routes_core";
 import * as Sv from "./services";
+import * as Assistant from "./assistant";
 import * as BareMetal from "./baremetal";
 import * as Deploy from "./deploy";
 import * as Fleet from "./fleet";
@@ -40,6 +41,7 @@ function restore(snap: Row) {
 export function commit() { if (current?.snapshot) current.snapshot = snapshot(); }
 
 const PRODUCTS: [string, Product][] = [
+  ["assistant", { register: Assistant.register }],
   ["baremetal", { register: BareMetal.register, init: BareMetal.init, reconcile: BareMetal.reconcile }],
   ["deploy", { register: Deploy.register, init: Deploy.init }],
   ["fleet", { register: Fleet.register }],

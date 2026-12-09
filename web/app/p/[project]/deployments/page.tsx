@@ -13,7 +13,9 @@ import { useProject } from "@/lib/project";
 import { useLoad } from "@/lib/useLoad";
 import { loadJourneys } from "@/lib/journeys";
 import { Hub } from "@/components/Hub";
-import { Badge, Button, Card, ChoiceCard, CopyId, EmptyState, ErrorBox, Field, inputCls, KeyValue, LinkButton, Loading, Note, SideSheet, StatTile, Table } from "@/components/ui";
+import { Badge, Button, Card, ChoiceCard, CopyId, EmptyState, ErrorBox, Field, inputCls, KeyValue, LinkButton, Loading, Note, SideSheet, StatTile, Suggested, Table } from "@/components/ui";
+import { DraftBanner } from "@/components/Assistant";
+import { useDraft } from "@/lib/assistant";
 import { ServingManifests } from "@/components/ServingManifests";
 import { Icon } from "@/components/icons";
 import Endpoints from "../endpoints/page";
@@ -65,6 +67,15 @@ function Wizard() {
   const [created, setCreated] = useState<Deployment | { name: string } | null>(null);
   const [createErr, setCreateErr] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
+  // The assistant's draft (docs/ASSISTANT.md): source, tier, GPU and name, opened at the tier step; Create deployment commits.
+  const d = useDraft("deployment", (f) => {
+    if (typeof f.kind === "string" && KINDS.some((k) => k.key === f.kind)) setKind(f.kind as SourceKind);
+    if (typeof f.id === "string") setId(f.id);
+    if (typeof f.tier === "string" && TIERS.some((t) => t.key === f.tier)) setTier(f.tier as Tier);
+    if (typeof f.gpu_type === "string") setGpu(f.gpu_type);
+    if (typeof f.name === "string" && f.name) { setName(f.name); setNamed(true); }
+    setStep(1);
+  });
 
   const nims = useLoad(() => api<NimCatalogue>("/v1/inference/nim-catalogue"), []);
   const cat = useLoad(() => api<InferenceCatalogue>(`/v1/inference/catalogue${qs({ project_id: project.id })}`), [project.id]);
@@ -75,7 +86,9 @@ function Wizard() {
     : kind === "hf" ? (cat.data?.items ?? []).filter((c) => c.licence_approved).map((c) => ({ id: c.source_repo, label: `${c.name} (${c.source_repo})` }))
     : versions.map((v) => ({ id: v.id, label: v.label }));
   const nim = kind === "nim" ? nims.data?.items.find((n) => n.id === id) : undefined;
-  const sourceLabel = options.find((o) => o.id === id)?.label ?? id;
+  // A catalogue model's version (the assistant suggests one) is not in the registry list: name it from the models.
+  const anyVersion = (models.data?.items ?? []).find((m) => m.latest_version?.id === id);
+  const sourceLabel = options.find((o) => o.id === id)?.label ?? (anyVersion ? `${anyVersion.name} v${anyVersion.latest_version!.version}` : id);
   const tierInfo = TIERS.find((t) => t.key === tier)!;
   // Speculative decoding is a dedicated-tier vLLM option (NIM containers bring their own engine settings).
   const specAllowed = tier === "dedicated" && kind !== "nim";
@@ -130,7 +143,8 @@ function Wizard() {
           ))}
         </ol>
 
-        <div className="p-6">
+        <div className="p-6" id="deployment-create">
+          <DraftBanner draft={d.draft} committed={false} onDismiss={d.dismiss} commit="Create deployment" />
           {step === 0 && (
             <>
               <h2 className="text-[15px] font-semibold">What do you want to serve?</h2>
@@ -159,6 +173,7 @@ function Wizard() {
             <>
               <h2 className="text-[15px] font-semibold">Where should it run?</h2>
               <p className="mt-1 text-[13px] text-muted">Four tiers, from fully managed to your own servers. You can move up a tier later.</p>
+              {d.has("tier") && <p className="mt-2"><Suggested text={`Suggested by assistant: ${TIERS.find((t) => t.key === d.draft?.d.tier)?.title ?? String(d.draft?.d.tier)}`} /></p>}
               <div role="radiogroup" aria-label="Tier" className="mt-4 grid gap-3 md:grid-cols-2 2xl:grid-cols-4">
                 {TIERS.map((t) => {
                   const unsupported = !!nim && nim.tiers.length > 0 && !nim.tiers.includes(t.key);
@@ -180,7 +195,7 @@ function Wizard() {
                     <input id={k} type="number" min={1} className={`${inputCls} tabular`} value={load[k]} onChange={(e) => setLoad({ ...load, [k]: Number(e.target.value) })} />
                   </Field>
                 ))}
-                <Field label="GPU" htmlFor="pg"><select id="pg" className={inputCls} value={gpu} onChange={(e) => setGpu(e.target.value)} disabled={tier === "serverless"}>
+                <Field label="GPU" htmlFor="pg" suggested={d.has("gpu_type") && !!d.draft?.d.gpu_type}><select id="pg" className={inputCls} value={gpu} onChange={(e) => setGpu(e.target.value)} disabled={tier === "serverless"}>
                   <option value="">Recommend for me</option>{["H100", "H200", "B200"].map((g) => <option key={g}>{g}</option>)}</select></Field>
                 <Field label="Precision" htmlFor="pp"><select id="pp" className={inputCls} value={precision} onChange={(e) => setPrecision(e.target.value)} disabled={tier === "serverless"}>
                   <option value="">Recommend for me</option>{["bf16", "fp8", "nvfp4"].map((g) => <option key={g}>{g}</option>)}</select></Field>
@@ -209,7 +224,7 @@ function Wizard() {
               <h2 className="text-[15px] font-semibold">Review and create</h2>
               <div className="mt-4 grid gap-6 lg:grid-cols-[1fr_1.3fr]">
                 <div>
-                  <Field label="Deployment name" htmlFor="dn" hint="Lower case, digits and hyphens. Clients call it through the gateway.">
+                  <Field label="Deployment name" htmlFor="dn" suggested={d.has("name")} hint="Lower case, digits and hyphens. Clients call it through the gateway.">
                     <input id="dn" className={inputCls} value={name} onChange={(e) => { setNamed(true); setName(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, "-")); }} />
                   </Field>
                   <div className="mt-4"><KeyValue items={[

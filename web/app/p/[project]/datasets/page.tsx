@@ -4,7 +4,9 @@ import { api, Dataset, Page, qs } from "@/lib/api";
 import { num, when } from "@/lib/format";
 import { useProject } from "@/lib/project";
 import { useLoad } from "@/lib/useLoad";
-import { Badge, Button, EmptyState, ErrorBox, Field, inputCls, Loading, PageHeader, SideSheet, Table } from "@/components/ui";
+import { Badge, Button, EmptyState, ErrorBox, Field, inputCls, Loading, PageHeader, Segmented, SideSheet, Suggested, Table } from "@/components/ui";
+import { DraftBanner } from "@/components/Assistant";
+import { useDraft } from "@/lib/assistant";
 import { Icon } from "@/components/icons";
 
 const ACCEPT = ".jsonl,.json,.zip,.pdf,.docx,.txt,.md,.html,.htm,.csv,.tsv";
@@ -40,35 +42,57 @@ export default function Datasets() {
   const [adding, setAdding] = useState(false);
   const [open, setOpen] = useState<Dataset | null>(null);
   const canCreate = can("models", "create");
+  // The assistant's draft (docs/ASSISTANT.md) opens the sheet filled in; Upload or Register dataset commits.
+  const d = useDraft("dataset", () => setAdding(true));
   return (
     <>
       <PageHeader title="Datasets" subtitle="Training data for fine-tuning. Validation keeps counts and line numbers, never content."
-        actions={canCreate && <Button icon="upload" onClick={() => setAdding(true)}>Upload dataset</Button>} />
+        actions={canCreate && <Button icon="upload" onClick={() => setAdding(true)}>Add dataset</Button>} />
       <ErrorBox error={error} />
-      {loading ? <Loading /> : <Table rows={data?.items ?? []} caption="Datasets" onRowClick={setOpen}
+      {loading ? <Loading /> : <Table rows={data?.items ?? []} caption="Datasets" onRowClick={setOpen} maxColumns={6}
         empty={<EmptyState icon="data" title="No datasets yet" text="Upload chat examples as JSONL, or documents (PDF, Word, text, a zip of a folder) that become training text."
           action={canCreate ? <Button icon="upload" onClick={() => setAdding(true)}>Upload dataset</Button> : undefined} />}
         columns={[
           { label: "Dataset", render: (d) => <><p className="font-medium text-ink">{d.name}</p><p className="text-xs text-muted">{when(d.created_at)}</p></> },
           { label: "Status", render: (d) => <Badge value={d.status} /> },
+          { label: "Classification", render: (d) => <Badge value={d.classification ?? "internal"} tone={["confidential", "restricted"].includes(d.classification ?? "") ? "warn" : "neutral"} /> },
           { label: "Examples", render: (d) => d.rows === null ? "–" : num(d.rows), align: "right" },
           { label: "Size", render: (d) => d.size_bytes === null ? "–" : `${num(d.size_bytes / 1024, 1)} KB`, align: "right" },
           { label: "Source", render: (d) => d.validation?.documents ? `${d.validation.documents.files.length} document${d.validation.documents.files.length === 1 ? "" : "s"}` : "JSONL chats" },
         ]} />}
       {open && <SideSheet title={open.name} subtitle="Validation report" onClose={() => setOpen(null)}><Report d={open} /></SideSheet>}
-      {adding && <UploadSheet onClose={() => setAdding(false)} onDone={reload} />}
+      {adding && <UploadSheet d={d} onClose={() => setAdding(false)} onDone={reload} />}
     </>
   );
 }
 
-function UploadSheet({ onClose, onDone }: { onClose: () => void; onDone: () => void }) {
+const CLASSIFICATIONS = [["public", "Public"], ["internal", "Internal"], ["confidential", "Confidential"], ["restricted", "Restricted"]];
+type Draft = ReturnType<typeof useDraft>;
+
+function UploadSheet({ onClose, onDone, d }: { onClose: () => void; onDone: () => void; d: Draft }) {
   const { project } = useProject();
   const q = qs({ project_id: project.id });
+  const f = d.draft?.d ?? {};
+  const [mode, setMode] = useState<"upload" | "import">(f.mode === "import" ? "import" : "upload");
   const [file, setFile] = useState<File | null>(null);
-  const [name, setName] = useState("");
+  const [name, setName] = useState(typeof f.name === "string" ? f.name : "");
+  const [uri, setUri] = useState(typeof f.uri === "string" ? f.uri : "");
+  const [classification, setClassification] = useState(typeof f.classification === "string" ? f.classification : "internal");
   const [step, setStep] = useState("");
   const [err, setErr] = useState<unknown>(null);
   const [last, setLast] = useState<Dataset | null>(null);
+  // Import: the data already sits under the project's prefix in object storage (VAST S3); it is validated in place.
+  const register = async () => {
+    setErr(null); setLast(null);
+    try {
+      setStep("Registering the dataset…");
+      const ds = await api<Dataset>(`/v1/datasets${q}`, { method: "POST", body: JSON.stringify({ name, format: "jsonl", uri, classification }) });
+      setStep("Checking every line…");
+      setLast(await api<Dataset>(`/v1/datasets/${ds.id}/complete${q}`, { method: "POST" }));
+      onDone();
+    } catch (e) { setErr(e); }
+    setStep("");
+  };
   const upload = async () => {
     if (!file) return;
     setErr(null); setLast(null);
@@ -76,7 +100,7 @@ function UploadSheet({ onClose, onDone }: { onClose: () => void; onDone: () => v
       const documents = !file.name.toLowerCase().endsWith(".jsonl");
       setStep("Creating the dataset…");
       const d = await api<Dataset>(`/v1/datasets${q}`, { method: "POST",
-        body: JSON.stringify({ name: name || slug(file.name), format: documents ? "documents" : "jsonl", ...(documents ? { filename: file.name } : {}) }) });
+        body: JSON.stringify({ name: name || slug(file.name), format: documents ? "documents" : "jsonl", classification, ...(documents ? { filename: file.name } : {}) }) });
       setStep(`Uploading ${num(file.size / 1048576, 1)} MB…`);
       const put = await fetch(d.upload!.url, { method: "PUT", body: file });
       if (!put.ok) throw new Error(`Upload failed: ${put.status} ${await put.text()}`);
@@ -87,18 +111,31 @@ function UploadSheet({ onClose, onDone }: { onClose: () => void; onDone: () => v
     setStep("");
   };
   return (
-    <SideSheet title="Upload a dataset" subtitle="Validated on upload; only counts and line numbers are kept." onClose={onClose}
+    <SideSheet title="Add a dataset" subtitle="Validated when it arrives; only counts and line numbers are kept." onClose={onClose}
       footer={<div className="flex justify-end gap-2">{last ? <Button onClick={onClose}>Done</Button> : <>
-        <Button variant="secondary" onClick={onClose}>Cancel</Button><Button icon="upload" onClick={upload} disabled={!file || !!step}>{step ? "Working…" : "Upload"}</Button></>}</div>}>
+        <Button variant="secondary" onClick={onClose}>Cancel</Button>
+        {mode === "upload" ? <Button icon="upload" onClick={upload} disabled={!file || !!step}>{step ? "Working…" : "Upload"}</Button>
+          : <Button onClick={register} disabled={!uri || name.length < 2 || !!step}>{step ? "Working…" : "Register dataset"}</Button>}</>}</div>}>
       <ErrorBox error={err} />
-      {last ? <Report d={last} /> : <div className="space-y-4">
-        <label htmlFor="file" className="flex cursor-pointer flex-col items-center rounded-xl border-2 border-dashed border-slate-300 bg-slate-50 px-4 py-8 text-center hover:border-accent/50">
-          <Icon name="upload" size={22} className="text-accent" />
-          <span className="mt-2 text-[13px] font-medium text-ink">{file ? file.name : "Choose a file"}</span>
-          <span className="mt-1 text-xs text-muted">{file ? `${num(file.size / 1024, 1)} KB` : ".jsonl chats, or .pdf .docx .txt .md .html .csv .json, or a .zip of a folder"}</span>
-          <input id="file" type="file" accept={ACCEPT} className="sr-only" onChange={(e) => { const f = e.target.files?.[0] ?? null; setFile(f); if (f) setName(slug(f.name)); }} />
-        </label>
-        <Field label="Name" htmlFor="dsname" hint="Lower case, digits, . _ -"><input id="dsname" className={inputCls} value={name} onChange={(e) => setName(e.target.value)} /></Field>
+      {last ? <Report d={last} /> : <div className="space-y-4" id="dataset-create">
+        <DraftBanner draft={d.draft} committed={d.committed} onDismiss={d.dismiss} commit={mode === "upload" ? "Upload" : "Register dataset"} />
+        <Segmented label="Source" value={mode} onChange={setMode} options={[{ key: "upload", label: "Upload a file" }, { key: "import", label: "From object storage (VAST S3)" }]} />
+        {d.has("mode") && <Suggested text={`Suggested: ${mode === "import" ? "register from object storage" : "upload a file"}`} />}
+        {mode === "upload" ? (
+          <label htmlFor="file" className="flex cursor-pointer flex-col items-center rounded-xl border-2 border-dashed border-slate-300 bg-slate-50 px-4 py-8 text-center hover:border-accent/50">
+            <Icon name="upload" size={22} className="text-accent" />
+            <span className="mt-2 text-[13px] font-medium text-ink">{file ? file.name : "Choose a file"}</span>
+            <span className="mt-1 text-xs text-muted">{file ? `${num(file.size / 1024, 1)} KB` : ".jsonl chats, or .pdf .docx .txt .md .html .csv .json, or a .zip of a folder"}</span>
+            <input id="file" type="file" accept={ACCEPT} className="sr-only" onChange={(e) => { const f = e.target.files?.[0] ?? null; setFile(f); if (f) setName(slug(f.name)); }} />
+          </label>
+        ) : (
+          <Field label="Object storage URI" htmlFor="dsuri" suggested={d.has("uri")} hint="A JSONL file under this project's prefix; other locations are refused.">
+            <input id="dsuri" className={`${inputCls} font-mono`} value={uri} onChange={(e) => setUri(e.target.value)} placeholder="s3://…/your-file.jsonl" /></Field>
+        )}
+        <Field label="Name" htmlFor="dsname" hint="Lower case, digits, . _ -" suggested={d.has("name")}><input id="dsname" className={inputCls} value={name} onChange={(e) => setName(e.target.value)} /></Field>
+        <Field label="Classification" htmlFor="dsclass" suggested={d.has("classification")} hint="Confidential and restricted data should stay in a sovereign region.">
+          <select id="dsclass" className={inputCls} value={classification} onChange={(e) => setClassification(e.target.value)}>
+            {CLASSIFICATIONS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></Field>
         <p className="text-xs leading-5 text-muted">A JSONL line holds <code>messages</code>, or <code>prompt</code> and <code>completion</code>. Documents are cut into pieces of about 300 words and become plain-text training examples.</p>
         {step && <p className="text-[13px] text-muted" aria-live="polite">{step}</p>}
       </div>}

@@ -52,6 +52,67 @@
         "title": "ApiKeyIn",
         "type": "object"
       },
+      "AskIn": {
+        "additionalProperties": false,
+        "properties": {
+          "page": {
+            "default": "",
+            "maxLength": 300,
+            "title": "Page",
+            "type": "string"
+          },
+          "parameters": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ParamsIn"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "project_id": {
+            "title": "Project Id",
+            "type": "string"
+          },
+          "question": {
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Question",
+            "type": "string"
+          },
+          "step_id": {
+            "anyOf": [
+              {
+                "maxLength": 40,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Step Id"
+          },
+          "workflow_id": {
+            "anyOf": [
+              {
+                "pattern": "^(onboard-data|fine-tune-deploy|deploy-endpoint|sovereign-cluster|gateway-setup|cost-review)$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Workflow Id"
+          }
+        },
+        "required": [
+          "project_id",
+          "question"
+        ],
+        "title": "AskIn",
+        "type": "object"
+      },
       "BareMetalIn": {
         "properties": {
           "gpu_type": {
@@ -422,6 +483,12 @@
       },
       "DatasetIn": {
         "properties": {
+          "classification": {
+            "default": "internal",
+            "pattern": "^(public|internal|confidential|restricted)$",
+            "title": "Classification",
+            "type": "string"
+          },
           "filename": {
             "anyOf": [
               {
@@ -1967,6 +2034,73 @@
         "title": "OutputRails",
         "type": "object"
       },
+      "ParamsIn": {
+        "additionalProperties": false,
+        "properties": {
+          "gpu_type": {
+            "anyOf": [
+              {
+                "pattern": "^(H100|H200|B200)$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gpu Type"
+          },
+          "gpus": {
+            "anyOf": [
+              {
+                "maximum": 512.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gpus"
+          },
+          "months": {
+            "anyOf": [
+              {
+                "maximum": 12.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Months"
+          },
+          "prefer_cost": {
+            "default": false,
+            "title": "Prefer Cost",
+            "type": "boolean"
+          },
+          "scheduler": {
+            "anyOf": [
+              {
+                "pattern": "^(slurm|kubernetes)$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scheduler"
+          },
+          "sovereign": {
+            "default": false,
+            "title": "Sovereign",
+            "type": "boolean"
+          }
+        },
+        "title": "ParamsIn",
+        "type": "object"
+      },
       "PartitionIn": {
         "properties": {
           "gpus_per_node": {
@@ -2002,77 +2136,6 @@
           "gpus_per_node"
         ],
         "title": "PartitionIn",
-        "type": "object"
-      },
-      "PlanIn": {
-        "properties": {
-          "gpu_type": {
-            "anyOf": [
-              {
-                "pattern": "^(H100|H200|B200)$",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Gpu Type"
-          },
-          "load": {
-            "$ref": "#/components/schemas/LoadIn",
-            "default": {
-              "output_tokens": 200,
-              "prompt_tokens": 500,
-              "requests_per_minute": 60
-            }
-          },
-          "precision": {
-            "anyOf": [
-              {
-                "pattern": "^(bf16|fp8|nvfp4|mxfp4)$",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Precision"
-          },
-          "project_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Project Id"
-          },
-          "source": {
-            "$ref": "#/components/schemas/SourceIn"
-          },
-          "speculative": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/SpeculativeIn"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "tier": {
-            "pattern": "^(serverless|dedicated|shared|bare_metal)$",
-            "title": "Tier",
-            "type": "string"
-          }
-        },
-        "required": [
-          "source",
-          "tier"
-        ],
-        "title": "PlanIn",
         "type": "object"
       },
       "PlatformImageIn": {
@@ -3500,6 +3563,126 @@
         "title": "WorkspaceSettingsIn",
         "type": "object"
       },
+      "app__products__assistant__routes__PlanIn": {
+        "additionalProperties": false,
+        "properties": {
+          "intent": {
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Intent",
+            "type": "string"
+          },
+          "page": {
+            "default": "",
+            "maxLength": 300,
+            "title": "Page",
+            "type": "string"
+          },
+          "parameters": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ParamsIn"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "project_id": {
+            "title": "Project Id",
+            "type": "string"
+          },
+          "workflow_id": {
+            "anyOf": [
+              {
+                "pattern": "^(onboard-data|fine-tune-deploy|deploy-endpoint|sovereign-cluster|gateway-setup|cost-review)$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Workflow Id"
+          }
+        },
+        "required": [
+          "project_id",
+          "intent"
+        ],
+        "title": "PlanIn",
+        "type": "object"
+      },
+      "app__products__deploy__routes__PlanIn": {
+        "properties": {
+          "gpu_type": {
+            "anyOf": [
+              {
+                "pattern": "^(H100|H200|B200)$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gpu Type"
+          },
+          "load": {
+            "$ref": "#/components/schemas/LoadIn",
+            "default": {
+              "output_tokens": 200,
+              "prompt_tokens": 500,
+              "requests_per_minute": 60
+            }
+          },
+          "precision": {
+            "anyOf": [
+              {
+                "pattern": "^(bf16|fp8|nvfp4|mxfp4)$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Precision"
+          },
+          "project_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Id"
+          },
+          "source": {
+            "$ref": "#/components/schemas/SourceIn"
+          },
+          "speculative": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SpeculativeIn"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "tier": {
+            "pattern": "^(serverless|dedicated|shared|bare_metal)$",
+            "title": "Tier",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "tier"
+        ],
+        "title": "PlanIn",
+        "type": "object"
+      },
       "app__products__deploy__routes__ScaleIn": {
         "additionalProperties": false,
         "properties": {
@@ -3818,6 +4001,152 @@
         "summary": "Revoke Key",
         "tags": [
           "api-keys"
+        ]
+      }
+    },
+    "/v1/assistant/ask": {
+      "post": {
+        "description": "An answer about the current page, step or options, with the options and their citations. Changes nothing.",
+        "operationId": "ask_v1_assistant_ask_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Authorization",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AskIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Ask",
+        "tags": [
+          "assistant"
+        ]
+      }
+    },
+    "/v1/assistant/plan": {
+      "post": {
+        "description": "A plan for the intent, grounded in the project's state. Changes nothing; the intent is not kept.",
+        "operationId": "plan_v1_assistant_plan_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Authorization",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/app__products__assistant__routes__PlanIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Plan",
+        "tags": [
+          "assistant"
+        ]
+      }
+    },
+    "/v1/assistant/workflows": {
+      "get": {
+        "description": "The workflows the assistant plans, with their steps and example prompts.",
+        "operationId": "workflows_v1_assistant_workflows_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Authorization",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Workflows",
+        "tags": [
+          "assistant"
         ]
       }
     },
@@ -5342,7 +5671,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/PlanIn"
+                "$ref": "#/components/schemas/app__products__deploy__routes__PlanIn"
               }
             }
           },

@@ -12,7 +12,9 @@ import { useProject } from "@/lib/project";
 import { useLoad } from "@/lib/useLoad";
 import { FORMAT_KIND, Grader, Hyperparameters, KIND_LABEL, Methods, OBJECTIVE_DATA, OBJECTIVE_SHORT, Plan, strategyLabel } from "@/lib/finetune";
 import type { IconName } from "@/components/icons";
-import { Button, Card, ChoiceCard, Empty, ErrorBox, Field, inputCls, Loading, Note, Section, Segmented, Table, Toggle } from "@/components/ui";
+import { Button, Card, ChoiceCard, Empty, ErrorBox, Field, inputCls, Loading, Note, Section, Segmented, Suggested, Table, Toggle } from "@/components/ui";
+import { DraftBanner } from "@/components/Assistant";
+import { useDraft } from "@/lib/assistant";
 
 const ICON: Record<string, IconName> = { sft: "tune", dpo: "check", rft: "trend", distillation: "sparkles", pretrain: "data", vision_sft: "playground" };
 const GRADER_LABEL: Record<string, string> = { exact_match: "Exact match", regex: "Regular expression", json_schema: "JSON schema", numeric: "Numeric",
@@ -50,6 +52,15 @@ export default function LaunchForm() {
   const [gpu, setGpu] = useState("H200");
   const [suite, setSuite] = useState("general");
   const [out, setOut] = useState("support-ft");
+  // The assistant's draft (docs/ASSISTANT.md): fills the choices; Launch fine-tune commits.
+  const d = useDraft("finetune", (f) => {
+    if (typeof f.objective === "string") setObjective(f.objective);
+    if (typeof f.method === "string") setMethod(f.method);
+    if (typeof f.base === "string") setBase(f.base);
+    if (typeof f.dataset_id === "string" && f.dataset_id) setDs(f.dataset_id);
+    if (typeof f.gpu_type === "string") setGpu(f.gpu_type);
+    if (typeof f.output_model_name === "string") setOut(f.output_model_name);
+  });
 
   const m = methods.data;
   const obj = m?.objectives.find((o) => o.key === objective);
@@ -119,6 +130,7 @@ export default function LaunchForm() {
   return (
     <div className="space-y-8">
       <ErrorBox error={bases.error || datasets.error} />
+      <DraftBanner draft={d.draft} committed={d.committed} onDismiss={d.dismiss} commit="Launch fine-tune" />
       <Section title="1. What should the model learn?" description="Each objective has its own data format and the base models it is supported on.">
         <div role="radiogroup" aria-label="Objective" className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
           {m.objectives.map((o) => <ChoiceCard key={o.key} title={o.name} icon={ICON[o.key]} selected={objective === o.key} onSelect={() => setObjective(o.key)}
@@ -129,11 +141,12 @@ export default function LaunchForm() {
       <Section title="2. Base model and method">
         <Card>
           <div className="grid gap-4 lg:grid-cols-[minmax(0,18rem)_1fr]">
-            <Field label="Base model" htmlFor="ft-base" hint={baseSpec ? `${baseSpec.params_b} B parameters · ${baseSpec.architecture} · up to ${num(baseSpec.max_seq)} tokens` : "No supported base is in the catalogue."}>
+            <Field label="Base model" htmlFor="ft-base" suggested={d.has("base")} hint={baseSpec ? `${baseSpec.params_b} B parameters · ${baseSpec.architecture} · up to ${num(baseSpec.max_seq)} tokens` : "No supported base is in the catalogue."}>
               <select id="ft-base" className={inputCls} value={baseName} onChange={(e) => setBase(e.target.value)}>
                 {baseChoices.map((b) => <option key={b}>{b}</option>)}</select>
             </Field>
             <div role="radiogroup" aria-label="Method" className="grid gap-3 sm:grid-cols-3">
+              {d.has("method") && <span className="sm:col-span-3"><Suggested text={`Suggested by assistant: ${String(d.draft?.d.method).toUpperCase()}`} /></span>}
               {m.methods.map((x) => {
                 const s = support[x.key];
                 return <ChoiceCard key={x.key} title={x.name} selected={methodOk === x.key} onSelect={() => setMethod(x.key)} disabled={!s?.supported}
@@ -148,7 +161,7 @@ export default function LaunchForm() {
         <Card>
           {!ready.length ? <Empty>No ready dataset of {KIND_LABEL[kind]}. Create one with format <code>{kind === "chat" ? "jsonl" : kind}</code> on the Data page.</Empty> :
           <div className="grid gap-4 md:grid-cols-3">
-            <Field label="Training dataset" htmlFor="ft-ds" hint={`${num(ready.find((d) => d.id === dsId)?.rows ?? 0)} rows`}>
+            <Field label="Training dataset" htmlFor="ft-ds" suggested={d.has("dataset_id") && d.draft?.d.dataset_id === dsId} hint={`${num(ready.find((d) => d.id === dsId)?.rows ?? 0)} rows`}>
               <select id="ft-ds" className={inputCls} value={dsId} onChange={(e) => setDs(e.target.value)}>{ready.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</select>
             </Field>
             <div className="min-w-0">
@@ -198,11 +211,11 @@ export default function LaunchForm() {
       <Section title="Evaluation and output">
         <Card>
           <div className="grid gap-4 md:grid-cols-4">
-            <Field label="Output model" htmlFor="ft-out"><input id="ft-out" className={inputCls} value={out} onChange={(e) => setOut(e.target.value)} /></Field>
+            <Field label="Output model" htmlFor="ft-out" suggested={d.has("output_model_name")}><input id="ft-out" className={inputCls} value={out} onChange={(e) => setOut(e.target.value)} /></Field>
             <Field label="Benchmark gate (lm-eval)" htmlFor="ft-suite" hint="Promotion needs this gate to pass against the base.">
               <select id="ft-suite" className={inputCls} value={suite} onChange={(e) => setSuite(e.target.value)}>
                 {["general", "reasoning", "truthfulness"].map((s) => <option key={s}>{s}</option>)}</select></Field>
-            <Field label="GPU" htmlFor="ft-gpu" hint="Nodes have 8 GPUs; the count is sized for you.">
+            <Field label="GPU" htmlFor="ft-gpu" suggested={d.has("gpu_type")} hint="Nodes have 8 GPUs; the count is sized for you.">
               <select id="ft-gpu" className={inputCls} value={gpu} onChange={(e) => setGpu(e.target.value)}>{m.gpu_types.map((g) => <option key={g}>{g}</option>)}</select></Field>
           </div>
           <div className="mt-2 border-t border-line">

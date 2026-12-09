@@ -3,7 +3,7 @@
 // breadcrumb, project switcher, guide toggle and user menu, and the guide panel on the right.
 import Link from "next/link";
 import { useParams, usePathname, useRouter } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import { Access, api, AUTH_MODE, Project, signOut } from "@/lib/api";
 import { useUser } from "@/lib/useUser";
 import { ProjectCtx } from "@/lib/project";
@@ -14,6 +14,7 @@ import { JOURNEY_META } from "@/lib/journeys";
 import { EmptyState, ErrorBox, LinkButton, Loading } from "@/components/ui";
 import { Icon, Logo } from "@/components/icons";
 import { GuidePanel } from "@/components/Guide";
+import { AssistantPanel, useAssistantPosition } from "@/components/Assistant";
 
 const GUIDE_KEY = "console.guide";
 
@@ -29,7 +30,23 @@ export default function ProjectLayout({ children }: { children: React.ReactNode 
   const rel = path.slice(base.length);
   const [guide, setGuide] = useState(false);
   useEffect(() => { setGuide(window.localStorage.getItem(GUIDE_KEY) !== "closed"); }, []);
-  const toggleGuide = (open: boolean) => { setGuide(open); window.localStorage.setItem(GUIDE_KEY, open ? "open" : "closed"); };
+  const toggleGuide = (open: boolean) => { setGuide(open); window.localStorage.setItem(GUIDE_KEY, open ? "open" : "closed"); if (open) setAssistant(false); };
+  // The assistant (docs/ASSISTANT.md) takes the guide's place on the right while it is open; Alt+Shift+A opens and closes it.
+  const [assistant, setAssistant] = useState(false);
+  const assistantButton = useRef<HTMLButtonElement>(null);
+  const position = useAssistantPosition(pid);
+  const toggleAssistant = (open: boolean) => {
+    setAssistant(open);
+    if (!open) setTimeout(() => assistantButton.current?.focus(), 0);
+  };
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (e.altKey && e.shiftKey && e.code === "KeyA") { e.preventDefault(); setAssistant((a) => !a); }
+    };
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, []);
+  const side = assistant ? "assistant" : guide ? "guide" : null;
 
   const can = (service: string | string[], action = "read") => {
     const keys = Array.isArray(service) ? service : [service];
@@ -108,15 +125,21 @@ export default function ProjectLayout({ children }: { children: React.ReactNode 
           <div className="flex shrink-0 items-center gap-2">
             {project && <span className="hidden items-center gap-1.5 rounded-full bg-slate-100 px-2.5 py-1 text-[11px] font-medium text-slate-600 lg:inline-flex">
               <span className={`h-1.5 w-1.5 rounded-full ${project.environment === "production" ? "bg-ok" : "bg-warn"}`} />{project.environment}</span>}
-            <button type="button" onClick={() => toggleGuide(!guide)} aria-pressed={guide}
-              className={`inline-flex h-8 items-center gap-1.5 rounded-lg border px-3 text-[13px] font-medium transition-colors ${guide ? "border-accent/30 bg-accent-soft text-accent-strong" : "border-line bg-white text-ink hover:bg-slate-50"}`}>
+            <button type="button" ref={assistantButton} onClick={() => toggleAssistant(!assistant)} aria-pressed={assistant} aria-keyshortcuts="Alt+Shift+A"
+              title="Assistant (Alt+Shift+A)"
+              className={`inline-flex h-8 items-center gap-1.5 rounded-lg border px-3 text-[13px] font-medium transition-colors ${assistant ? "border-violet-300 bg-violet-50 text-violet-800" : "border-line bg-white text-ink hover:bg-slate-50"}`}>
+              <Icon name="sparkles" size={16} />Assistant
+              {position && !assistant && <span className="rounded bg-violet-100 px-1 text-[11px] tabular text-violet-800" aria-label={`${position} steps done`}>{position}</span>}
+            </button>
+            <button type="button" onClick={() => toggleGuide(!(guide && !assistant))} aria-pressed={side === "guide"}
+              className={`inline-flex h-8 items-center gap-1.5 rounded-lg border px-3 text-[13px] font-medium transition-colors ${side === "guide" ? "border-accent/30 bg-accent-soft text-accent-strong" : "border-line bg-white text-ink hover:bg-slate-50"}`}>
               <Icon name="guide" size={16} />Guide
             </button>
             <UserMenu user={user} onSignOut={() => { void signOut().then(() => router.push("/")); }} />
           </div>
         </header>
 
-        <div className={`transition-[padding] ${guide && project && access.data ? "xl:pr-[340px]" : ""}`}>
+        <div className={`transition-[padding] ${!project || !access.data ? "" : side === "assistant" ? "xl:pr-[400px]" : side === "guide" ? "xl:pr-[340px]" : ""}`}>
           <main className="mx-auto max-w-[1240px] px-8 py-8">
             <ErrorBox error={projects.error || access.error} />
             {project && access.data ? (
@@ -128,7 +151,9 @@ export default function ProjectLayout({ children }: { children: React.ReactNode 
                       secondary={access.data.is_org_admin ? <LinkButton href={`${base}/settings`}>Open settings</LinkButton> : undefined} />
                   </div>
                 ) : children}
-                {guide && <div className="fixed bottom-0 right-0 top-14 z-10 w-[340px] shadow-[var(--shadow-pop)] xl:shadow-none"><GuidePanel onClose={() => toggleGuide(false)} /></div>}
+                {side === "guide" && <div className="fixed bottom-0 right-0 top-14 z-10 w-[340px] shadow-[var(--shadow-pop)] xl:shadow-none"><GuidePanel onClose={() => toggleGuide(false)} /></div>}
+                {side === "assistant" && <div className="fixed bottom-0 right-0 top-14 z-40 w-full shadow-[var(--shadow-pop)] sm:w-[400px] xl:z-10 xl:shadow-none">
+                  <Suspense fallback={null}><AssistantPanel onClose={() => toggleAssistant(false)} onMinimise={() => setAssistant(false)} /></Suspense></div>}
               </ProjectCtx.Provider>
             ) : !(projects.error || access.error) && <Loading rows={4} />}
           </main>

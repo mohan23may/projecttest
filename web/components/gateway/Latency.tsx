@@ -10,7 +10,9 @@ import { send } from "@/lib/platform";
 import { useProject } from "@/lib/project";
 import { useLoad } from "@/lib/useLoad";
 import { LineChart, SERIES } from "@/components/ColumnChart";
-import { Button, ErrorBox, inputCls, Kpi, Panel } from "@/components/ui";
+import { Button, ErrorBox, inputCls, Kpi, Panel, Suggested } from "@/components/ui";
+import { DraftBanner } from "@/components/Assistant";
+import { useDraft } from "@/lib/assistant";
 
 const TIERS = ["priority", "standard", "background", "batch"];
 
@@ -102,6 +104,13 @@ export function SloEditor({ slo, onSaved }: { slo: Slos | undefined; onSaved: ()
   const [itl, setItl] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<unknown>(null);
+  // The assistant's draft (docs/ASSISTANT.md): a project objective from observed latency or a reference; Save commits.
+  const d = useDraft("slo", (f) => {
+    setScope("project"); setRef("");
+    if (typeof f.ttft_ms === "number") setTtft(String(f.ttft_ms));
+    if (typeof f.itl_ms === "number") setItl(String(f.itl_ms));
+  });
+  const hint = (k: "ttft_ms" | "itl_ms", v: string) => d.has(k) && String(d.draft?.d[k]) === v ? <Suggested text="Suggested" /> : null;
   if (!slo) return null;
   const run = async (f: () => Promise<unknown>) => { setBusy(true); setErr(null); try { await f(); onSaved(); } catch (e) { setErr(e); } finally { setBusy(false); } };
   const save = () => run(() => api(`/v1/gateway/slo${q}`, send("PUT", { scope, ref: scope === "project" ? "" : ref, ttft_ms: Number(ttft), itl_ms: Number(itl) })));
@@ -132,6 +141,7 @@ export function SloEditor({ slo, onSaved }: { slo: Slos | undefined; onSaved: ()
           ))}
         </tbody>
       </table>
+      {canEdit && <div className="mt-4" id="slo-edit"><DraftBanner draft={d.draft} committed={d.committed} onDismiss={d.dismiss} commit="Save" /></div>}
       {canEdit && (
         <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-[12rem_16rem_8rem_8rem_auto_1fr] sm:items-end">
           <label className="text-xs text-muted">Scope
@@ -144,8 +154,8 @@ export function SloEditor({ slo, onSaved }: { slo: Slos | undefined; onSaved: ()
               {scope === "tier" && TIERS.map((t) => <option key={t} value={t}>{TIER_INFO[t]?.title ?? t}</option>)}
               {scope === "key" && (keys.data?.items ?? []).map((k) => <option key={k.id} value={k.id}>{k.name}</option>)}
             </select></label>
-          <label className="text-xs text-muted">TTFT ms<input className={inputCls} inputMode="numeric" value={ttft} onChange={(e) => setTtft(e.target.value.replace(/\D/g, ""))} placeholder="2000" /></label>
-          <label className="text-xs text-muted">ITL ms<input className={inputCls} inputMode="numeric" value={itl} onChange={(e) => setItl(e.target.value.replace(/\D/g, ""))} placeholder="100" /></label>
+          <label className="text-xs text-muted">TTFT ms {hint("ttft_ms", ttft)}<input className={inputCls} inputMode="numeric" value={ttft} onChange={(e) => setTtft(e.target.value.replace(/\D/g, ""))} placeholder="2000" /></label>
+          <label className="text-xs text-muted">ITL ms {hint("itl_ms", itl)}<input className={inputCls} inputMode="numeric" value={itl} onChange={(e) => setItl(e.target.value.replace(/\D/g, ""))} placeholder="100" /></label>
           <Button disabled={busy || !valid} onClick={save}>Save</Button>
         </div>
       )}

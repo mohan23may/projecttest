@@ -209,8 +209,10 @@ export async function seedDemo(handle: Handle) {
     json: { services: Array.from(new Set([...entitled, "bare_metal", "k8s", "gpu_instances"])).sort() } });
   await call("PUT", `/v1/internal/platform/organisations/${orgId}/quotas`, { operator: true, json: { quotas: { H200: 32, H100: 16 } } });
   const risk = await call("POST", "/v1/projects", { json: { name: "risk-models", environment: "production", gpu_quota: 20,
-    services: ["bare_metal", "k8s", "gpu_instances"], grants: [{ principal_type: "group", principal_id: groups["ML engineering"], role: "developer" }] } });
+    services: ["bare_metal", "k8s", "slurm", "gpu_instances", "jobs", "models"], grants: [{ principal_type: "group", principal_id: groups["ML engineering"], role: "developer" }] } });
   const rq = { project_id: risk.id };
+  // A confidential dataset registered but not uploaded yet: the assistant's "onboard my risk data" plan starts here.
+  await call("POST", "/v1/datasets", { params: rq, json: { name: "risk-features-2026q3", classification: "confidential" } });
   await clock(6);
   const server = await call("POST", "/v1/bare-metal", { params: rq, json: { name: "risk-train", gpu_type: "H200", nodes: 1 } });
   await clock(4);

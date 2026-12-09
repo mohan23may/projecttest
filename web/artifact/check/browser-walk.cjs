@@ -175,6 +175,50 @@ let current = "start";
       await h.expect("GPUs now");
       return hash;
     });
+    // The platform assistant (docs/ASSISTANT.md): plan from an intent, options, Go to step with a draft, commit with the
+    // page's own button, and the step marked done.
+    const panel = () => h.f.getByRole("complementary", { name: "Assistant" });
+    await step(h, page, "assistant: plan the risk onboarding", async () => {
+      await h.go(`/p/${risk}`);
+      const b = h.f.getByRole("button", { name: /^Assistant/ }).first();
+      if ((await b.getAttribute("aria-pressed")) !== "true") { await b.click(); await h.settle(); }
+      await h.f.locator("#assistant-intent").fill("I'm onboarding my risk data into the clusters");
+      await panel().getByRole("button", { name: "Plan", exact: true }).click();
+      await h.settle();
+      await h.expect(/step 1 of 6/i, "position step 1 of 6");
+      const options = await h.f.locator('[data-testid="assistant-option"]').count();
+      if (options < 2 || options > 4) throw new Error(`${options} option cards`);
+      const pos = await h.f.locator('[data-testid="assistant-position"]').innerText();
+      return `${pos}; ${options} options`;
+    });
+    await step(h, page, "assistant: explain this page", async () => {
+      await panel().getByRole("button", { name: "Explain this page" }).click();
+      await h.settle();
+      await h.f.locator('[data-testid="assistant-answer"]').first().waitFor({ timeout: 10000 });
+    });
+    await step(h, page, "assistant: go to step pre-fills a draft", async () => {
+      await panel().getByRole("button", { name: "Go to step" }).first().click();
+      await h.settle();
+      const hash = await page.evaluate(() => window.location.hash);
+      if (!/(\/regions|tab=regions)/.test(hash) || !/draft=/.test(hash)) throw new Error(`went to ${hash}`);
+      await h.f.locator('[data-testid="assistant-draft"]').waitFor({ timeout: 10000 });
+      if (!(await h.f.locator('[data-suggested="true"]').count())) throw new Error("no suggested field");
+      return hash.replace(/&draft=.*/, "");
+    });
+    await step(h, page, "assistant: commit with the page button, step done", async () => {
+      await h.f.getByRole("button", { name: "Make project sovereign", exact: true }).first().click();
+      await h.settle();
+      await h.expect(/Committed/, "committed banner");
+      const b = h.f.getByRole("button", { name: /^Assistant/ }).first();
+      if ((await b.getAttribute("aria-pressed")) !== "true") { await b.click(); await h.settle(); }
+      await h.f.locator('[data-testid="assistant-done"]').waitFor({ timeout: 10000 });
+      return (await h.f.locator('[data-testid="assistant-done"]').innerText()).replace(/\s+/g, " ").slice(0, 120);
+    });
+    await step(h, page, "assistant: keyboard shortcut closes the panel", async () => {
+      await page.keyboard.press("Alt+Shift+A");
+      await h.settle();
+      if (await panel().count()) throw new Error("panel still open after Alt+Shift+A");
+    });
     await step(h, page, "support-assistant token economics", async () => {
       await h.go(`/p/${await projectId(h, "support-assistant")}/utilisation?tab=tokens`);
       await h.expect("Tokens per GPU-hour");

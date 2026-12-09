@@ -87,7 +87,7 @@ def test_single_head_and_downgrade_to_empty():
     eng = create_engine(url)
     assert [t for t in inspect(eng).get_table_names() if t != "alembic_version"] == []
     eng.dispose()
-    assert migrations.head_revision() == "0002"   # 0002: gateway SLOs
+    assert migrations.head_revision() == "0003"   # 0003: dataset classification
 
 
 def test_api_refuses_a_database_behind_head():

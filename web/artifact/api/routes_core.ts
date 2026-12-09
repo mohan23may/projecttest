@@ -45,7 +45,8 @@ const ApiKeyIn = obj({ name: str({ min: 1, max: 60 }), scopes: { s: list(str()),
 const ChatIn = obj({ endpoint_id: str(), messages: list(dict(), { min: 1, max: 50 }), max_tokens: def(int({ ge: 1, le: 4096 }), 256),
   temperature: def(num({ ge: 0, le: 2 }), 0.7) });
 const DatasetIn = obj({ name: str({ min: 2, max: 60, pattern: "^[a-z0-9][a-z0-9._-]*$" }),
-  format: def(str({ pattern: "^(jsonl|documents|preference|prompts|text|multimodal)$" }), "jsonl"), filename: opt(str({ max: 255 })), uri: opt(str({ max: 500 })) });
+  format: def(str({ pattern: "^(jsonl|documents|preference|prompts|text|multimodal)$" }), "jsonl"), filename: opt(str({ max: 255 })), uri: opt(str({ max: 500 })),
+  classification: def(str({ pattern: "^(public|internal|confidential|restricted)$" }), "internal") });
 export const Hyperparams = obj({ epochs: def(int({ ge: 1, le: 20 }), 3), learning_rate: def(num({ gt: 0, le: 1e-2 }), 2e-4),
   batch_size: def(int({ ge: 1, le: 256 }), 8), lora_rank: def(int({ ge: 1, le: 256 }), 16), lora_alpha: def(int({ ge: 1, le: 512 }), 32),
   max_seq_length: def(int({ ge: 128, le: 32768 }), 2048), max_steps: def(int({ ge: 0, le: 1_000_000 }), 0) }, { forbid: true });
@@ -128,7 +129,7 @@ const keyOut = (k: Row) => ({ id: k.id, name: k.name, last_four: k.last_four, sc
 
 const datasetOut = (d: Row) => ({ id: d.id, project_id: d.project_id, name: d.name, uri: d.uri, format: d.format,
   kind: FORMAT_KIND[d.format] ?? "chat", rows: d.rows,
-  size_bytes: d.size_bytes, status: d.status, validation: d.validation, created_at: iso(d.created_at), created_by: d.created_by });
+  size_bytes: d.size_bytes, status: d.status, validation: d.validation, classification: d.classification ?? "internal", created_at: iso(d.created_at), created_by: d.created_by });
 
 export function jobOut(j: Row) {
   return { id: j.id, project_id: j.project_id, status: j.status, message: j.message, method: j.method, hyperparams: j.hyperparams,
@@ -591,7 +592,7 @@ export function register(R: Router) {
     const prefix = projectPrefix(project);
     if (body.uri != null && (!body.uri.startsWith(prefix) || body.uri.includes(".."))) deny("uri_outside_project", `Point only to data under ${prefix}`, 422);
     const d = { id: uuid(), organisation_id: project.organisation_id, project_id: project.id, name: body.name, uri: body.uri || "",
-      format: body.format, rows: null, size_bytes: null, status: "awaiting_upload", validation: null, created_at: stamp(), created_by: user.email };
+      format: body.format, rows: null, size_bytes: null, status: "awaiting_upload", validation: null, classification: body.classification, created_at: stamp(), created_by: user.email };
     let upload: Row | null = null;
     if (body.format === "documents") {
       const name = (body.filename ?? "").replace(/\\/g, "/").split("/").pop() ?? "";
@@ -612,7 +613,7 @@ export function register(R: Router) {
       insert("datasets", d);
       try { validateDataset(d); } catch (e) { remove("datasets", (x) => x.id === d.id); throw e; }
     }
-    P.audit(user, "dataset.create", d.id, { after: { name: d.name, status: d.status } });
+    P.audit(user, "dataset.create", d.id, { after: { name: d.name, status: d.status, classification: d.classification } });
     return { ...datasetOut(d), upload };
   }, 201);
   R.get("/v1/datasets/{dataset_id}", (r) => {
