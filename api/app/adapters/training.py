@@ -38,6 +38,9 @@ class TrainingJobSpec:
     params_b: float = 0.0            # base model size, for checkpoint sizes
     training_tokens: int = 0
     training_seconds: float = 0.0    # the estimate's optimizer seconds at the sizing MFU (the mock's step time)         # tokens the trainer is expected to process (the estimate), for the mock's timings
+    # A stable key for the mock's run-to-run variation (step times, throughput): the same run gives the same numbers on
+    # every read, and wherever it is replayed (the in-browser API reseeds its ids on each load). Empty: the job id.
+    seed: str = ""
 
 
 @dataclass
@@ -82,7 +85,7 @@ def mock_point(spec: TrainingJobSpec, step: int, total: int, with_eval: bool) ->
     lr0 = float(hp.get("learning_rate", 2e-4))
     warm = max(float(hp.get("warmup_ratio", 0.1)), 1e-9)
     lr = lr0 * (x / warm if x < warm else 0.5 * (1 + math.cos(math.pi * (x - warm) / (1 - warm))))
-    n = lambda k, a: a * _noise(spec.job_id, step, k)
+    n = lambda k, a: a * _noise(spec.seed or spec.job_id, step, k)
     p = {"step": step, "epoch": round(x * float(hp.get("epochs", 1)), 3), "learning_rate": float(f"{lr:.4g}"),
          "grad_norm": round(0.35 + 1.1 * math.exp(-5 * x) + n("g", 0.12), 4)}
     if spec.objective == "dpo":
@@ -131,7 +134,7 @@ def mock_timeline(spec: TrainingJobSpec, total: int, running: float) -> dict:
     step_time = max(running - startup - saves * save - restart_fixed, 1e-6) / (steps + lost)
     if spec.training_seconds and total:
         # A run as long as its estimate: steps at the sizing throughput (within 5% either way), and start-up takes the rest.
-        st = spec.training_seconds / total * (1 + 0.1 * _noise(spec.job_id, 0, "mfu"))
+        st = spec.training_seconds / total * (1 + 0.1 * _noise(spec.seed or spec.job_id, 0, "mfu"))
         rest = running - st * (steps + lost) - save_seconds(spec) * saves - (60.0 if restart_at is not None else 0.0)
         if rest >= 1.0:
             step_time, save, startup = st, save_seconds(spec), rest
@@ -145,7 +148,7 @@ def mock_timeline(spec: TrainingJobSpec, total: int, running: float) -> dict:
 
 def mock_timing(spec: TrainingJobSpec, step: int, t: dict, first_logged: bool) -> dict:
     """The timing keys the mock trainer logs at one step (see mock_timeline)."""
-    st = t["step_time_s"] * (1 + 0.06 * _noise(spec.job_id, step, "st"))
+    st = t["step_time_s"] * (1 + 0.06 * _noise(spec.seed or spec.job_id, step, "st"))
     out = {"step_time_s": round(st, 3), "tokens_per_second": round(t["tokens_per_step"] / st, 1)}
     if first_logged:
         out["startup_s"] = round(t["startup_s"], 1)

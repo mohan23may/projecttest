@@ -80,12 +80,12 @@ def from_points(points: list[dict], first_step: int) -> dict:
 
 
 def telemetry_for(tel: TelemetryAdapter, job_id: str, pod_prefix: str, gpu_type: str, gpus: int, start: float | None,
-                  end: float, running: bool) -> dict:
+                  end: float, running: bool, seed: str = "") -> dict:
     """Mean DCGM readings over the run (SM active, GPU utilisation, memory), and per-GPU memory now or at the end."""
     if start is None:
         return {"available": False, "reason": "The job has not started"}
     target = GpuTarget("training_job", job_id, gpu_type, gpus, "training", None, [],
-                       {"pod": f"{pod_prefix}-.*"})
+                       {"pod": f"{pod_prefix}-.*"}, seed=seed)
     try:
         series = tel.series(target, start, end)
         at = end - 1 if not running else end

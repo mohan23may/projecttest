@@ -237,7 +237,7 @@ export function mockPoint(spec: Row, step: number, total: number, withEval: bool
   const hp = spec.hyperparams ?? {};
   const lr0 = Number(hp.learning_rate ?? 2e-4), warm = Math.max(Number(hp.warmup_ratio ?? 0.1), 1e-9);
   const lr = lr0 * (x < warm ? x / warm : 0.5 * (1 + Math.cos(Math.PI * (x - warm) / (1 - warm))));
-  const n = (k: string, a: number) => a * noise(spec.job_id, step, k);
+  const n = (k: string, a: number) => a * noise(spec.seed || spec.job_id, step, k);
   const p: Row = { step, epoch: rnd(x * Number(hp.epochs ?? 1), 3), learning_rate: g4(lr), grad_norm: rnd(0.35 + 1.1 * Math.exp(-5 * x) + n("g", 0.12), 4) };
   if (spec.objective === "dpo") {
     p.loss = rnd(0.25 + 0.443 * Math.exp(-3.2 * x) + n("l", 0.04), 4);
@@ -279,7 +279,7 @@ export function mockTimeline(spec: Row, total: number, running: number): Row {
   let stepTime = Math.max(running - startup - saves * save - restartFixed, 1e-6) / (steps + lost);
   if (spec.training_seconds && total) {
     // A run as long as its estimate: steps at the sizing throughput (within 5% either way), and start-up takes the rest.
-    const st = (spec.training_seconds / total) * (1 + 0.1 * noise(spec.job_id, 0, "mfu"));
+    const st = (spec.training_seconds / total) * (1 + 0.1 * noise(spec.seed || spec.job_id, 0, "mfu"));
     const rest = running - st * (steps + lost) - saveSeconds(spec) * saves - (restartAt !== null ? 60.0 : 0.0);
     if (rest >= 1.0) {
       stepTime = st; save = saveSeconds(spec); startup = rest;
@@ -294,7 +294,7 @@ export function mockTimeline(spec: Row, total: number, running: number): Row {
 }
 
 function mockTiming(spec: Row, step: number, t: Row, firstLogged: boolean): Row {
-  const st = t.step_time_s * (1 + 0.06 * noise(spec.job_id, step, "st"));
+  const st = t.step_time_s * (1 + 0.06 * noise(spec.seed || spec.job_id, step, "st"));
   const out: Row = { step_time_s: rnd(st, 3), tokens_per_second: rnd(t.tokens_per_step / st, 1) };
   if (firstLogged) out.startup_s = rnd(t.startup_s, 1);
   if (step % t.every === 0) out.checkpoint_save_s = rnd(t.save_s, 1);

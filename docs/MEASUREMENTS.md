@@ -106,6 +106,11 @@ alongside its loss and reward curves. The mock trainer simulates them consistent
 - one restart happens at about 60% of the way through runs on 8 or more GPUs;
 - the step time fills the rest of the run.
 
+The mock's variation (step-time jitter, loss noise, DCGM readings) is seeded from the run, not the job's random id:
+`<project>/<output model>/<attempt>`. The same run gives the same throughput, MFU, goodput and telemetry on every read
+and on every load of the in-browser demo, which reseeds with new ids each time; a training job's DCGM level is its own,
+not the hour's, so it does not move between page loads either.
+
 ### GPU peak catalogue
 
 There is one catalogue, `GPU_SPECS` in `api/app/adapters/telemetry.py`, mirrored in `web/artifact/api/gpus.ts`.

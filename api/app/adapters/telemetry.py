@@ -71,6 +71,7 @@ class GpuTarget:
     hosts: list[tuple[str, list[int]]] = field(default_factory=list)
     selector: dict[str, str] = field(default_factory=dict)
     xid: int = 0                         # Xid events already known for the window (health events, B.9)
+    seed: str = ""                       # mock only: what the samples are hashed with instead of `id` (a run's stable key)
 
 
 @dataclass
@@ -149,16 +150,26 @@ class MockTelemetry:
     def set_profile(self, resource_id: str, **values) -> None:
         self.overrides.setdefault(resource_id, {}).update(values)
 
+    @staticmethod
+    def _key(t: GpuTarget, hour: int):
+        """The hour a sample is hashed with. A training job's level is its own, not the clock's: its readings are the
+        same whenever the run is read or replayed (the measures of a run do not move between page loads)."""
+        return "run" if t.profile == "training" and t.load is None else hour
+
+    @staticmethod
+    def _sid(t: GpuTarget) -> str:
+        return t.seed or t.id
+
     def _demand(self, t: GpuTarget, hour: int) -> float:
         if t.load is not None:
             return t.load.get(hour, 0.0)
         if t.profile == "training":
-            return 0.86 + 0.06 * (_h(t.id, hour) - 0.5)
+            return 0.86 + 0.06 * (_h(self._sid(t), self._key(t, hour)) - 0.5)
         if t.profile == "interactive":
-            return 0.06 + 0.08 * _h(t.id, hour)
+            return 0.06 + 0.08 * _h(self._sid(t), hour)
         level = 0.08 + 0.80 * _h("level", t.id)
         day = 0.80 + 0.20 * math.sin(2 * math.pi * ((hour // HOUR) % 24 - 6) / 24)
-        return _clip(level * day + 0.04 * (_h(t.id, hour) - 0.5))
+        return _clip(level * day + 0.04 * (_h(self._sid(t), hour) - 0.5))
 
     def _point(self, t: GpuTarget, hour: int, salt: str = "") -> Point:
         o = self.overrides.get(t.id, {})
@@ -166,19 +177,19 @@ class MockTelemetry:
         if "sm" in o:
             sm = o["sm"]
         else:
-            sm = _clip(0.01 + 0.99 * self._demand(t, hour) * (1 + 0.04 * (_h(t.id, hour, "sm") - 0.5)))
+            sm = _clip(0.01 + 0.99 * self._demand(t, hour) * (1 + 0.04 * (_h(self._sid(t), self._key(t, hour), "sm") - 0.5)))
         if salt:                                   # spread between the GPUs of one resource
-            sm = _clip(sm * (1 + 0.12 * (_h(t.id, hour, salt) - 0.5)))
+            sm = _clip(sm * (1 + 0.12 * (_h(self._sid(t), self._key(t, hour), salt) - 0.5)))
         util = _clip(sm * 1.3 + 0.03) if sm > 0.02 else sm
         tensor = sm * self.TENSOR_SHARE.get(t.profile, 0.45)
         if "mem" in o:
             mem = o["mem"]
         elif t.profile == "inference":
-            mem = 0.86 + 0.02 * _h(t.id, "mem")    # vLLM reserves --gpu-memory-utilization (0.9) of memory up front
+            mem = 0.86 + 0.02 * _h(self._sid(t), "mem")    # vLLM reserves --gpu-memory-utilization (0.9) of memory up front
         elif t.profile == "training":
-            mem = 0.55 + 0.30 * _h(t.id, "mem")
+            mem = 0.55 + 0.30 * _h(self._sid(t), "mem")
         elif t.profile == "interactive":
-            mem = 0.20 + 0.15 * _h(t.id, "mem")
+            mem = 0.20 + 0.15 * _h(self._sid(t), "mem")
         else:
             mem = _clip(0.10 + 0.65 * sm)
         power = s["idle_w"] + (s["tdp_w"] - s["idle_w"]) * _clip(0.15 * util + 0.85 * sm)

@@ -184,6 +184,18 @@ def _write_rubrics(storage: StorageAdapter, run_dir: str, reward: dict) -> dict:
     return rwd.stored(reward, uris)
 
 
+def run_key(db: Session, job: models.TrainingJob) -> str:
+    """A stable name for one run: project / output model / which run of that model it is (1, 2, ...). The mock trainer
+    and the mock telemetry seed their variation with it, so a run's measures are the same on every read."""
+    project = db.get(models.Project, job.project_id)
+    model = db.get(models.Model, job.model_id)
+    ids = list(db.scalars(select(models.TrainingJob.id).where(models.TrainingJob.organisation_id == job.organisation_id,
+                                                              models.TrainingJob.model_id == job.model_id)
+                          .order_by(models.TrainingJob.created_at, models.TrainingJob.id)))
+    n = ids.index(job.id) + 1 if job.id in ids else len(ids) + 1
+    return f"{project.name if project else job.project_id}/{model.name if model else job.model_id}/{n}"
+
+
 def launch(db: Session, training: TrainingAdapter, registry: RegistryAdapter, storage: StorageAdapter, billing: BillingAdapter,
            project: models.Project, user: models.User, body, *, resume: TrainingCheckpoint | None = None,
            stored_reward: dict | None = None) -> FineTune:
@@ -205,7 +217,7 @@ def launch(db: Session, training: TrainingAdapter, registry: RegistryAdapter, st
                     namespace=namespace_of(db, project), queue=kueue.LOCAL_QUEUE, template=p["spec"].template,
                     run_dir=run_dir, params_b=p["spec"].params_b,
                     training_tokens=int(p["estimate"].get("training_tokens") or 0),
-                    training_seconds=float(p["estimate"].get("compute_seconds") or 0))
+                    training_seconds=float(p["estimate"].get("compute_seconds") or 0), seed=run_key(db, job))
 
     args = SimpleNamespace(dataset_id=p["dataset"].id, base_model_version_id=p["version"].id,
                            output_model_name=body.output_model_name, method=body.method, gpu_type=body.gpu_type,
@@ -255,7 +267,8 @@ def job_spec(db: Session, ft: FineTune) -> TrainingJobSpec:
                            template=base.template if base else "default", run_dir=s.run_dir if s else job.output_uri.rsplit("/", 1)[0],
                            params_b=base.params_b if base else 0.0,
                            training_tokens=int(((s.estimate or {}).get("training_tokens") or 0) if s else 0),
-                           training_seconds=float(((s.estimate or {}).get("compute_seconds") or 0) if s else 0))
+                           training_seconds=float(((s.estimate or {}).get("compute_seconds") or 0) if s else 0),
+                           seed=run_key(db, job))
 
 
 # ---- monitoring ----
@@ -338,7 +351,7 @@ def measures(db: Session, training: TrainingAdapter, billing: BillingAdapter, te
     running = job.status == "running"
     pod = trainer.job_name(SimpleNamespace(job_id=job.id))
     tel = msr.telemetry_for(telemetry, job.id, pod, job.gpu_type, job.gpu_count, started,
-                            finished if finished is not None else now, running)
+                            finished if finished is not None else now, running, seed=run_key(db, job))
     hp = (s.hyperparams if s else job.hyperparams) or {}
     return {"fine_tune_id": ft.id, "objective": s.objective if s else "sft", "method": ft.method,
             **msr.compute(objective=s.objective if s else "sft", method=ft.method, params_b=base.params_b if base else 0.0,

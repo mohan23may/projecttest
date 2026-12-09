@@ -20,6 +20,17 @@ import { ftOut, ftAdvance, NewEndpointIn, toYaml, wlVersionOut } from "./workloa
 
 // ------------------------------------------------------------------ methods.py
 
+// finetuning.py run_key: a stable name for one run (project / output model / which run of that model), so the mock's
+// variation, and with it the run's measures, is the same on every load.
+export function runKey(job: Row): string {
+  const project = byId("projects", job.project_id);
+  const model = byId("models", job.model_id);
+  const ids = where("training_jobs", (j) => j.organisation_id === job.organisation_id && j.model_id === job.model_id)
+    .sort((a, b) => (a.created_at - b.created_at) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)).map((j) => j.id);
+  const n = ids.includes(job.id) ? ids.indexOf(job.id) + 1 : ids.length + 1;
+  return `${project ? project.name : job.project_id}/${model ? model.name : job.model_id}/${n}`;
+}
+
 export const OBJECTIVES: Record<string, Row> = {
   sft: { name: "Supervised fine-tuning", dataset_format: "chat", trainer: "llamafactory", stage: "sft",
     for: "Teach a format, tone or task from example conversations." },
@@ -706,7 +717,7 @@ export function launch(project: Row, u: Row, body: Row, resume: Row | null = nul
       validation_split: body.validation_split, reward, teacher_model: p.teacher, num_nodes: sz.num_nodes, resume_from: resume ? resume.uri : null,
       resume_step: resume ? resume.step : 0, total_steps: Math.max(p.total_steps, resume ? resume.step + 1 : 0), namespace: namespaceOf(project),
       queue: "default", template: p.spec.template, run_dir: runDir, params_b: p.spec.params_b,
-      training_tokens: Math.trunc(p.estimate.training_tokens || 0), training_seconds: Number(p.estimate.compute_seconds || 0) };
+      training_tokens: Math.trunc(p.estimate.training_tokens || 0), training_seconds: Number(p.estimate.compute_seconds || 0), seed: runKey(job) };
   };
   let job: Row;
   try {
@@ -833,7 +844,7 @@ export function measuresOf(ft: Row): Row {
     started = st.started_at; finished = st.finished_at;
   }
   const running = job.status === "running";
-  const tel = M.telemetryFor((a, b, at) => trainingTelemetry(job.id, job.gpu_type, job.gpu_count, a, b, at), job.gpu_type, started,
+  const tel = M.telemetryFor((a, b, at) => trainingTelemetry(job.id, job.gpu_type, job.gpu_count, a, b, at, runKey(job)), job.gpu_type, started,
     finished !== null ? finished : now, running);
   const hp = (s ? s.hyperparams : job.hyperparams) ?? {};
   const objective = s ? s.objective : "sft";

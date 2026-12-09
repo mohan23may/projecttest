@@ -121,3 +121,27 @@ def test_tenant_isolation_of_measures_and_compare(client, lab, rival, clock):
     assert client.get(f"/v1/workloads/fine-tunes/{ft['id']}/measures", params=q(lab), headers=RIVAL).status_code == 404
     assert client.get("/v1/workloads/fine-tuning/compare", params=q(rival), headers=RIVAL).json()["items"] == []
     assert client.get("/v1/workloads/fine-tuning/compare", params=q(lab), headers=RIVAL).status_code == 404
+
+
+
+_SAME_RUN: dict[str, tuple] = {}
+
+
+@pytest.mark.parametrize("attempt", [1, 2])
+def test_measures_are_the_same_for_the_same_run(client, lab, clock, attempt):
+    """Seeded from the run (project, output model, attempt), not the job's random id: the same run on a fresh database
+    (new ids, as the in-browser demo reseeds on every load) gives the same throughput, MFU, goodput and telemetry. A
+    different run gives different numbers."""
+    a = launch(client, lab, name="run-a", validation_split=0.1)
+    b = launch(client, lab, name="run-b", validation_split=0.1)
+    clock.t += 60 + 1800
+    pick = lambda m: (m["throughput"]["steps"], m["throughput"]["tokens_per_second"], m["mfu"]["value"],
+                      m["goodput"]["value"], m["telemetry"]["sm_active"])
+    ma, mb = pick(get(client, lab, a["id"], "/measures")), pick(get(client, lab, b["id"], "/measures"))
+    assert ma != mb
+    clock.t += 600                                                       # read again later: the run's level holds
+    assert pick(get(client, lab, a["id"], "/measures"))[4] == ma[4]
+    if attempt == 1:
+        _SAME_RUN["a"] = (a["id"], ma)
+    elif "a" in _SAME_RUN:
+        assert _SAME_RUN["a"][0] != a["id"] and _SAME_RUN["a"][1] == ma
