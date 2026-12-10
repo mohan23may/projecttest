@@ -14497,6 +14497,132 @@
         ]
       }
     },
+    "/v1/platform/contract": {
+      "get": {
+        "description": "The tenant order and the capacity around it: committed (quota), reserved, allocated to projects, unallocated\nand in use. Organisation admins only; other tenants' figures are never included.",
+        "operationId": "contract_v1_platform_contract_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Authorization",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Contract",
+        "tags": [
+          "platform"
+        ]
+      }
+    },
+    "/v1/platform/contract/accept": {
+      "post": {
+        "description": "Records the admin's sign-off of the current terms. Calling it again returns the same sign-off; if the terms\nchanged since, it is refused with 409 and the stored sign-off stays as it was.",
+        "operationId": "accept_v1_platform_contract_accept_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Authorization",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Accept",
+        "tags": [
+          "platform"
+        ]
+      }
+    },
+    "/v1/platform/contract/verify": {
+      "post": {
+        "description": "Checks the stored signature with the platform key, and that the signed hash still matches the terms now.",
+        "operationId": "verify_v1_platform_contract_verify_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Authorization",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Verify",
+        "tags": [
+          "platform"
+        ]
+      }
+    },
     "/v1/platform/enclaves": {
       "get": {
         "operationId": "list_enclaves_v1_platform_enclaves_get",

@@ -87,7 +87,7 @@ def test_single_head_and_downgrade_to_empty():
     eng = create_engine(url)
     assert [t for t in inspect(eng).get_table_names() if t != "alembic_version"] == []
     eng.dispose()
-    assert migrations.head_revision() == "0004"   # 0004: capacity demand pipeline
+    assert migrations.head_revision() == "0005"   # 0005: contract sign-off
 
 
 def test_api_refuses_a_database_behind_head():

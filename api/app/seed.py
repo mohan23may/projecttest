@@ -35,7 +35,7 @@ def seed_sample(db: Session) -> None:
     other = models.Organisation(name="Other Co", gpu_quota_total=8)
     db.add_all([harbour, other])
     db.flush()
-    for key in ["k8s", "slurm", "gpu_instances", "jobs", "models", "inference", "serverless", "observability", "security"]:
+    for key in HARBOUR_SERVICES:
         db.add(models.Entitlement(organisation_id=harbour.id, service_key=key))
     for key in ["inference", "serverless", "observability", "security"]:
         db.add(models.Entitlement(organisation_id=other.id, service_key=key))
@@ -49,4 +49,22 @@ def seed_sample(db: Session) -> None:
     db.flush()
     db.add_all([models.GroupMember(group_id=ml.id, user_id=dev.id), models.GroupMember(group_id=apps.id, user_id=app_user.id)])
     db.add(models.Cluster(organisation_id=harbour.id, name="shared-serve", type="kubernetes", gpu_type="H200", gpu_count=4, status="ready"))
+    seed_tenant_order(db, harbour, HARBOUR_SERVICES)
     db.commit()
+
+
+# The sample tenant's order (E1), as the operator would have placed it: shared tenancy, connected, usage billing, the
+# services it is entitled to. The reference is invented. It starts unsigned: the organisation admin signs it off in
+# Capacity, Contract and capacity (products/platform/contract.py).
+SAMPLE_ORDER_REF = "ORD-2026-0117"
+SAMPLE_ORDER_SKUS = ["k8s-h200-node", "inst-h200-1x"]
+HARBOUR_SERVICES = ["k8s", "slurm", "gpu_instances", "jobs", "models", "inference", "serverless", "observability", "security"]
+
+
+def seed_tenant_order(db: Session, org: models.Organisation, services: list[str]) -> None:
+    from .products.platform import models as pm
+    if db.scalar(select(pm.Order).where(pm.Order.organisation_id == org.id, pm.Order.kind == "tenant")) is not None:
+        return
+    db.add(pm.Order(organisation_id=org.id, order_ref=SAMPLE_ORDER_REF, kind="tenant", status="completed", created_by="operator",
+                    detail={"skus": SAMPLE_ORDER_SKUS, "services": sorted(services), "tenancy": "shared", "connectivity": "connected",
+                            "sovereign": False, "deployment_profile": "shared", "tenant_id": org.id}))

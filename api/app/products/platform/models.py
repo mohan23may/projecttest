@@ -116,6 +116,22 @@ class Order(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 
+class ContractSignOff(Base):
+    """An organisation admin's sign-off of the tenant order's terms: a SHA-256 over their canonical JSON, signed with
+    the platform's Ed25519 key (the one that signs bare-metal acceptance reports). One per tenant order."""
+    __tablename__ = "platform_contract_signoffs"
+    __table_args__ = (UniqueConstraint("organisation_id", "order_id"),)
+    id: Mapped[str] = mapped_column(String, primary_key=True, default=_id)
+    organisation_id: Mapped[str] = mapped_column(ForeignKey("organisations.id"), index=True)
+    order_id: Mapped[str] = mapped_column(ForeignKey("platform_orders.id"))
+    signed_by: Mapped[str] = mapped_column(String)
+    signed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    terms_sha256: Mapped[str] = mapped_column(String)
+    payload: Mapped[str] = mapped_column(String)               # canonical JSON that was signed (ids, hash, who, when)
+    signature: Mapped[str] = mapped_column(String)
+    key_id: Mapped[str] = mapped_column(String)
+
+
 class MarketplaceEntitlement(Base):
     """A partner blueprint bought from the marketplace (C.11)."""
     __tablename__ = "platform_marketplace_entitlements"

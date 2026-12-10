@@ -206,7 +206,7 @@ def test_marketplace_purchase_creates_entitlement_and_order(client):            
     again = client.post("/v1/platform/marketplace/purchases", json={"sku_id": "mkt-vector-db", "order_ref": "mkt-1"}, headers=ADMIN)
     assert again.json()["order"]["id"] == body["order"]["id"] and len(get_billing().subscriptions) == 1
     assert [e["sku_id"] for e in client.get("/v1/platform/marketplace/entitlements", headers=DEV).json()["items"]] == ["mkt-vector-db"]
-    assert [o["kind"] for o in client.get("/v1/platform/orders", headers=ADMIN).json()["items"]] == ["marketplace"]
+    assert [o["kind"] for o in client.get("/v1/platform/orders", headers=ADMIN).json()["items"]] == ["tenant", "marketplace"]  # the seeded tenant order first
     assert client.post("/v1/platform/marketplace/purchases", json={"sku_id": "mkt-vector-db"}, headers=DEV).status_code == 403
     assert err(client.post("/v1/platform/marketplace/purchases", json={"sku_id": "vm-h100-1x"}, headers=ADMIN)) == "invalid_request"
     assert err(client.post("/v1/platform/marketplace/purchases", json={"sku_id": "mkt-guard-model", "region": "au-mel-1"},
