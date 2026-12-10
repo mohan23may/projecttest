@@ -87,7 +87,8 @@ export const NAV: NavGroup[] = [
       { key: "overview", label: "Overview" },
       { key: "tokens", label: "Token economics" },
     ] },
-    { label: "Capacity", href: "/capacity", icon: "capacity", description: "Quotas, reservations, forecast and regions.", tabs: [
+    { label: "Capacity", href: "/capacity", icon: "capacity", description: "Contract, quotas, forecast and regions.", tabs: [
+      { key: "contract", label: "Contract and capacity", admin: true },
       { key: "quotas", label: "Quotas and reservations", admin: true },
       { key: "forecast", label: "Forecast" },
       { key: "pipeline", label: "Pipeline" },

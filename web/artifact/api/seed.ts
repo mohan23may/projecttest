@@ -48,6 +48,8 @@ const CATALOGUE: [string, string, string, string][] = [
   ["qwen2.5-vl-7b-instruct", "Qwen/Qwen2.5-VL-7B-Instruct", "Apache-2.0", "Image and text chat, 8B parameters: the base for vision-language fine-tuning"],
 ];
 
+const HARBOUR_SERVICES = ["k8s", "slurm", "gpu_instances", "jobs", "models", "inference", "serverless", "observability", "security"];
+
 export function seedBase(orgQuota = 32) {
   for (const [key, name, layer, pkg, screens] of SERVICES)
     if (!find("services", (s) => s.key === key)) insert("services", { key, name, layer, package: pkg, screens });
@@ -66,7 +68,7 @@ export function seedBase(orgQuota = 32) {
   if (S.t.organisations.length) return;
   const org = insert("organisations", { id: uuid(), name: ORG, gpu_quota_total: orgQuota, billing_mode: "usage", rafay_org_id: null });
   const other = insert("organisations", { id: uuid(), name: "Other Co", gpu_quota_total: 8, billing_mode: "usage", rafay_org_id: null });
-  for (const k of ["k8s", "slurm", "gpu_instances", "jobs", "models", "inference", "serverless", "observability", "security"])
+  for (const k of HARBOUR_SERVICES)
     insert("entitlements", { id: uuid(), organisation_id: org.id, service_key: k, status: "active" });
   for (const k of ["inference", "serverless", "observability", "security"])
     insert("entitlements", { id: uuid(), organisation_id: other.id, service_key: k, status: "active" });
@@ -80,7 +82,12 @@ export function seedBase(orgQuota = 32) {
   insert("group_members", { group_id: apps.id, user_id: app.id });
   insert("clusters", { id: uuid(), organisation_id: org.id, name: "shared-serve", type: "kubernetes", gpu_type: "H200", gpu_count: 4, status: "ready",
     rafay_cluster_id: null });
+  // seed.py seed_tenant_order: the sample tenant's order, unsigned (the admin signs it off in Capacity, Contract and capacity).
+  insert("platform_orders", { id: uuid(), organisation_id: org.id, order_ref: SAMPLE_ORDER_REF, kind: "tenant", status: "completed", created_by: "operator",
+    created_at: stamp(), detail: { skus: ["k8s-h200-node", "inst-h200-1x"], services: [...HARBOUR_SERVICES].sort(), tenancy: "shared",
+      connectivity: "connected", sovereign: false, deployment_profile: "shared", tenant_id: org.id } });
 }
+export const SAMPLE_ORDER_REF = "ORD-2026-0117";
 
 type Handle = (req: ApiRequest) => Promise<{ status: number; body?: any; text?: string }>;
 

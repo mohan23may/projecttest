@@ -64,6 +64,16 @@ export type Reservation = { id: string; region: string; gpu_type: string; gpus: 
   ends_at: string; status: string; created_by: string };
 export type Capacity = { gpu_quota_total: number; quotas_by_gpu_type: Record<string, number>; held_total: number;
   pools: { region: string; gpu_type: string; reserved: number; in_use: number; preemptible: number; held: number }[] };
+export type Contract = {
+  order: { id: string; order_ref: string; status: string; created_at: string; services: string[]; skus: string[]; tenancy: string;
+    connectivity: string; sovereign: boolean; billing_mode: string } | null;
+  committed: { gpus: number; by_gpu_type: Record<string, number> };
+  reserved: { gpus: number; pools: { region: string; gpu_type: string; gpus: number }[] };
+  allocated_to_projects: { gpus: number; projects: { id: string; name: string; gpu_quota: number; held: number }[] };
+  unallocated: number;
+  in_use: { gpus: number; pools: { region: string; gpu_type: string; reserved: number; in_use: number; preemptible: number; held: number }[] };
+  sign_off: { id: string; signed_by: string; signed_at: string; terms_sha256: string; signature: string; key_id: string } | null };
+export type ContractVerify = { valid: boolean; reason: string | null; signature_valid: boolean; terms_match: boolean; key_id?: string; signed_at?: string };
 export type Order = { id: string; order_ref: string; kind: string; status: string; detail: Record<string, unknown>; created_by: string;
   created_at: string };
 export type Entitlement = { id: string; sku_id: string; region: string; order_id: string; status: string; created_at: string };

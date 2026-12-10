@@ -5,6 +5,7 @@ import * as A from "./adapters";
 import { bool, deny, dict, int, iso, list, obj, opt, def, parseTime, pyList, Req, Router, Row, round, sortedStrings, str, uuid,
   Schema, hexToken } from "./core";
 import { sha256 } from "./hash";
+import { canonical, keyId as signingKeyId, sign as signPayload, verify as verifySignature } from "./baremetal";
 import * as P from "./perm";
 import * as Sv from "./services";
 import { ad, byId, find, insert, mclock, remove, S, tbl, where } from "./state";
@@ -292,6 +293,37 @@ export function holdings(region: string, gpuType: string): Record<string, Holdin
     if (a.preemptible) get(a.organisation_id).preemptible += a.gpus; else get(a.organisation_id).in_use += a.gpus;
   }
   return h;
+}
+
+// ------------------------------------------------------------------ contract (products/platform/contract.py)
+
+export const tenantOrder = (orgId: string) => where("platform_orders", (o) => o.organisation_id === orgId && o.kind === "tenant")
+  .sort((a, b) => a.created_at - b.created_at)[0] ?? null;
+function committedOf(org: Row) {
+  const q: Row = {};
+  for (const x of where("platform_tenant_quotas", (t) => t.organisation_id === org.id).sort((a, b) => (a.gpu_type < b.gpu_type ? -1 : 1))) q[x.gpu_type] = x.max_gpus;
+  return { gpus: org.gpu_quota_total, by_gpu_type: q };
+}
+function contractTerms(org: Row, order: Row) {
+  const d = order.detail ?? {};
+  return { organisation_id: org.id, order_ref: order.order_ref, services: sortedStrings(d.services ?? []), skus: sortedStrings(d.skus ?? []),
+    tenancy: d.tenancy ?? "shared", connectivity: d.connectivity ?? "connected", sovereign: !!d.sovereign, billing_mode: org.billing_mode,
+    committed: committedOf(org) };
+}
+const termsSha = (t: Row) => sha256(canonical(t));
+const signOffOf = (orgId: string, orderId: string) => find("platform_contract_signoffs", (s) => s.organisation_id === orgId && s.order_id === orderId);
+const signOffOut = (s: Row | undefined | null) => s ? { id: s.id, signed_by: s.signed_by, signed_at: iso(s.signed_at), terms_sha256: s.terms_sha256,
+  signature: s.signature, key_id: s.key_id } : null;
+function contractOrderOut(o: Row, org: Row) {
+  const d = o.detail ?? {};
+  return { id: o.id, order_ref: o.order_ref, status: o.status, created_at: iso(o.created_at), services: sortedStrings(d.services ?? []),
+    skus: sortedStrings(d.skus ?? []), tenancy: d.tenancy ?? "shared", connectivity: d.connectivity ?? "connected", sovereign: !!d.sovereign,
+    billing_mode: org.billing_mode };
+}
+function requireTenantOrder(orgId: string): Row {
+  const o = tenantOrder(orgId);
+  if (!o) deny("not_found", "No contract for this organisation", 404);
+  return o;
 }
 
 export function tenantQuota(org: Row, gpuType: string): [number, string] {
@@ -845,6 +877,67 @@ export function register(R: Router) {
   R.get(`${B}/marketplace/entitlements`, (r) => {
     const u = user(r);
     return { items: where("platform_marketplace_entitlements", (e) => e.organisation_id === u.organisation_id).map(entitlementOut) };
+  });
+  // contract (products/platform/contract.py)
+  R.get(`${B}/contract`, (r) => {
+    const u = user(r);
+    P.requireOrgAdmin(u);
+    const org = byId("organisations", u.organisation_id)!;
+    const order = tenantOrder(org.id);
+    const reserved: Record<string, number> = {};
+    for (const x of activeReservations(org.id)) reserved[`${x.region}|${x.gpu_type}`] = (reserved[`${x.region}|${x.gpu_type}`] ?? 0) + x.gpus;
+    const pools: Row[] = [];
+    for (const reg of cat.regions as Row[]) for (const g of sortedStrings(Object.keys(reg.pools))) {
+      const h = holdings(reg.id, g)[org.id] ?? H();
+      if (h.reserved || h.in_use || h.preemptible) pools.push({ region: reg.id, gpu_type: g, reserved: h.reserved, in_use: h.in_use, preemptible: h.preemptible, held: held(h) });
+    }
+    const heldBy: Record<string, number> = {};
+    for (const a of where("platform_allocations", (x) => x.organisation_id === org.id && x.ended_at === null)) heldBy[a.project_id] = (heldBy[a.project_id] ?? 0) + a.gpus;
+    const projects = where("projects", (p) => p.organisation_id === org.id).sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+    const allocated = projects.reduce((n, p) => n + (p.gpu_quota ?? 0), 0);
+    return {
+      order: order ? contractOrderOut(order, org) : null,
+      committed: committedOf(org),
+      reserved: { gpus: Object.values(reserved).reduce((n, x) => n + x, 0),
+        pools: sortedStrings(Object.keys(reserved)).map((k) => ({ region: k.split("|")[0], gpu_type: k.split("|")[1], gpus: reserved[k] })) },
+      allocated_to_projects: { gpus: allocated, projects: projects.map((p) => ({ id: p.id, name: p.name, gpu_quota: p.gpu_quota, held: round(heldBy[p.id] ?? 0, 2) })) },
+      unallocated: org.gpu_quota_total - allocated,
+      in_use: { gpus: round(pools.reduce((n, p) => n + p.in_use + p.preemptible, 0), 2), pools },
+      sign_off: order ? signOffOut(signOffOf(org.id, order.id)) : null,
+    };
+  });
+  R.post(`${B}/contract/accept`, (r) => {
+    const u = user(r);
+    P.requireOrgAdmin(u);
+    const org = byId("organisations", u.organisation_id)!;
+    const order = requireTenantOrder(org.id);
+    const digest = termsSha(contractTerms(org, order));
+    const existing = signOffOf(org.id, order.id);
+    if (existing) {
+      if (existing.terms_sha256 !== digest) deny("terms_changed", "The contract terms changed after they were signed", 409);
+      return signOffOut(existing);
+    }
+    const at = stamp();
+    const [text, signature, key] = signPayload({ organisation_id: org.id, order_id: order.id, order_ref: order.order_ref, terms_sha256: digest,
+      signed_by: u.email, signed_at: iso(at) });
+    const s = insert("platform_contract_signoffs", { id: uuid(), organisation_id: org.id, order_id: order.id, signed_by: u.email, signed_at: at,
+      terms_sha256: digest, payload: text, signature, key_id: key });
+    P.audit(u, "contract.accept", s.id, { order_id: order.id });
+    return signOffOut(s);
+  });
+  R.post(`${B}/contract/verify`, (r) => {
+    const u = user(r);
+    P.requireOrgAdmin(u);
+    const org = byId("organisations", u.organisation_id)!;
+    const order = requireTenantOrder(org.id);
+    const s = signOffOf(org.id, order.id);
+    if (!s) return { valid: false, reason: "not_signed", signature_valid: false, terms_match: false };
+    let signed: Row = {};
+    try { signed = JSON.parse(s.payload); } catch { /* an unreadable payload does not verify */ }
+    const signatureValid = s.key_id === signingKeyId() && verifySignature(s.payload, s.signature) && signed.terms_sha256 === s.terms_sha256;
+    const termsMatch = s.terms_sha256 === termsSha(contractTerms(org, order));
+    return { valid: signatureValid && termsMatch, reason: signatureValid && termsMatch ? null : !signatureValid ? "signature_invalid" : "terms_changed",
+      signature_valid: signatureValid, terms_match: termsMatch, key_id: s.key_id, signed_at: iso(s.signed_at) };
   });
   R.get(`${B}/orders`, (r) => {
     const u = user(r);

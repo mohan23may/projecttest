@@ -43,11 +43,11 @@ export function canonical(v: any): string {
   if (Array.isArray(v)) return "[" + v.map(canonical).join(",") + "]";
   return "{" + sortedStrings(Object.keys(v)).map((k) => canonical(k) + ":" + canonical(v[k])).join(",") + "}";
 }
-function sign(payload: Row): [string, string, string] {
+export function sign(payload: Row): [string, string, string] {
   const text = canonical(payload);
   return [text, b64(ed25519Sign(signer().seed, utf8(text))), keyId()];
 }
-function verify(text: string, signature: string): boolean {
+export function verify(text: string, signature: string): boolean {
   try { return ed25519Verify(pubRaw(), utf8(text), fromB64(signature)); } catch { return false; }
 }
 

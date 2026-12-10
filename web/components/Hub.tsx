@@ -20,8 +20,11 @@ function HubInner({ href, screens, action }: HubProps) {
   const params = useSearchParams();
   const router = useRouter();
   const path = usePathname();
-  const tabs = entry.tabs.map((t) => ({ ...t, access: tabAccess(access, t) })).filter((t) => !t.access.hidden);
+  const all = entry.tabs.map((t) => ({ ...t, access: tabAccess(access, t) }));
+  const tabs = all.filter((t) => !t.access.hidden);
   const wanted = params.get("tab");
+  // A tab hidden from this user (organisation admins only), asked for by its link: say so rather than open another.
+  const refused = all.find((t) => t.access.hidden && t.access.state === "admin_only" && t.key === wanted);
   const current = tabs.find((t) => t.key === wanted || (!!wanted && !!t.aliases?.includes(wanted))) ?? tabs.find((t) => t.access.allowed) ?? tabs[0];
   const Screen = current && screens[current.key];
   const act = typeof action === "function" ? action(current?.key ?? "") : action;
@@ -30,7 +33,9 @@ function HubInner({ href, screens, action }: HubProps) {
       <PageHeader title={entry.label} subtitle={entry.description} actions={act} />
       {tabs.length > 1 && <Tabs label={entry.label} value={current.key} onChange={(k) => router.push(`${path}?tab=${k}`, { scroll: false })}
         tabs={tabs.map((t) => ({ key: t.key, label: t.label, disabled: !t.access.allowed, note: t.access.reason || undefined }))} />}
-      {!current ? null : !current.access.allowed ? (
+      {refused ? (
+        <EmptyState icon="lock" title={refused.label} text={`Only organisation admins can open ${refused.label.toLowerCase()}.`} />
+      ) : !current ? null : !current.access.allowed ? (
         <EmptyState icon="lock" title={`${current.label} is not available`} text={current.access.reason}
           action={access.is_org_admin && current.access.state === "not_enabled" ? <LinkButton href={`/p/${project.id}/settings`}>Open settings</LinkButton> : undefined} />
       ) : Screen ? <EmbeddedCtx.Provider value={true}><Screen /></EmbeddedCtx.Provider> : null}

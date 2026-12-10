@@ -140,6 +140,55 @@ let current = "start";
       const t = await h.text();
       for (const p of ["support-assistant", "platform-lab", "my-lab"]) if (!t.includes(p)) throw new Error(`project ${p} missing`);
     });
+    // Contract and capacity (products/platform/contract.py): the unsigned seed shows a banner on Projects; the admin
+    // reads the committed, reserved, allocated and in-use figures, signs off with a confirm step, and verifies the signature.
+    await step(h, page, "contract: banner on Projects links to the contract", async () => {
+      await h.go("/projects");
+      const banner = h.f.locator('[data-testid="projects-contract-banner"]');
+      await banner.waitFor({ timeout: 10000 });
+      if (!/^Your contract is awaiting sign-off\./.test((await banner.innerText()).trim())) throw new Error(`banner: ${await banner.innerText()}`);
+      const link = (await h.f.locator('[data-testid="projects-unallocated"]').innerText()).trim();
+      if (!/^\d+ of \d+ GPUs unallocated$/.test(link)) throw new Error(`unallocated link ${link}`);
+      await banner.getByRole("link", { name: "Review and sign" }).click();
+      await h.settle();
+      const hash = await h.f.evaluate(() => window.location.hash);
+      if (!/\/capacity\?tab=contract$/.test(hash)) throw new Error(`banner went to ${hash}`);
+      return link;
+    });
+    await step(h, page, "contract: figures match the API, terms behind a disclosure", async () => {
+      const c = await apiGet(h, "/v1/platform/contract");
+      if (c.sign_off !== null) throw new Error("the seed starts signed");
+      const status = (await h.f.locator('[data-testid="contract-status"]').innerText()).replace(/\s+/g, " ");
+      if (!status.includes("Awaiting your sign-off") || !status.includes(c.order.order_ref)) throw new Error(`status ${status}`);
+      const tile = async (id) => (await h.f.locator(`[data-testid="contract-tile-${id}"] p`).nth(1).innerText()).trim();
+      const want = { committed: c.committed.gpus, reserved: c.reserved.gpus, allocated: c.allocated_to_projects.gpus, unallocated: c.unallocated, inuse: c.in_use.gpus };
+      for (const [k, v] of Object.entries(want)) if ((await tile(k)) !== String(v)) throw new Error(`tile ${k} shows ${await tile(k)}, API ${v}`);
+      const rows = await h.f.locator('[data-testid="contract-projects"] tbody tr').count();
+      if (rows !== c.allocated_to_projects.projects.length) throw new Error(`${rows} project rows, API ${c.allocated_to_projects.projects.length}`);
+      await h.f.locator('[data-testid="contract-pools"] table').waitFor();
+      await h.f.locator('[data-testid="contract-terms"]').getByRole("button", { name: "Terms of the order" }).click();
+      for (const t of ["Services", "Tenancy", "Sovereignty", "Billing mode"]) await h.expect(t);
+      return Object.entries(want).map(([k, v]) => `${k} ${v}`).join(", ");
+    });
+    await step(h, page, "contract: accept with a confirm step, verify the signature", async () => {
+      await h.f.locator('[data-testid="contract-accept"]').getByRole("button", { name: "Accept contract" }).click();
+      await h.f.locator('[data-testid="contract-confirm"]').getByRole("button", { name: "Confirm and sign" }).click();
+      await h.settle();
+      await h.expect(/^Signed by admin@harbourbank\.test on /, "signed status");
+      const c = await apiGet(h, "/v1/platform/contract");
+      if (!c.sign_off || c.sign_off.terms_sha256.length !== 64) throw new Error(`sign-off ${JSON.stringify(c.sign_off)}`);
+      await h.f.locator('[data-testid="contract-verify"]').getByRole("button", { name: "Verify signature" }).click();
+      await h.settle();
+      const v = (await h.f.locator('[data-testid="contract-verified"]').innerText()).trim();
+      if (v !== "Signature valid") throw new Error(`verify shows ${v}`);
+      const dev = await h.f.evaluate(async () => (await fetch("https://api.cloud.example/v1/platform/contract",
+        { headers: { authorization: "Bearer dev:dev@harbourbank.test" } })).status);
+      if (dev !== 403) throw new Error(`a developer gets ${dev}`);
+      await h.go("/projects");
+      await h.f.locator('[data-testid="projects-unallocated"]').waitFor();
+      if (await h.f.locator('[data-testid="projects-contract-banner"]').count()) throw new Error("banner still shown after sign-off");
+      return `${c.sign_off.key_id}, ${v}`;
+    });
     let screens = 0;
     for (const name of ["support-assistant", "platform-lab"]) {
       const pid = await projectId(h, name);

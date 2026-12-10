@@ -9,6 +9,7 @@ import { Badge, Button, Card, ErrorBox, Field, InfoTip, inputCls, Loading, Numbe
 import { Icon, Logo } from "@/components/icons";
 import { requestAssistant } from "@/components/Assistant";
 import type { Workflows } from "@/lib/assistant";
+import type { Contract } from "@/lib/platform";
 
 // The services the organisation's plan includes (GET /v1/organisation/entitlements), grouped by layer in this order.
 type Entitlement = { key: string; name: string; layer: string; package: string; screens: string; entitled: boolean };
@@ -129,6 +130,11 @@ export default function Projects() {
   const plan = useLoad(() => api<Entitlement[]>("/v1/organisation/entitlements"), []);
   const names = Object.fromEntries((plan.data ?? []).map((e) => [e.key, e.name]));
   const org = useLoad(() => api<{ name: string; billing_mode: string; gpu_quota_total: number; gpu_quota_free: number; is_org_admin: boolean }>("/v1/organisation"), []);
+  const admin = !!org.data?.is_org_admin;
+  // Organisation admins: the contract's state, for the sign-off banner (products/platform/contract.py).
+  const contract = useLoad(() => admin ? api<Contract>("/v1/platform/contract") : Promise.resolve(null), [admin]);
+  const contractHref = data?.length ? `/p/${data[0].id}/capacity?tab=contract` : null;
+  const unallocated = org.data ? `${org.data.gpu_quota_free} of ${org.data.gpu_quota_total} GPUs unallocated` : "";
   return (
     <div className="min-h-screen">
       <header className="flex h-14 items-center justify-between border-b border-line bg-white px-6">
@@ -139,8 +145,15 @@ export default function Projects() {
         </div>
       </header>
       <main className="mx-auto max-w-5xl px-8 py-8">
-        <PageHeader title="Projects" subtitle={org.data ? `${org.data.name} · ${org.data.billing_mode} billing · ${org.data.gpu_quota_free} of ${org.data.gpu_quota_total} GPUs unallocated` : undefined} />
+        <PageHeader title="Projects" subtitle={org.data ? <>{org.data.name} · {org.data.billing_mode} billing · {admin && contractHref
+          ? <Link href={contractHref} className="text-accent hover:underline" data-testid="projects-unallocated">{unallocated}</Link> : unallocated}</> : undefined} />
         <ErrorBox error={error} />
+        {admin && contract.data?.order && !contract.data.sign_off && contractHref && (
+          <div data-testid="projects-contract-banner" className="mb-6 flex items-center gap-3 rounded-lg border border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-900">
+            <Icon name="warning" size={16} className="shrink-0" />
+            <span className="flex-1">Your contract is awaiting sign-off.</span>
+            <Link href={contractHref} className="font-medium text-amber-900 underline">Review and sign</Link>
+          </div>)}
         {data && <AskAssistant projects={data} />}
         {org.data?.is_org_admin && <NewProject onCreated={(p) => { reload(); router.push(`/p/${p.id}`); }} />}
         {loading ? <Loading /> : (
