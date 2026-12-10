@@ -3,35 +3,39 @@ import json
 S = {
 "plan": [
  ("signin", "The sign-in page", "This is the AI Cloud console, with every back end simulated in the browser and sample data for a fictitious bank. Before anyone signs in, the sign-in page links to Plan your organisation."),
- ("open", "Plan your organisation", "Eight decisions to make before the first sign-in: what to decide, who owns it, what to have ready, and where it is done. The page makes no API call and holds no tenant data."),
- ("s1", "1. Objective and pipeline", "Step 1, objective and pipeline: the first use cases, training or inference, GPU type and count, and start month. The head of AI owns it, with a list of planned projects."),
- ("s2", "2. Data and residency", "Step 2, data and residency: the region, sovereign or standard, and the data classes. The data protection officer owns it, with the classification policy."),
- ("s3", "3. Identity and access", "Step 3, identity and access: your identity provider over SAML or OIDC, MFA, SCIM, and groups for each role. The identity team brings the IdP metadata and group names."),
- ("s4", "4. Projects, quotas and billing", "Step 4: projects, a GPU quota and a budget each, and usage or committed billing. Finance and the platform lead own it, with cost centres and a monthly budget."),
- ("s5", "5. Capacity", "Step 5, capacity: reserved or on demand, the term, and when to raise quotas. The platform lead owns it, from the pipeline in step 1."),
- ("s6", "6. Security and guardrails", "Step 6, security and guardrails: key policies and rate limits, approved models, guardrails, and an audit review owner. The security officer owns it."),
- ("s7", "7. Measures of success", "Step 7, measures of success: latency objectives, goodput, MFU for training, and GPU utilisation and idle cost, with target values per use case."),
- ("s8", "8. Sign in and start", "Step 8: the first organisation admin signs in, creates the projects, enters the pipeline and checks the forecast."),
+ ("open", "Plan your organisation", "Eight decisions to make before the first sign-in, each with an owner, what to have ready, and where it is done. The page makes no API call and holds no tenant data."),
+ ("early", "Steps 1 to 4", "The objective and pipeline, owned by the head of AI. Data and residency, by the data protection officer. Identity and access, by the identity team. Projects, quotas and billing, by finance and the platform lead."),
+ ("late", "Steps 5 to 8", "Capacity, reserved or on demand, by the platform lead. Security and guardrails, by the security officer. Measures of success. And last, the first organisation admin signs in and sets up the projects."),
  ("checklist", "Ready to start", "The ready-to-start checklist has eight items. Ticked, it reads 8 of 8. Nothing on this page is saved."),
- ("back", "Back to sign-in", "Sign in returns to the sign-in page, where the console begins."),
+ ("back", "Back to sign-in", "Sign in returns to the sign-in page."),
+],
+"contract": [
+ ("signin", "Sign in as the organisation admin", "Chapter 1: the contract. The organisation admin signs in. Projects says the contract is awaiting sign-off, with a link to review and sign it."),
+ ("open", "Contract and capacity", "Contract and capacity is the first tab of Capacity, for organisation admins only. The status reads unsigned, awaiting your sign-off, for order ORD-2026-0117."),
+ ("tiles", "Committed, reserved, allocated", "Five tiles. Committed: 72 GPUs, 24 H100 and 32 H200. Reserved: 0. Allocated to projects: 60, across 4 projects. Unallocated: 12, for new projects. And in use, running now: 24.5."),
+ ("tables", "By type, region and project", "By GPU type and region, all of it is in au-syd-1: H100 with a quota of 24 and 8.5 in use, H200 with 32 and 16 in use. Per project, the GPU quotas are 8 for my-lab, 24 for platform-lab, 20 for risk-models and 8 for support-assistant."),
+ ("terms", "Terms of the order", "The terms of the order: 9 services, from GPU instances to Slurm; shared and connected; not sovereign; usage billing. The page shows no prices: amounts come only from the billing platform."),
+ ("sign", "Accept and sign", "Accept contract asks for confirmation, and Confirm and sign records it: signed by admin@harbourbank.test on 9 December 2026. Billing and the allocation now rest on a signed record."),
+ ("verify", "Verify the signature", "Verify signature checks the signed record: signature valid."),
 ],
 "open": [
- ("signin", "Sign-in and roles", "With those decisions made, we sign in. From here we start from what the projects in the pipeline will need, then show each layer that delivers it. Development sign-in offers one user per role."),
+ ("unalloc", "Unallocated GPUs", "Chapter 2: projects. With the contract signed, the banner on Projects is gone. The heading, 12 of 72 GPUs unallocated, links back to the contract."),
+ ("signin", "Sign-in and roles", "Development sign-in offers one user per role. We sign out, to see what each role gets."),
  ("app", "Application user", "An application user sees only what that role needs: the model registry, deployments, the gateway, the playground and the operate pages. No data, fine-tuning or compute."),
  ("dev", "Developer", "Sign out, and sign in as a developer. Build and compute appear: data, fine-tune, evaluate, bare metal, clusters and workloads."),
- ("admin", "Admin and the organisation quota", "The admin sees every project. The heading reads 12 of 72 GPUs unallocated across the organisation."),
- ("quota", "Project GPU quotas", "Each project has its own GPU quota, and together they can never hold more than the organisation's 72."),
+ ("admin", "Admin and the organisation quota", "Back as the admin, every project is listed, with its environment, services and clusters."),
+ ("quota", "Project GPU quotas", "Each project has its own GPU quota, and together they can never hold more than the 72 in the contract."),
  ("ask", "Ask the assistant", "Ask the assistant takes a plain request and plans the steps in the project you pick. We come back to it near the end."),
- ("newproj", "New project", "A new project, fraud-lab, with a quota of 4 GPUs. Services are switched on per project. With bare metal, confidential AI, managed Slurm and workspaces turned off, 9 of the 13 in the plan remain."),
+ ("newproj", "New project", "A new project, fraud-lab, with a quota of 4 GPUs. Services are switched on per project, from the 13 in the plan, more than the 9 the order listed. With bare metal, confidential AI, managed Slurm and workspaces turned off, 9 of the 13 in the plan remain."),
  ("create", "Project home", "Create, and the project opens on its home page, which asks what you want to do."),
  ("journeys", "Journeys", "Journeys are worked out from what already exists in the project. Fine-tune on my data shows 0 of 5 steps done. Upload your data comes first, and the later steps wait for it."),
- ("guide", "Guide", "The Guide panel keeps a next best step and the journey in progress beside every page. From here on, we start with what the projects in the pipeline will need, then each layer that delivers it."),
+ ("guide", "Guide", "The Guide panel keeps a next best step and the journey in progress beside every page. Next, the compute that runs on this capacity."),
 ],
 "f": [
- ("pipeline", "The pipeline", "Chapter F: predictability. Start from what the projects in the pipeline will need. Capacity, Pipeline lists GPU work that is planned but not running yet, across all projects. The evaluation cluster: 8 H100s for platform-lab, committed, at 100 percent. The support-chat expansion: 8 H200s for support-assistant, approved, at 80. Quarterly model retraining: 16 H200s for risk-models, proposed, at 50. And a fraud detection model: 8 H100s, still an idea, at 20."),
+ ("pipeline", "The pipeline", "Chapter 4: the forecast. With the contract's capacity allocated and running, will it cover the pipeline? Capacity, Pipeline lists GPU work that is planned but not running yet, across all projects. The evaluation cluster: 8 H100s for platform-lab, committed, at 100 percent. The support-chat expansion: 8 H200s for support-assistant, approved, at 80. Quarterly model retraining: 16 H200s for risk-models, proposed, at 50. And a fraud detection model: 8 H100s, still an idea, at 20."),
  ("weights", "Weighted by likelihood", "The forecast weights each item by its likelihood. Organisation admins approve ideas and proposals, and commit approved items."),
  ("add", "Add demand", "Project members can add demand. A document scanning batch: 2 H100s from February 2027, for 2 months. Saved, it joins the pipeline as proposed, at 50 percent."),
- ("forecast", "Forecast and shortfall", "The forecast takes a scenario, likely; a horizon, 6 months; and a GPU type, H200. The banner: H200 runs short from January 2027 in Sydney. P50 demand is 32.4 GPUs, P90 34, against a supply of 32 set by the GPU quota. 9 more GPUs are needed at the peak in February, and it is short in 5 of the 6 months."),
+ ("forecast", "Forecast and shortfall", "The forecast takes a scenario, likely; a horizon, 6 months; and a GPU type, H200. The banner: H200 runs short from January 2027 in Sydney. P50 demand is 32.4 GPUs, P90 34, against a supply of 32: the contracted H200 quota, with nothing reserved. 9 more GPUs are needed at the peak in February, and it is short in 5 of the 6 months."),
  ("chart", "Demand against supply", "The chart draws the P50 demand, the band up to P90, the demand from committed items alone, and the supply: reserved capacity plus on-demand headroom within the quota. Short months are shaded, with their labels in red."),
  ("table", "The table", "Show table gives the same numbers. In February, today's run rate of 26 plus 14.4 from the pipeline makes a P50 of 40.4, and a P90 of 50, against a supply of 32: 8.4 short."),
  ("scenario", "Scenarios", "With committed items only, H200 is not short. All ideas adds the fraud model, but that is on H100, so for H200 it reads the same as likely."),
@@ -40,11 +44,11 @@ S = {
  ("reserve", "Reserve, by the rule", "Reserve 8 H200s from January 2027 for 5 months. Why opens the rule, the same one the assistant uses. The forecast puts 29,200 GPU-hours on them: 102,200 dollars on demand, against 81,760 committed for the reservation, which pays off from 23,360 of those hours. So reserving costs less."),
  ("alts", "Alternatives", "The alternatives: rightsize the idle risk-batch cluster, which frees 6 GPUs; or reserve H100 for the evaluation cluster, where Why shows the rule cannot be applied, because the rate card has no reserved H100 price."),
  ("usethis", "Use this", "Use this opens Quotas and reservations with the form filled in: Sydney, H200, 8 GPUs, 5 months, from 1 January 2027, each marked as suggested. Nothing is reserved until someone presses Reserve, and we don't."),
- ("regions", "Regions and sovereignty", "Regions and sovereignty: Sydney and Melbourne are sovereign eligible; Seoul is partner capacity, in preview. A project is made sovereign here, as the assistant does in chapter G."),
+ ("regions", "Regions and sovereignty", "Regions and sovereignty: Sydney and Melbourne are sovereign eligible; Seoul is partner capacity, in preview. A project is made sovereign here, as the assistant does in chapter 9."),
  ("assistant", "Ask the assistant", "The assistant takes the same question: will we have enough H200s for the projects in the pipeline? The pipeline is reviewed and the forecast run, so it is on step 4 of 6, choosing an action, with the forecast's recommendations as its options."),
 ],
 "a2": [
- ("bm", "Bare metal", "Chapter A: compute and bare metal, the first layer that delivers capacity. Bare metal is whole GPU servers on your own network overlay, with hardened images, billed per node-hour from acceptance."),
+ ("bm", "Bare metal", "Chapter 3: compute and bare metal, the first layer on the contracted capacity. Bare metal is whole GPU servers on your own network overlay, with hardened images, billed per node-hour from acceptance."),
  ("order", "Order servers", "We order one H100 node of eight GPUs, called train-pool, with a hardened image. The allocation opens straight away."),
  ("accept", "Signed acceptance", "Billing starts only after acceptance. The acceptance report is signed, and Verify signature confirms it: signature valid."),
  ("instance", "GPU instance", "For smaller work, GPU instances offer whole or fractional GPUs. analysis-gpu takes half an H100, at 2.75 dollars per GPU-hour."),
@@ -57,7 +61,7 @@ S = {
  ("confidential", "Confidential AI", "Confidential AI, GPU enclaves with attestation, is in the plan but shows as not available yet. The console says so rather than pretending."),
 ],
 "b": [
- ("list", "Datasets", "Chapter B: training. In the support-assistant project, Data holds the training datasets. Validation keeps counts and line numbers, never content."),
+ ("list", "Datasets", "Chapter 5: training. In the support-assistant project, Data holds the training datasets. Validation keeps counts and line numbers, never content."),
  ("s3", "Add a dataset", "A dataset can be registered from the project's object storage prefix, or uploaded as a file."),
  ("upload", "Upload", "We upload card-disputes, 64 chats, classified confidential."),
  ("done", "Validated", "Validation reports it ready: 64 training examples."),
@@ -82,7 +86,7 @@ S = {
  ("import", "Import refused", "We try to import a pickle file with a config. The console hashes both files, then refuses the import: the file type and safetensors header checks fail. Only safetensors weights are accepted."),
 ],
 "c": [
- ("library", "Model library", "Chapter C: inference with vLLM and llm-d. The model library holds 32 models: 7 serverless, 20 NIM microservices, 10 open models and 5 of your own."),
+ ("library", "Model library", "Chapter 6: inference with vLLM and llm-d. The model library holds 32 models: 7 serverless, 20 NIM microservices, 10 open models and 5 of your own."),
  ("card", "Model card", "A model card gives the prices, context length, licence, and the ways to serve it: serverless, dedicated, the llm-d shared fleet, or self-managed on bare metal."),
  ("tiers", "Choose a tier", "New deployment. We pick one of our own registered versions, then the tier: serverless, dedicated, shared fleet or bare metal."),
  ("plan", "Plan with speculative decoding", "Dedicated, with speculative decoding through an EAGLE-3 draft head. The plan recommends one H200, tensor parallel 1, one replica, for 2,555 dollars a month at 3.50 dollars per GPU-hour, on the vLLM engine."),
@@ -98,7 +102,7 @@ S = {
  ("endpoints", "Canary and promote", "Endpoints carry the traffic split. support-chat runs a 10 percent canary; Promote moves it to 100 percent stable."),
 ],
 "d": [
- ("serverless", "Serverless models", "Chapter D: tokenisation, serverless tokens and the gateway. Serverless models are shared-pool models, billed per token."),
+ ("serverless", "Serverless models", "Chapter 7: tokenisation, serverless tokens and the gateway. Serverless models are shared-pool models, billed per token."),
  ("reserve", "Reserved throughput", "Reserved throughput holds tokens per minute: here, 5,000 tokens a minute, priced per thousand tokens per minute per hour. The API tabs show how to call it."),
  ("pgkey", "Playground key", "The playground makes a key for this tab only."),
  ("chat", "Chat", "We ask what fees apply to an international transfer. The reply streams, with its time to first token and total time measured on the page. Prompts and replies are not stored."),
@@ -115,7 +119,7 @@ S = {
  ("metering", "Tokens from metering", "On Usage and billing, tokens by model come from the metering adapter and the amounts from the billing adapter. The console does not count tokens or set prices itself."),
 ],
 "e": [
- ("traffic", "Gateway traffic", "Chapter E: insights. Gateway traffic: 116 requests, a cache hit rate of 94.6 percent of prompt tokens, and a 46 millisecond time to first token at the median."),
+ ("traffic", "Gateway traffic", "Chapter 8: insights. Gateway traffic: 116 requests, a cache hit rate of 94.6 percent of prompt tokens, and a 46 millisecond time to first token at the median."),
  ("latency", "Latency and goodput", "Latency and goodput. 91 of 116 requests met their objectives, a goodput of 78.5 percent. Time to first token is 73 milliseconds at p95; inter-token latency is 19 at p95, against an objective of 11."),
  ("slo", "Service-level objectives", "Objectives can be set per key or per tier. We set the priority tier to 500 milliseconds to first token and 30 between tokens. Goodput rises to 79.3 percent, 92 of 116."),
  ("util", "GPU utilisation", "GPU utilisation in risk-models: 16.5 GPUs held, 51.8 percent busy, 6,498 dollars of cost, of which 3,199 is idle."),
@@ -133,7 +137,7 @@ S = {
  ("dc", "Data centre", "The data centre view shows sites, racks, power and alerts. Sync from the DCIM: 3 sites, 17 racks and 64 devices, unchanged."),
 ],
 "g": [
- ("start", "Plan from a request", "The platform assistant, end to end. From Projects, we ask it to onboard risk data into the clusters. It plans six steps, and says where we are: step 1 of 6."),
+ ("start", "Plan from a request", "Chapter 9: the platform assistant, end to end. From Projects, we ask it to onboard risk data into the clusters. It plans six steps, and says where we are: step 1 of 6."),
  ("stepper", "Steps and what is worth knowing", "The list shows each step's status; a step shows its reason when it is opened. Worth knowing lists what the assistant found: a GPU error on risk-train, and a confidential dataset to keep in a sovereign region."),
  ("sov", "Options for step 1", "For step 1, it recommends the sovereign Australian region. Risk is opened on the shared default region to show why not: data could be placed outside the country."),
  ("goto", "Go to step", "Go to step opens the right page, with the suggested choice marked and a draft ready."),
@@ -145,11 +149,11 @@ S = {
  ("safety", "Reads only", "The assistant reads only, and changes nothing until you commit. What you type is not stored or logged. The button keeps your place: step 2 of 6."),
 ],
 "h": [
- ("safety", "Sign-in and safety", "To close: development sign-in exists only in mock mode. Real sign-in is single sign-on."),
+ ("safety", "Sign-in and safety", "To close. We followed the order an organisation works in: plan, sign the contract, set up projects and compute, check the forecast, then train, serve, meter, and ask the assistant. Development sign-in exists only in mock mode; real sign-in is single sign-on."),
  ("simulated", "What is simulated", "Everything you have seen ran against simulated back ends in the browser, with fictitious data. Usage is read through the metering adapter, and amounts through the billing adapter. Thank you for watching."),
 ],
 }
-ORDER = ["plan", "open", "f", "a2", "b", "c", "d", "e", "g", "h"]
+ORDER = ["plan", "contract", "open", "a2", "f", "b", "c", "d", "e", "g", "h"]
 out = [[f"{c}-{a}", t, x, c, a] for c in ORDER for a, t, x in S[c]]
 assert len({s[0] for s in out}) == len(out), "duplicate scene ids"
 json.dump(out, open("scenes.json", "w"), indent=1)

@@ -9,65 +9,23 @@
  [
   "plan-open",
   "Plan your organisation",
-  "Eight decisions to make before the first sign-in: what to decide, who owns it, what to have ready, and where it is done. The page makes no API call and holds no tenant data.",
+  "Eight decisions to make before the first sign-in, each with an owner, what to have ready, and where it is done. The page makes no API call and holds no tenant data.",
   "plan",
   "open"
  ],
  [
-  "plan-s1",
-  "1. Objective and pipeline",
-  "Step 1, objective and pipeline: the first use cases, training or inference, GPU type and count, and start month. The head of AI owns it, with a list of planned projects.",
+  "plan-early",
+  "Steps 1 to 4",
+  "The objective and pipeline, owned by the head of AI. Data and residency, by the data protection officer. Identity and access, by the identity team. Projects, quotas and billing, by finance and the platform lead.",
   "plan",
-  "s1"
+  "early"
  ],
  [
-  "plan-s2",
-  "2. Data and residency",
-  "Step 2, data and residency: the region, sovereign or standard, and the data classes. The data protection officer owns it, with the classification policy.",
+  "plan-late",
+  "Steps 5 to 8",
+  "Capacity, reserved or on demand, by the platform lead. Security and guardrails, by the security officer. Measures of success. And last, the first organisation admin signs in and sets up the projects.",
   "plan",
-  "s2"
- ],
- [
-  "plan-s3",
-  "3. Identity and access",
-  "Step 3, identity and access: your identity provider over SAML or OIDC, MFA, SCIM, and groups for each role. The identity team brings the IdP metadata and group names.",
-  "plan",
-  "s3"
- ],
- [
-  "plan-s4",
-  "4. Projects, quotas and billing",
-  "Step 4: projects, a GPU quota and a budget each, and usage or committed billing. Finance and the platform lead own it, with cost centres and a monthly budget.",
-  "plan",
-  "s4"
- ],
- [
-  "plan-s5",
-  "5. Capacity",
-  "Step 5, capacity: reserved or on demand, the term, and when to raise quotas. The platform lead owns it, from the pipeline in step 1.",
-  "plan",
-  "s5"
- ],
- [
-  "plan-s6",
-  "6. Security and guardrails",
-  "Step 6, security and guardrails: key policies and rate limits, approved models, guardrails, and an audit review owner. The security officer owns it.",
-  "plan",
-  "s6"
- ],
- [
-  "plan-s7",
-  "7. Measures of success",
-  "Step 7, measures of success: latency objectives, goodput, MFU for training, and GPU utilisation and idle cost, with target values per use case.",
-  "plan",
-  "s7"
- ],
- [
-  "plan-s8",
-  "8. Sign in and start",
-  "Step 8: the first organisation admin signs in, creates the projects, enters the pipeline and checks the forecast.",
-  "plan",
-  "s8"
+  "late"
  ],
  [
   "plan-checklist",
@@ -79,14 +37,70 @@
  [
   "plan-back",
   "Back to sign-in",
-  "Sign in returns to the sign-in page, where the console begins.",
+  "Sign in returns to the sign-in page.",
   "plan",
   "back"
  ],
  [
+  "contract-signin",
+  "Sign in as the organisation admin",
+  "Chapter 1: the contract. The organisation admin signs in. Projects says the contract is awaiting sign-off, with a link to review and sign it.",
+  "contract",
+  "signin"
+ ],
+ [
+  "contract-open",
+  "Contract and capacity",
+  "Contract and capacity is the first tab of Capacity, for organisation admins only. The status reads unsigned, awaiting your sign-off, for order ORD-2026-0117.",
+  "contract",
+  "open"
+ ],
+ [
+  "contract-tiles",
+  "Committed, reserved, allocated",
+  "Five tiles. Committed: 72 GPUs, 24 H100 and 32 H200. Reserved: 0. Allocated to projects: 60, across 4 projects. Unallocated: 12, for new projects. And in use, running now: 24.5.",
+  "contract",
+  "tiles"
+ ],
+ [
+  "contract-tables",
+  "By type, region and project",
+  "By GPU type and region, all of it is in au-syd-1: H100 with a quota of 24 and 8.5 in use, H200 with 32 and 16 in use. Per project, the GPU quotas are 8 for my-lab, 24 for platform-lab, 20 for risk-models and 8 for support-assistant.",
+  "contract",
+  "tables"
+ ],
+ [
+  "contract-terms",
+  "Terms of the order",
+  "The terms of the order: 9 services, from GPU instances to Slurm; shared and connected; not sovereign; usage billing. The page shows no prices: amounts come only from the billing platform.",
+  "contract",
+  "terms"
+ ],
+ [
+  "contract-sign",
+  "Accept and sign",
+  "Accept contract asks for confirmation, and Confirm and sign records it: signed by admin@harbourbank.test on 9 December 2026. Billing and the allocation now rest on a signed record.",
+  "contract",
+  "sign"
+ ],
+ [
+  "contract-verify",
+  "Verify the signature",
+  "Verify signature checks the signed record: signature valid.",
+  "contract",
+  "verify"
+ ],
+ [
+  "open-unalloc",
+  "Unallocated GPUs",
+  "Chapter 2: projects. With the contract signed, the banner on Projects is gone. The heading, 12 of 72 GPUs unallocated, links back to the contract.",
+  "open",
+  "unalloc"
+ ],
+ [
   "open-signin",
   "Sign-in and roles",
-  "With those decisions made, we sign in. From here we start from what the projects in the pipeline will need, then show each layer that delivers it. Development sign-in offers one user per role.",
+  "Development sign-in offers one user per role. We sign out, to see what each role gets.",
   "open",
   "signin"
  ],
@@ -107,14 +121,14 @@
  [
   "open-admin",
   "Admin and the organisation quota",
-  "The admin sees every project. The heading reads 12 of 72 GPUs unallocated across the organisation.",
+  "Back as the admin, every project is listed, with its environment, services and clusters.",
   "open",
   "admin"
  ],
  [
   "open-quota",
   "Project GPU quotas",
-  "Each project has its own GPU quota, and together they can never hold more than the organisation's 72.",
+  "Each project has its own GPU quota, and together they can never hold more than the 72 in the contract.",
   "open",
   "quota"
  ],
@@ -128,7 +142,7 @@
  [
   "open-newproj",
   "New project",
-  "A new project, fraud-lab, with a quota of 4 GPUs. Services are switched on per project. With bare metal, confidential AI, managed Slurm and workspaces turned off, 9 of the 13 in the plan remain.",
+  "A new project, fraud-lab, with a quota of 4 GPUs. Services are switched on per project, from the 13 in the plan, more than the 9 the order listed. With bare metal, confidential AI, managed Slurm and workspaces turned off, 9 of the 13 in the plan remain.",
   "open",
   "newproj"
  ],
@@ -149,112 +163,14 @@
  [
   "open-guide",
   "Guide",
-  "The Guide panel keeps a next best step and the journey in progress beside every page. From here on, we start with what the projects in the pipeline will need, then each layer that delivers it.",
+  "The Guide panel keeps a next best step and the journey in progress beside every page. Next, the compute that runs on this capacity.",
   "open",
   "guide"
  ],
  [
-  "f-pipeline",
-  "The pipeline",
-  "Chapter F: predictability. Start from what the projects in the pipeline will need. Capacity, Pipeline lists GPU work that is planned but not running yet, across all projects. The evaluation cluster: 8 H100s for platform-lab, committed, at 100 percent. The support-chat expansion: 8 H200s for support-assistant, approved, at 80. Quarterly model retraining: 16 H200s for risk-models, proposed, at 50. And a fraud detection model: 8 H100s, still an idea, at 20.",
-  "f",
-  "pipeline"
- ],
- [
-  "f-weights",
-  "Weighted by likelihood",
-  "The forecast weights each item by its likelihood. Organisation admins approve ideas and proposals, and commit approved items.",
-  "f",
-  "weights"
- ],
- [
-  "f-add",
-  "Add demand",
-  "Project members can add demand. A document scanning batch: 2 H100s from February 2027, for 2 months. Saved, it joins the pipeline as proposed, at 50 percent.",
-  "f",
-  "add"
- ],
- [
-  "f-forecast",
-  "Forecast and shortfall",
-  "The forecast takes a scenario, likely; a horizon, 6 months; and a GPU type, H200. The banner: H200 runs short from January 2027 in Sydney. P50 demand is 32.4 GPUs, P90 34, against a supply of 32 set by the GPU quota. 9 more GPUs are needed at the peak in February, and it is short in 5 of the 6 months.",
-  "f",
-  "forecast"
- ],
- [
-  "f-chart",
-  "Demand against supply",
-  "The chart draws the P50 demand, the band up to P90, the demand from committed items alone, and the supply: reserved capacity plus on-demand headroom within the quota. Short months are shaded, with their labels in red.",
-  "f",
-  "chart"
- ],
- [
-  "f-table",
-  "The table",
-  "Show table gives the same numbers. In February, today's run rate of 26 plus 14.4 from the pipeline makes a P50 of 40.4, and a P90 of 50, against a supply of 32: 8.4 short.",
-  "f",
-  "table"
- ],
- [
-  "f-scenario",
-  "Scenarios",
-  "With committed items only, H200 is not short. All ideas adds the fraud model, but that is on H100, so for H200 it reads the same as likely.",
-  "f",
-  "scenario"
- ],
- [
-  "f-contrib",
-  "What makes up the demand",
-  "What makes up the demand in January: today's metered run rate, 16 in risk-models and 8 in platform-lab; the support-chat expansion, weighted to 6.4; and support-assistant's own run rate of 2.",
-  "f",
-  "contrib"
- ],
- [
-  "f-quota",
-  "Raise the quota",
-  "Then the recommendations. Raise the H200 quota from 32 to 41, which covers the P50 peak of 40.4. A quota is a limit, not a charge.",
-  "f",
-  "quota"
- ],
- [
-  "f-reserve",
-  "Reserve, by the rule",
-  "Reserve 8 H200s from January 2027 for 5 months. Why opens the rule, the same one the assistant uses. The forecast puts 29,200 GPU-hours on them: 102,200 dollars on demand, against 81,760 committed for the reservation, which pays off from 23,360 of those hours. So reserving costs less.",
-  "f",
-  "reserve"
- ],
- [
-  "f-alts",
-  "Alternatives",
-  "The alternatives: rightsize the idle risk-batch cluster, which frees 6 GPUs; or reserve H100 for the evaluation cluster, where Why shows the rule cannot be applied, because the rate card has no reserved H100 price.",
-  "f",
-  "alts"
- ],
- [
-  "f-usethis",
-  "Use this",
-  "Use this opens Quotas and reservations with the form filled in: Sydney, H200, 8 GPUs, 5 months, from 1 January 2027, each marked as suggested. Nothing is reserved until someone presses Reserve, and we don't.",
-  "f",
-  "usethis"
- ],
- [
-  "f-regions",
-  "Regions and sovereignty",
-  "Regions and sovereignty: Sydney and Melbourne are sovereign eligible; Seoul is partner capacity, in preview. A project is made sovereign here, as the assistant does in chapter G.",
-  "f",
-  "regions"
- ],
- [
-  "f-assistant",
-  "Ask the assistant",
-  "The assistant takes the same question: will we have enough H200s for the projects in the pipeline? The pipeline is reviewed and the forecast run, so it is on step 4 of 6, choosing an action, with the forecast's recommendations as its options.",
-  "f",
-  "assistant"
- ],
- [
   "a2-bm",
   "Bare metal",
-  "Chapter A: compute and bare metal, the first layer that delivers capacity. Bare metal is whole GPU servers on your own network overlay, with hardened images, billed per node-hour from acceptance.",
+  "Chapter 3: compute and bare metal, the first layer on the contracted capacity. Bare metal is whole GPU servers on your own network overlay, with hardened images, billed per node-hour from acceptance.",
   "a2",
   "bm"
  ],
@@ -329,9 +245,107 @@
   "confidential"
  ],
  [
+  "f-pipeline",
+  "The pipeline",
+  "Chapter 4: the forecast. With the contract's capacity allocated and running, will it cover the pipeline? Capacity, Pipeline lists GPU work that is planned but not running yet, across all projects. The evaluation cluster: 8 H100s for platform-lab, committed, at 100 percent. The support-chat expansion: 8 H200s for support-assistant, approved, at 80. Quarterly model retraining: 16 H200s for risk-models, proposed, at 50. And a fraud detection model: 8 H100s, still an idea, at 20.",
+  "f",
+  "pipeline"
+ ],
+ [
+  "f-weights",
+  "Weighted by likelihood",
+  "The forecast weights each item by its likelihood. Organisation admins approve ideas and proposals, and commit approved items.",
+  "f",
+  "weights"
+ ],
+ [
+  "f-add",
+  "Add demand",
+  "Project members can add demand. A document scanning batch: 2 H100s from February 2027, for 2 months. Saved, it joins the pipeline as proposed, at 50 percent.",
+  "f",
+  "add"
+ ],
+ [
+  "f-forecast",
+  "Forecast and shortfall",
+  "The forecast takes a scenario, likely; a horizon, 6 months; and a GPU type, H200. The banner: H200 runs short from January 2027 in Sydney. P50 demand is 32.4 GPUs, P90 34, against a supply of 32: the contracted H200 quota, with nothing reserved. 9 more GPUs are needed at the peak in February, and it is short in 5 of the 6 months.",
+  "f",
+  "forecast"
+ ],
+ [
+  "f-chart",
+  "Demand against supply",
+  "The chart draws the P50 demand, the band up to P90, the demand from committed items alone, and the supply: reserved capacity plus on-demand headroom within the quota. Short months are shaded, with their labels in red.",
+  "f",
+  "chart"
+ ],
+ [
+  "f-table",
+  "The table",
+  "Show table gives the same numbers. In February, today's run rate of 26 plus 14.4 from the pipeline makes a P50 of 40.4, and a P90 of 50, against a supply of 32: 8.4 short.",
+  "f",
+  "table"
+ ],
+ [
+  "f-scenario",
+  "Scenarios",
+  "With committed items only, H200 is not short. All ideas adds the fraud model, but that is on H100, so for H200 it reads the same as likely.",
+  "f",
+  "scenario"
+ ],
+ [
+  "f-contrib",
+  "What makes up the demand",
+  "What makes up the demand in January: today's metered run rate, 16 in risk-models and 8 in platform-lab; the support-chat expansion, weighted to 6.4; and support-assistant's own run rate of 2.",
+  "f",
+  "contrib"
+ ],
+ [
+  "f-quota",
+  "Raise the quota",
+  "Then the recommendations. Raise the H200 quota from 32 to 41, which covers the P50 peak of 40.4. A quota is a limit, not a charge.",
+  "f",
+  "quota"
+ ],
+ [
+  "f-reserve",
+  "Reserve, by the rule",
+  "Reserve 8 H200s from January 2027 for 5 months. Why opens the rule, the same one the assistant uses. The forecast puts 29,200 GPU-hours on them: 102,200 dollars on demand, against 81,760 committed for the reservation, which pays off from 23,360 of those hours. So reserving costs less.",
+  "f",
+  "reserve"
+ ],
+ [
+  "f-alts",
+  "Alternatives",
+  "The alternatives: rightsize the idle risk-batch cluster, which frees 6 GPUs; or reserve H100 for the evaluation cluster, where Why shows the rule cannot be applied, because the rate card has no reserved H100 price.",
+  "f",
+  "alts"
+ ],
+ [
+  "f-usethis",
+  "Use this",
+  "Use this opens Quotas and reservations with the form filled in: Sydney, H200, 8 GPUs, 5 months, from 1 January 2027, each marked as suggested. Nothing is reserved until someone presses Reserve, and we don't.",
+  "f",
+  "usethis"
+ ],
+ [
+  "f-regions",
+  "Regions and sovereignty",
+  "Regions and sovereignty: Sydney and Melbourne are sovereign eligible; Seoul is partner capacity, in preview. A project is made sovereign here, as the assistant does in chapter 9.",
+  "f",
+  "regions"
+ ],
+ [
+  "f-assistant",
+  "Ask the assistant",
+  "The assistant takes the same question: will we have enough H200s for the projects in the pipeline? The pipeline is reviewed and the forecast run, so it is on step 4 of 6, choosing an action, with the forecast's recommendations as its options.",
+  "f",
+  "assistant"
+ ],
+ [
   "b-list",
   "Datasets",
-  "Chapter B: training. In the support-assistant project, Data holds the training datasets. Validation keeps counts and line numbers, never content.",
+  "Chapter 5: training. In the support-assistant project, Data holds the training datasets. Validation keeps counts and line numbers, never content.",
   "b",
   "list"
  ],
@@ -492,7 +506,7 @@
  [
   "c-library",
   "Model library",
-  "Chapter C: inference with vLLM and llm-d. The model library holds 32 models: 7 serverless, 20 NIM microservices, 10 open models and 5 of your own.",
+  "Chapter 6: inference with vLLM and llm-d. The model library holds 32 models: 7 serverless, 20 NIM microservices, 10 open models and 5 of your own.",
   "c",
   "library"
  ],
@@ -590,7 +604,7 @@
  [
   "d-serverless",
   "Serverless models",
-  "Chapter D: tokenisation, serverless tokens and the gateway. Serverless models are shared-pool models, billed per token.",
+  "Chapter 7: tokenisation, serverless tokens and the gateway. Serverless models are shared-pool models, billed per token.",
   "d",
   "serverless"
  ],
@@ -695,7 +709,7 @@
  [
   "e-traffic",
   "Gateway traffic",
-  "Chapter E: insights. Gateway traffic: 116 requests, a cache hit rate of 94.6 percent of prompt tokens, and a 46 millisecond time to first token at the median.",
+  "Chapter 8: insights. Gateway traffic: 116 requests, a cache hit rate of 94.6 percent of prompt tokens, and a 46 millisecond time to first token at the median.",
   "e",
   "traffic"
  ],
@@ -807,7 +821,7 @@
  [
   "g-start",
   "Plan from a request",
-  "The platform assistant, end to end. From Projects, we ask it to onboard risk data into the clusters. It plans six steps, and says where we are: step 1 of 6.",
+  "Chapter 9: the platform assistant, end to end. From Projects, we ask it to onboard risk data into the clusters. It plans six steps, and says where we are: step 1 of 6.",
   "g",
   "start"
  ],
@@ -877,7 +891,7 @@
  [
   "h-safety",
   "Sign-in and safety",
-  "To close: development sign-in exists only in mock mode. Real sign-in is single sign-on.",
+  "To close. We followed the order an organisation works in: plan, sign the contract, set up projects and compute, check the forecast, then train, serve, meter, and ask the assistant. Development sign-in exists only in mock mode; real sign-in is single sign-on.",
   "h",
   "safety"
  ],

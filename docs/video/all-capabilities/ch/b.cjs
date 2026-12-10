@@ -106,6 +106,8 @@ module.exports = (X) => {
       await moveTo(page.getByText("Checkpoint saves take a large share of the run")); await sleep(800);
       // each insight's finding sits behind its Details button
       await click(page.locator('ul[aria-label="Insights"] li', { hasText: "Checkpoint saves take a large share of the run" }).getByRole("button", { name: "Details" }), 700);
+      await click(page.locator('ul[aria-label="Insights"] li', { hasText: "Start-up takes a large share of the run" }).getByRole("button", { name: "Details" }), 600);
+      fact("insights", await text(page.locator('ul[aria-label="Insights"]')));
       await moveTo(page.getByText("Start-up takes a large share of the run"));
     },
     curves: async () => {

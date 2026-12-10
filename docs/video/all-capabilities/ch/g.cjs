@@ -16,6 +16,7 @@ module.exports = (X) => {
   return {
     prep: async () => {
       await page.evaluate(() => window.localStorage.setItem("console.guide", "closed"));
+      await require("./prep.cjs").signContract(X);
       await X.signIn("admin@harbourbank.test");
       const risk = ids["risk-models"];
       const plan = await api("POST", "/v1/assistant/plan", { project_id: risk, intent: "I'm onboarding my risk data into the clusters", page: "" });

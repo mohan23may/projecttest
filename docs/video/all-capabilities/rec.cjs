@@ -56,7 +56,7 @@ const PAD = 0.6;
     if (card) {
       const d = document.createElement("div"); d.id = "demo-card";
       d.style.cssText = "position:fixed;inset:0;z-index:2147483645;display:flex;flex-direction:column;align-items:center;justify-content:center;background:linear-gradient(135deg,#0f172a,#312e81);color:white;font-family:system-ui,sans-serif;transition:opacity .6s ease;pointer-events:none";
-      d.innerHTML = `<div style="font:600 18px system-ui;letter-spacing:.2em;color:#a5b4fc;text-transform:uppercase">${/^[A-Z]$/.test(n) ? "Chapter " + n : n}</div><div style="font:700 52px system-ui;margin-top:14px;text-align:center;max-width:1100px">${title}</div><div style="font:400 17px system-ui;margin-top:22px;color:#c7d2fe">AI Cloud console · all capabilities · simulated back ends</div>`;
+      d.innerHTML = `<div style="font:600 18px system-ui;letter-spacing:.2em;color:#a5b4fc;text-transform:uppercase">${/^([A-Z]|\d+)$/.test(n) ? "Chapter " + n : n}</div><div style="font:700 52px system-ui;margin-top:14px;text-align:center;max-width:1100px">${title}</div><div style="font:400 17px system-ui;margin-top:22px;color:#c7d2fe">AI Cloud console · all capabilities · simulated back ends</div>`;
       document.body.appendChild(d);
     }
   }, [n, title, card]);

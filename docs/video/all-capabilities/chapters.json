@@ -3,40 +3,44 @@
   "n": "Planning",
   "title": "How an organisation plans before it signs in"
  },
+ "contract": {
+  "n": "1",
+  "title": "Contract sign-off and allocated capacity"
+ },
  "open": {
-  "n": "Opening",
-  "title": "Sign-in, roles and projects"
+  "n": "2",
+  "title": "Projects, roles and quotas"
  },
  "a2": {
-  "n": "A",
+  "n": "3",
   "title": "Compute and bare metal"
  },
+ "f": {
+  "n": "4",
+  "title": "Forecast: pipeline, demand and supply"
+ },
  "b": {
-  "n": "B",
+  "n": "5",
   "title": "Training (LLMOps)"
  },
  "c": {
-  "n": "C",
+  "n": "6",
   "title": "Inference with vLLM and llm-d"
  },
  "d": {
-  "n": "D",
+  "n": "7",
   "title": "Tokenisation: serverless tokens and the gateway"
  },
  "e": {
-  "n": "E",
+  "n": "8",
   "title": "Insights"
  },
  "g": {
-  "n": "G",
+  "n": "9",
   "title": "The platform assistant, end to end"
  },
  "h": {
-  "n": "H",
+  "n": "10",
   "title": "Close: safety model and what is simulated"
- },
- "f": {
-  "n": "F",
-  "title": "Predictability: pipeline, forecast and supply"
  }
 }

@@ -1,9 +1,23 @@
 module.exports = (X) => {
   const { page, click, moveTo, moveXY, sleep, settle, signIn, need, fact, text, type, scrollTo, mScroll, top } = X;
-  const signOut = async () => { await click(page.getByRole("button", { name: "Account" })); await click(page.getByRole("menuitem", { name: "Sign out" }), 600); };
+  const signOut = async () => {
+    const plain = page.getByRole("button", { name: "Sign out", exact: true });
+    if (await plain.isVisible().catch(() => false)) { await click(plain, 600); return; }
+    await click(page.getByRole("button", { name: "Account" })); await click(page.getByRole("menuitem", { name: "Sign out" }), 600);
+  };
   const nav = page.getByRole("navigation", { name: "Console" });
   return {
+    prep: async () => { await require("./prep.cjs")(X, "/projects"); },
+    unalloc: async () => {
+      const u = page.locator('[data-testid="projects-unallocated"]').first();
+      fact("unalloc", await text(u));
+      fact("banner", await page.locator('[data-testid="projects-contract-banner"]').count());
+      fact("href", await u.getAttribute("href"));
+      await moveTo(page.getByRole("heading", { name: /projects/i }).first()); await sleep(1500);
+      await moveTo(u);
+    },
     signin: async () => {
+      await signOut();
       await moveTo(page.getByText("admin@harbourbank.test", { exact: true })); await sleep(1500);
       await moveTo(page.getByText("dev@harbourbank.test", { exact: true })); await sleep(1200);
       await moveTo(page.getByText("app@harbourbank.test", { exact: true })); await sleep(1200);

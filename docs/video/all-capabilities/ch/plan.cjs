@@ -5,14 +5,14 @@ module.exports = (X) => {
   const tid = (t) => page.locator(`[data-testid="${t}"]`).first();
   const TITLES = ["Objective and pipeline", "Data and residency", "Identity and access", "Projects, quotas and billing",
     "Capacity", "Security and guardrails", "Measures of success", "Sign in and start"];
-  const stepScene = (n) => async () => {
-    const s = tid(`plan-step-${n}`);
-    await scrollTo(s, 110, 700);
-    fact(`step${n}`, await text(s));
-    await moveTo(s.getByText(TITLES[n - 1], { exact: true })); await sleep(2200);
-    await moveTo(s.getByText("Owner", { exact: true })); await sleep(1800);
-    await moveTo(s.getByText("Have ready", { exact: true })); await sleep(1800);
-    await moveTo(s.getByText("Where", { exact: true }));
+  const steps = (from, to) => async () => {
+    for (let n = from; n <= to; n++) {
+      const s = tid(`plan-step-${n}`);
+      if (n === from) await scrollTo(s, 110, 700); else await scrollTo(s, 260, 500);
+      fact(`step${n}`, await text(s));
+      await moveTo(s.getByText(TITLES[n - 1], { exact: true })); await sleep(700);
+      await moveTo(s.getByText("Owner", { exact: true })); await sleep(700);
+    }
   };
   return {
     prep: async () => {
@@ -32,8 +32,7 @@ module.exports = (X) => {
       await moveTo(tid("plan-title")); await sleep(2000);
       await moveTo(page.getByText("Eight decisions to make before the first sign-in."));
     },
-    s1: stepScene(1), s2: stepScene(2), s3: stepScene(3), s4: stepScene(4),
-    s5: stepScene(5), s6: stepScene(6), s7: stepScene(7), s8: stepScene(8),
+    early: steps(1, 4), late: steps(5, 8),
     checklist: async () => {
       const c = tid("plan-checklist");
       await scrollTo(c, 300, 800);

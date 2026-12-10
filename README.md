@@ -38,14 +38,14 @@ the in-browser build with its simulated back ends.
 risk data onboarding on risk-models: the plan, options with cost, risk and sources, a pre-filled form, the person's
 commit, and the safety model.
 
-**All capabilities video:** `docs/video/all-capabilities.mp4` (about 22 minutes, narrated; script, chapters with
+**All capabilities video:** `docs/video/all-capabilities.mp4` (about 23 minutes, narrated; script, chapters with
 timestamps, set-up, checks and what is not shown in `docs/video/all-capabilities.md`; harness in
-`docs/video/all-capabilities/`) walks every capability of the console step by step, in chapters: planning (the public
-Plan your organisation page, its eight decisions and the ready-to-start checklist, before anyone signs in); the opening
-(sign-in, roles, projects); F predictability (the pipeline, the forecast against supply with its shortfall, and the
-recommendations: raise the quota, reserve by the rule, rightsize); A compute and bare metal; B training; C inference
-with vLLM and llm-d; D tokens and the gateway; E insights; G the platform assistant; and H the close. It was recorded on
-the restyled console, in-browser build with its simulated back ends.
+`docs/video/all-capabilities/`) walks every capability of the console step by step, in the order an organisation works:
+planning (the public Plan your organisation page, before anyone signs in); 1 contract sign-off and the allocated GPU
+capacity (committed, reserved, allocated, unallocated, in use; accept, sign and verify); 2 projects, roles and quotas;
+3 compute and bare metal; 4 the forecast (the pipeline against the contracted supply, with its recommendations); 5
+training; 6 inference with vLLM and llm-d; 7 tokens and the gateway; 8 insights; 9 the platform assistant; and 10 the
+close. It was recorded on the in-browser build with its simulated back ends.
 
 Earlier versions: `docs/video/training-inference-cloud.mp4` (narrated, training, the inference platform and the
 virtual cloud; script in `docs/video/training-inference-cloud.md`), `docs/video/journey-demo.mp4` (narrated, the
