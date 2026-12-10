@@ -23,7 +23,8 @@ module.exports = (X) => {
       await moveTo(row("Fraud detection model").getByText(/idea/));
     },
     weights: async () => {
-      await moveTo(page.getByText(/The forecast weights each item by its likelihood/)); await sleep(2500);
+      await click(page.getByRole("button", { name: "About the pipeline" }), 300);
+      await moveTo(page.getByRole("tooltip").getByText(/The forecast weights each item by its likelihood/)); await sleep(2500);
       await moveTo(row("support-chat expansion").getByRole("button", { name: "Commit" }));
     },
     add: async () => {
@@ -86,12 +87,15 @@ module.exports = (X) => {
     quota: async () => {
       const r = tid("forecast-rec-raise-quota-h200");
       await scrollTo(r, 90, 900);
-      fact("quota", await text(r));
       await moveTo(r.getByText(/^Raise the H200 quota/)); await sleep(1500);
+      // the rest of the why (and the assumptions) sit behind the card's Why button
+      await click(r.getByRole("button", { name: "Why", exact: true }), 300);
+      fact("quota", await text(r));
       await moveTo(r.getByText(/A quota is a limit, not a charge/).first());
     },
     reserve: async () => {
       const r = tid("forecast-rec-reserve-h200");
+      await click(r.getByRole("button", { name: "Why", exact: true }), 300);
       fact("reserve", await text(r));
       await need("102,200.00 USD on demand against 81,760.00 USD committed", "pays off from 23,360 of them");
       await moveTo(r.getByText(/^Reserve 8 x H200/)); await sleep(1500);
@@ -100,6 +104,7 @@ module.exports = (X) => {
     },
     alts: async () => {
       const a = tid("forecast-rec-release-idle-h200"), b = tid("forecast-rec-reserve-h100");
+      await click(b.getByRole("button", { name: "Why", exact: true }), 300);
       fact("alts", (await text(a)) + " || " + (await text(b)));
       await moveTo(a.getByText(/rightsize frees 6/)); await sleep(2500);
       await moveTo(b.getByText(/no reserved H100 price/).first());

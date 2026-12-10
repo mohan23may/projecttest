@@ -74,7 +74,9 @@ module.exports = (X) => {
       fact("estimate", await text(page.locator("main")).then((t) => t.slice(t.indexOf("Estimate and launch"))));
       await moveTo(page.getByText("Estimated cost")); await sleep(2000);
       await moveTo(page.getByText("gpu.H200.training")); await sleep(1500);
-      await moveTo(page.getByText(/Prices come from the billing rate card/));
+      // the rate-card note sits behind the info button beside "Rate card prices"
+      await click(page.getByRole("button", { name: "About estimated cost" }), 300);
+      await moveTo(page.getByRole("tooltip").getByText(/Prices come from the billing rate card/));
     },
     launch: async () => {
       await scrollTo(page.locator("#ft-out"), 300);
@@ -94,8 +96,11 @@ module.exports = (X) => {
       await moveTo(page.getByText("Where the time went"));
     },
     footnote: async () => {
-      await moveTo(page.getByText(/^Wall time from submission/)); await sleep(2500);
-      await scrollTo(page.getByText(/^MFU = /), 600);
+      await click(page.getByRole("button", { name: "About where the time went" }), 300);
+      await moveTo(page.getByRole("tooltip").getByText(/^Wall time from submission/)); await sleep(2500);
+      // the MFU formula sits behind the "Formula" disclosure under the insights
+      await scrollTo(page.getByRole("button", { name: "Formula" }), 600);
+      await click(page.getByRole("button", { name: "Formula" }), 300);
       await moveTo(page.getByText(/^MFU = /)); await sleep(2500);
       await scrollTo(page.getByText("Insights", { exact: true }), 100);
       await moveTo(page.getByText("Checkpoint saves take a large share of the run")); await sleep(1500);

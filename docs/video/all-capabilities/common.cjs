@@ -18,7 +18,7 @@ async function setup(opts = {}) {
     crypto.randomUUID = () => { const b = new Uint8Array(16); crypto.getRandomValues(b); b[6] = (b[6] & 15) | 64; b[8] = (b[8] & 63) | 128; const h = [...b].map((x) => x.toString(16).padStart(2, "0")).join(""); return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`; };
   });
   await page.clock.setFixedTime(T0);
-  await page.goto("http://127.0.0.1:8790/index.html");
+  await page.goto(`${process.env.CONSOLE_URL ?? "http://127.0.0.1:8790"}/index.html`);
   await page.getByText("admin@harbourbank.test", { exact: true }).waitFor({ timeout: 20000 });
   const api = (method, url, body, who) => page.evaluate(async ([m, u, bd, a, au]) => {
     const r = await fetch(a + u, { method: m, headers: { ...au, "content-type": "application/json" }, body: bd ? JSON.stringify(bd) : undefined });

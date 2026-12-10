@@ -35,6 +35,9 @@ module.exports = (X) => {
       await pScroll(step(/Hold the GPU capacity/), 140, 1000);
       await moveTo(step(/Choose the cluster and scheduler/)); await sleep(3000);
       await pScroll(panel.getByRole("heading", { name: "Worth knowing" }), 160, 1000);
+      // the panel shows the top three insights; the rest sit behind "Show N more"
+      const more = panel.getByRole("button", { name: /^Show \d+ more$/ });
+      if (await more.count()) await click(more, 300);
       await moveTo(panel.getByText(/risk-train: 1 Xid/)); await sleep(2000);
       await moveTo(panel.getByText(/is classified confidential: keep/));
     },
@@ -43,6 +46,8 @@ module.exports = (X) => {
       await moveTo(option(/Sovereign Australian region/).getByText("Recommended")); await sleep(2500);
       await moveTo(option(/Sovereign Australian region/).getByText(/no uplift/)); await sleep(2500);
       await pScroll(option(/Shared default region/), 300, 900);
+      // the risk text sits behind the card's Risk button
+      await click(option(/Shared default region/).getByRole("button", { name: "Risk", exact: true }), 300);
       await moveTo(option(/Shared default region/).getByText(/could be placed outside/));
     },
     goto: async () => {
@@ -63,6 +68,8 @@ module.exports = (X) => {
       const h2 = option(/On-demand H200/);
       await pScroll(h2, 110, 1000);
       await moveTo(h2.getByText("Recommended")); await sleep(1000);
+      // the rest of the why and the cost basis sit behind the card's Why button
+      await click(h2.getByRole("button", { name: "Why", exact: true }), 300);
       await moveTo(h2.getByText(/Rule: reserve/)); await sleep(4500);
       await pScroll(h2.getByText(/USD for 3 months at your use/).first(), 330, 900);
       await moveTo(h2.getByText(/USD for 3 months at your use/).first()); await sleep(3000);
