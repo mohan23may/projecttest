@@ -9,7 +9,7 @@ import { Analytics, CacheStats, GatewayOverview, pct } from "@/lib/gateway";
 import { notBuilt } from "@/lib/deploy";
 import { useProject } from "@/lib/project";
 import { useLoad } from "@/lib/useLoad";
-import { EmptyState, ErrorBox, InfoTip, Kpi, Loading, Panel, Segmented } from "@/components/ui";
+import { Disclosure, EmptyState, ErrorBox, InfoTip, Kpi, Loading, Panel, Segmented } from "@/components/ui";
 import { Icon } from "@/components/icons";
 
 export default function Caching() {
@@ -39,8 +39,8 @@ export default function Caching() {
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2 text-sm text-muted"><p>Repeated prompt prefixes are served from cache and billed as cached input.</p>
-          <InfoTip label="About caching">When a request starts with a prefix the engine has already processed (a system prompt, a document, earlier turns), the engine reuses its KV cache. Those tokens skip prefill, arrive faster, and are billed as cached input.</InfoTip></div>
+        <div className="flex items-center gap-2 text-sm text-muted"><p>Prompt caching</p>
+          <InfoTip label="About caching">Repeated prompt prefixes are served from cache and billed as cached input. When a request starts with a prefix the engine has already processed (a system prompt, a document, earlier turns), the engine reuses its KV cache. Those tokens skip prefill, arrive faster, and are billed as cached input.</InfoTip></div>
         <Segmented label="Time window" value={win} onChange={setWin} options={[{ key: "7", label: "7 days" }, { key: "30", label: "30 days" }]} />
       </div>
       <ErrorBox error={stats.error} />
@@ -70,22 +70,22 @@ export default function Caching() {
         </Panel>
         <div className="space-y-4">
           <Panel title="What cached tokens cost" padded={false} description="Published serverless prices per 1M tokens.">
-            <table className="w-full text-left text-sm">
-              <thead className="text-xs text-muted"><tr className="border-b border-line"><th className="px-5 py-2 font-medium">Model</th>
-                <th className="px-3 py-2 text-right font-medium">Input</th><th className="px-5 py-2 text-right font-medium">Cached</th></tr></thead>
+            <table className="w-full table-fixed text-left text-sm">
+              <thead className="text-xs text-muted"><tr className="border-b border-line"><th className="px-4 py-2 font-medium">Model</th>
+                <th className="w-24 px-3 py-2 text-right font-medium">Input</th><th className="w-24 px-4 py-2 text-right font-medium">Cached</th></tr></thead>
               <tbody>{(models.data?.items ?? []).filter((m) => m.type === "chat").map((m) => (
-                <tr key={m.model} className="border-b border-line last:border-0"><td className="truncate px-5 py-2 font-mono text-xs text-ink">{m.model}</td>
+                <tr key={m.model} className="border-b border-line last:border-0"><td className="truncate px-4 py-2 font-mono text-xs text-ink" title={m.model}>{m.model}</td>
                   <td className="px-3 py-2 text-right tabular">{money(m.prices_per_million_tokens.input)}</td>
-                  <td className="px-5 py-2 text-right font-medium text-ink tabular">{money(m.prices_per_million_tokens.cached_input)}</td></tr>))}</tbody>
+                  <td className="px-4 py-2 text-right font-medium text-ink tabular">{money(m.prices_per_million_tokens.cached_input)}</td></tr>))}</tbody>
             </table>
           </Panel>
-          <Panel title="Get more cache hits">
+          <Disclosure summary="Get more cache hits">
             <ul className="space-y-3 text-sm text-body">
               {["Put what stays the same first: system prompt, tools, documents, then the question.", "Keep the shared prefix byte-for-byte identical across requests.",
                 "On a shared llm-d fleet the endpoint picker sends a request to the replica that already holds its prefix."].map((t) => (
                 <li key={t} className="flex gap-2"><Icon name="check" size={15} className="mt-1 shrink-0 text-ok" />{t}</li>))}
             </ul>
-          </Panel>
+          </Disclosure>
         </div>
       </div>
     </div>

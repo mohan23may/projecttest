@@ -9,7 +9,7 @@ import { compact, money, num, when } from "@/lib/format";
 import { CompareRow, Insight, METHOD_SHORT, OBJECTIVE_SHORT, TrainingMeasures, duration } from "@/lib/finetune";
 import { useLoad } from "@/lib/useLoad";
 import { BarList, SERIES } from "@/components/ColumnChart";
-import { Badge, Card, Disclosure, DisclosureButton, Empty, ErrorBox, Kpi, Loading, Note, Panel, splitFirst, Table } from "@/components/ui";
+import { Badge, Card, Disclosure, DisclosureButton, Empty, ErrorBox, Kpi, Loading, Note, Panel, Table } from "@/components/ui";
 
 const pct = (v: number | null | undefined, d = 0) => v === null || v === undefined ? "–" : `${(v * 100).toFixed(d)}%`;
 const n1 = (v: number | null | undefined) => v === null || v === undefined ? "–" : compact(v);
@@ -35,7 +35,7 @@ export function MeasuresView({ m, method, objective }: { m: TrainingMeasures | n
             {!m.gpu.peak_verified && <span title={m.gpu.peak_source ?? undefined}> (peak unverified)</span>}</> : `No peak on file for ${m.gpu.type}`} />
         <Kpi label="Goodput" value={pct(g.value)} note={`${duration(g.productive_s)} of ${duration(g.wall_s)} productive`} />
         <Kpi label="Time to finish" value={m.state === "running" ? duration(m.eta.seconds) : m.state === "queued" ? "Queued" : "Done"}
-          note={`${num(t.steps)} of ${num(t.total_steps)} steps · ${compact(t.trained_tokens)} tokens`} />
+          note={<span title={`${num(t.steps)} of ${num(t.total_steps)} steps`}>{compact(t.trained_tokens)} tokens trained</span>} />
       </div>
       <div className="grid gap-4 lg:grid-cols-3">
         <Panel title="Where the time went" description="Wall time from submission. Goodput is the productive share.">
@@ -53,10 +53,7 @@ export function MeasuresView({ m, method, objective }: { m: TrainingMeasures | n
         </Panel>
         <Panel title="Cost" description="Amounts come from the billing rate card.">
           <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-sm">
-            <dt className="text-muted">So far</dt><dd className="tabular text-right">{money(c.so_far, cur)}</dd>
-            <dt className="text-muted">GPU-hours</dt><dd className="tabular text-right">{c.gpu_hours === null ? "–" : num(c.gpu_hours, 2)}</dd>
-            <dt className="text-muted">Per 1M training tokens</dt><dd className="tabular text-right">{money(c.per_million_training_tokens, cur)}</dd>
-            <dt className="text-muted">Estimate at launch</dt><dd className="tabular text-right">{money(c.estimate_total, cur)}</dd>
+            <dt className="text-muted">Per 1M training tokens</dt><dd className="tabular text-right" title={`So far ${money(c.so_far, cur)} for ${c.gpu_hours === null ? "–" : num(c.gpu_hours, 2)} GPU-hours; estimate at launch ${money(c.estimate_total, cur)}`}>{money(c.per_million_training_tokens, cur)}</dd>
           </dl>
         </Panel>
       </div>
@@ -70,16 +67,14 @@ export function MeasuresView({ m, method, objective }: { m: TrainingMeasures | n
   );
 }
 
-// An insight: its title, the first sentence of the finding, and the rest behind Details. The text is the API's.
+// An insight: its title, with the finding behind Details. The text is the API's.
 function InsightText({ title, detail }: { title: string; detail: string }) {
-  const [head, rest] = splitFirst(detail);
   const [open, setOpen] = useState(false);
   const id = useId();
   return (
     <div className="min-w-0 flex-1">
-      <p className="text-sm font-medium text-ink">{title}</p>
-      <p className="text-sm text-muted">{head}{rest && <> <DisclosureButton open={open} controls={id} onClick={() => setOpen(!open)}>Details</DisclosureButton></>}</p>
-      {rest && <p id={id} hidden={!open} className="mt-1 text-sm text-muted">{rest}</p>}
+      <p className="text-sm font-medium text-ink">{title}{detail && <> <DisclosureButton open={open} controls={id} onClick={() => setOpen(!open)}>Details</DisclosureButton></>}</p>
+      {detail && <p id={id} hidden={!open} className="mt-1 text-sm text-muted">{detail}</p>}
     </div>
   );
 }
@@ -103,7 +98,7 @@ function TimeBar({ g }: { g: TrainingMeasures["goodput"] }) {
         {parts.filter((p) => p.v > 0).map((p) => <span key={p.k} title={`${p.k}: ${duration(p.v)}`} style={{ width: `${(p.v / n) * 100}%`, background: p.c }} />)}
       </div>
       <figcaption className="mt-3 grid grid-cols-2 gap-x-4 gap-y-1 text-xs text-muted">
-        {parts.map((p) => <span key={p.k} className="flex items-center gap-2"><span aria-hidden className="h-2 w-2 shrink-0 rounded-sm" style={{ background: p.c }} />
+        {parts.filter((p, i) => i === 0 || p.v >= 0.5).map((p) => <span key={p.k} className="flex items-center gap-2"><span aria-hidden className="h-2 w-2 shrink-0 rounded-sm" style={{ background: p.c }} />
           <span className="truncate">{p.k}</span><span className="tabular ml-auto text-ink">{duration(p.v)}</span></span>)}
       </figcaption>
     </figure>
@@ -126,7 +121,7 @@ export function Insights({ items }: { items: Insight[] }) {
           <li key={i.code} className="flex flex-col gap-1 px-4 py-3 sm:flex-row sm:items-start sm:gap-4">
             <div className="w-20 shrink-0"><Badge value={i.severity} tone={i.severity === "warn" ? "warn" : "info"} label={i.severity === "warn" ? "Act on" : "Note"} /></div>
             <InsightText title={i.title} detail={i.detail} />
-            <p className="shrink-0 text-xs text-muted sm:text-right">{i.measure.label}<br />
+            <p className="shrink-0 text-xs text-muted sm:text-right" title={i.measure.label}><span className="sr-only">{i.measure.label}: </span>
               <span className="tabular text-sm text-ink">{fmtValue(i.measure.value, i.measure.unit)}</span> {i.threshold.op} {fmtValue(i.threshold.value, i.measure.unit)}</p>
           </li>
         ))}

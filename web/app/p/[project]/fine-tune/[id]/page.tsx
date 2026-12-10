@@ -56,7 +56,7 @@ function FineTuneView() {
   const title = `${f.output_model_name ?? "Fine-tune"} · ${OBJECTIVE_SHORT[f.objective] ?? f.objective} ${METHOD_SHORT[f.method] ?? f.method}`;
   return (
     <>
-      <PageHeader title={title} subtitle={<>From {f.base_model} · started {when(f.created_at)} by {f.created_by}</>}
+      <PageHeader title={title} subtitle={<span title={`Started by ${f.created_by}`}>From {f.base_model} · {when(f.created_at)}</span>}
         actions={<div className="flex gap-2">
           <LinkButton href={`/p/${project.id}/fine-tune?tab=fine-tunes`} variant="secondary">All fine-tunes</LinkButton>
           {canCreate && ACTIVE_JOB.includes(job.status) && <Button variant="danger" disabled={act.busy} onClick={() => act.run(() => api(`${B}/cancel${q}`, send("POST")))}>Cancel</Button>}
@@ -67,9 +67,9 @@ function FineTuneView() {
       {job.message && ["failed", "cancelled"].includes(job.status) && <Note tone="warn">{job.message}</Note>}
 
       <div className="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <Kpi label="Status" value={<Badge value={f.status} />} note={`Training job ${job.status}`} />
+        <Kpi label="Status" value={<span title={`Training job ${job.status}`}><Badge value={f.status} /></span>} />
         <Kpi label="Progress" value={f.progress.percent === null ? "–" : `${num(f.progress.percent, 0)}%`} note={`${num(f.progress.step)} of ${num(f.progress.total_steps)} steps`}>
-          {f.progress.percent !== null && <div className="mt-2"><Progress value={f.progress.percent} label="Training progress" /></div>}
+          {f.progress.percent !== null && <div className="mt-2"><Progress value={f.progress.percent} label="Training progress" hideLabel /></div>}
         </Kpi>
         <Kpi label="GPU cost so far" value={money(f.cost.amount, f.cost.currency)}
           note={`${num(f.cost.gpu_hours, 2)} GPU-hours`}>{spec && <p className="mt-1 text-xs text-muted">Estimate {money(spec.estimate.total, spec.estimate.currency)}</p>}</Kpi>

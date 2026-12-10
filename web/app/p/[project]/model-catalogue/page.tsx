@@ -112,8 +112,7 @@ function Library() {
           </select>
         </div>
       </div>
-      <div className="mb-5 flex flex-wrap items-center gap-2">
-        <span className="mr-1 text-xs font-medium text-muted">Task</span>
+      <div className="mb-5 flex flex-wrap items-center gap-2" role="group" aria-label="Task">
         {["all", ...tasks].map((t) => (
           <button key={t} type="button" onClick={() => setTask(t)} aria-pressed={task === t}
             className={`h-7 rounded-md px-3 text-xs font-medium transition-colors ${task === t ? "bg-ink text-white" : "bg-white text-muted ring-1 ring-line hover:text-ink"}`}>
@@ -127,7 +126,7 @@ function Library() {
           secondary={<LinkButton variant="ghost" href={`/p/${project.id}/journey/trained-model`}>I have a trained model</LinkButton>} />
           : <EmptyState icon="search" title="No models match" text="Try another source or task, or a shorter search." />
       ) : (
-        <div className="grid gap-4 [grid-template-columns:repeat(auto-fill,minmax(260px,1fr))]">
+        <div className="grid gap-4 [grid-template-columns:repeat(auto-fill,minmax(300px,1fr))]">
           {shown.map((c) => <ModelCard key={c.key} c={c} onOpen={() => setOpen(c)} />)}
         </div>
       )}
@@ -136,10 +135,10 @@ function Library() {
   );
 }
 
+// A neutral mark: the publisher's name is written beside it, so the mark carries no text of its own.
 function Logo({ publisher, size = 40 }: { publisher: string; size?: number }) {
-  const p = pub(publisher);
-  return <span className="grid shrink-0 place-items-center rounded-md bg-slate-100 text-xs font-semibold uppercase text-slate-700" style={{ width: size, height: size }}>
-    {p.label.replace(/[^A-Za-z]/g, "").slice(0, 2)}</span>;
+  return <span aria-hidden className="grid shrink-0 place-items-center rounded-md bg-slate-100 text-slate-500" style={{ width: size, height: size }}
+    data-publisher={pub(publisher).label}><Icon name={publisher === "yours" ? "registry" : "catalogue"} size={Math.round(size / 2)} /></span>;
 }
 
 function ModelCard({ c, onOpen }: { c: Card; onOpen: () => void }) {
@@ -148,7 +147,7 @@ function ModelCard({ c, onOpen }: { c: Card; onOpen: () => void }) {
   const specs = [TASKS[c.task] ?? c.task, c.size, c.contextK ? `${c.contextK}K context` : null].filter(Boolean);
   return (
     <article className="group flex flex-col rounded-lg border border-line bg-white transition-colors hover:border-slate-300">
-      <button type="button" onClick={onOpen} className="flex flex-1 flex-col p-4 text-left">
+      <button type="button" onClick={onOpen} title={c.description} className="flex flex-1 flex-col p-4 text-left">
         <div className="flex items-start gap-3">
           <Logo publisher={c.publisher} size={32} />
           <div className="min-w-0 flex-1">
@@ -156,18 +155,13 @@ function ModelCard({ c, onOpen }: { c: Card; onOpen: () => void }) {
             <p className="truncate text-xs text-muted">{pub(c.publisher).label}{c.stage ? ` · ${c.stage}` : ""}</p>
           </div>
         </div>
-        <p className="mt-3 truncate text-xs text-body">{specs.join(" · ")}</p>
-        <p className="mt-1 truncate text-xs text-muted" title={c.description}>{c.description}</p>
-        <div className="mt-3 flex flex-wrap items-center gap-1">
-          {badges.slice(0, 3).map((l) => <Tag key={l}>{l}</Tag>)}
-          {badges.length > 3 && <span className="text-2xs text-muted" title={badges.slice(3).join(", ")}>+{badges.length - 3}</span>}
-        </div>
+        <p className="mt-3 truncate text-xs text-body" title={badges.join(", ")}>{specs.join(" · ")}</p>
       </button>
       <div className="flex items-center justify-between gap-2 border-t border-line px-4 py-2">
         {c.price ? <div className="min-w-0 text-xs leading-4"><span className="font-semibold text-ink tabular">{perM(c.price.input)}</span>
           {c.price.output > 0 ? <><span className="text-muted"> in · </span><span className="font-semibold text-ink tabular">{perM(c.price.output)}</span><span className="text-muted"> out /1M</span></>
             : <span className="text-muted"> per 1M tokens</span>}</div>
-          : <span className="text-xs text-muted">{c.yours ? (c.tryModel ? "Deployed" : "Not deployed") : "Dedicated GPUs, per GPU-hour"}</span>}
+          : c.yours ? (c.tryModel ? <Badge value="deployed" tone="ok" label="Deployed" /> : <span />) : <span className="text-xs text-muted">Dedicated GPUs, per GPU-hour</span>}
         <div className="flex shrink-0 gap-2">
           {c.tryModel && <LinkButton href={`/p/${project.id}/playground?model=${encodeURIComponent(c.tryModel)}`} variant="secondary">Try</LinkButton>}
           {c.deploySource && <LinkButton href={deployHref(project.id, c.deploySource)} variant={c.tryModel ? "ghost" : "secondary"}>Deploy</LinkButton>}

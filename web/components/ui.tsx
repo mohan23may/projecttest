@@ -426,7 +426,7 @@ export function Suggested({ text = "Suggested by assistant" }: { text?: string }
   );
 }
 
-export function Progress({ value, label }: { value: number; label: string }) {
+export function Progress({ value, label, hideLabel }: { value: number; label: string; hideLabel?: boolean }) {
   const pct = Math.max(0, Math.min(100, value));
   return (
     <div>
@@ -434,7 +434,7 @@ export function Progress({ value, label }: { value: number; label: string }) {
         aria-valuemin={0} aria-valuemax={100}>
         <div className="h-full rounded-full bg-mark transition-[width]" style={{ width: `${pct}%` }} />
       </div>
-      <p className="mt-1 text-xs text-muted tabular">{label}</p>
+      {!hideLabel && <p className="mt-1 text-xs text-muted tabular">{label}</p>}
     </div>
   );
 }

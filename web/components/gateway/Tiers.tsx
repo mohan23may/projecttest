@@ -9,7 +9,7 @@ import { Analytics, GatewayOverview, TIER_INFO } from "@/lib/gateway";
 import { send, ServerlessModel, ThroughputReservation } from "@/lib/platform";
 import { useProject } from "@/lib/project";
 import { useLoad } from "@/lib/useLoad";
-import { Badge, Button, CodeBlock, EmptyState, ErrorBox, Field, inputCls, Loading, Panel, Segmented, SideSheet, Table } from "@/components/ui";
+import { Badge, Button, CodeBlock, EmptyState, ErrorBox, Field, InfoTip, inputCls, Loading, Panel, Segmented, SideSheet, Table } from "@/components/ui";
 import { Icon } from "@/components/icons";
 
 const perM = (v: number) => `USD ${v < 0.1 ? v.toFixed(3).replace(/0$/, "") : v.toFixed(2)}`;
@@ -40,7 +40,7 @@ export default function Tiers() {
   return (
     <div className="space-y-6">
       <Panel title="Service classes" description="Under load, lower classes are shed first, so priority traffic keeps its latency."
-        actions={m && <label className="flex items-center gap-2 text-xs text-muted">Prices for
+        actions={m && <label className="flex items-center gap-2 text-xs text-muted"><span className="sr-only">Prices for</span>
           <select aria-label="Model for prices" className="h-8 rounded-md border border-line bg-white px-2 text-xs text-ink" value={m.model} onChange={(e) => setModel(e.target.value)}>
             {chat.map((x) => <option key={x.model}>{x.model}</option>)}</select></label>}>
         <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
@@ -48,20 +48,19 @@ export default function Tiers() {
             const info = TIER_INFO[t.tier] ?? { title: t.tier, what: "", when: "" };
             const mult = Number(t.price_multiplier);
             const share = traffic(t.tier) / total;
+            const shed = i === 0 ? "Shed first" : i === tiers.length - 1 ? "Shed last" : `Shed ${["", "second", "third"][i]}`;
             return (
-              <div key={t.tier} className={`relative flex flex-col rounded-lg border p-4 ${t.tier === "priority" ? "border-accent/50 bg-white" : "border-line bg-white"}`}>
+              <div key={t.tier} title={`service_tier: "${t.tier}"`} className={`relative flex flex-col rounded-lg border p-4 ${t.tier === "priority" ? "border-accent/50 bg-white" : "border-line bg-white"}`}>
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-base font-semibold text-ink">{info.title}</span>
                   <span className="rounded-full bg-white px-2 py-0.5 text-xs font-semibold text-ink ring-1 ring-line tabular">× {t.price_multiplier}</span>
                 </div>
-                <code className="mt-1 text-2xs text-muted">service_tier: &quot;{t.tier}&quot;</code>
                 <p className="mt-2 text-sm leading-5 text-body" title={info.when}>{info.what}</p>
                 <div className="mt-auto pt-3">
                   {m && <p className="text-xs text-muted tabular">{perM(m.prices_per_million_tokens.input * mult)} in · {perM(m.prices_per_million_tokens.output * mult)} out <span className="text-slate-400">per 1M</span></p>}
                   <div className="mt-2 flex items-center gap-2 text-xs">
-                    <span className={`grid h-5 w-5 place-items-center rounded-full text-2xs font-bold ${i === 0 ? "bg-red-100 text-red-700" : i === tiers.length - 1 ? "bg-emerald-100 text-emerald-700" : "bg-slate-100 text-slate-600"}`}>{t.shed_rank}</span>
-                    <span className="text-muted">{i === 0 ? "Shed first" : i === tiers.length - 1 ? "Shed last" : `Shed ${["", "second", "third"][i]}`}</span>
-                    <span className="ml-auto tabular text-muted">{t.tier === "batch" ? "Batch API" : `${Math.round(share * 100)}% of 7-day traffic`}</span>
+                    <span aria-label={shed} title={shed} className={`grid h-5 w-5 place-items-center rounded-full text-2xs font-bold ${i === 0 ? "bg-red-100 text-red-700" : i === tiers.length - 1 ? "bg-emerald-100 text-emerald-700" : "bg-slate-100 text-slate-600"}`}>{t.shed_rank}</span>
+                    <span className="ml-auto tabular text-muted" title="Share of the last 7 days' requests">{t.tier === "batch" ? "Batch API" : `${Math.round(share * 100)}% of traffic`}</span>
                   </div>
                 </div>
               </div>
@@ -71,20 +70,20 @@ export default function Tiers() {
         <div className="mt-4 flex flex-wrap items-center gap-2 text-xs text-muted">
           Under load:
           {tiers.map((t, i) => <span key={t.tier} className="flex items-center gap-2"><span className="font-medium text-ink">{TIER_INFO[t.tier]?.title ?? t.tier}</span>{i < tiers.length - 1 && <Icon name="arrowRight" size={12} />}</span>)}
-          <span>· refused requests get 429 <code>capacity_exceeded</code> with Retry-After.</span>
+          <InfoTip label="About shedding">Refused requests get 429 <code>capacity_exceeded</code> with Retry-After.</InfoTip>
         </div>
       </Panel>
 
       <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(0,420px)]">
         <div className="min-w-0">
           <div className="mb-3 flex flex-wrap items-end justify-between gap-3">
-            <div className="min-w-0 flex-1"><h2 className="text-lg font-semibold">Reserved throughput</h2>
-              <p className="text-sm text-muted">Guaranteed tokens per minute, never shed.{m ? ` ${money(m.reserved_throughput_per_1k_tpm_hour)} per 1,000 tokens/min per hour.` : ""}</p></div>
+            <div className="flex min-w-0 flex-1 items-center gap-2"><h2 className="text-lg font-semibold">Reserved throughput</h2>
+              <InfoTip label="About reserved throughput">Guaranteed tokens per minute, never shed.{m ? ` ${money(m.reserved_throughput_per_1k_tpm_hour)} per 1,000 tokens/min per hour.` : ""}</InfoTip></div>
             {canCreate && <Button icon="plus" onClick={() => setReserving(true)}>Reserve throughput</Button>}
           </div>
           <ErrorBox error={res.error || err} />
           {res.loading ? <Loading rows={2} /> : <Table rows={res.data?.items ?? []} caption="Reserved throughput"
-            empty={<EmptyState icon="capacity" title="No reserved throughput" text="Reserve throughput when a launch or a peak must not be shed." />}
+            empty={<EmptyState icon="capacity" title="No reserved throughput" />}
             columns={[
               { label: "Model", render: (r) => <code className="text-xs font-semibold text-ink">{r.model}</code> },
               { label: "Tokens per minute", render: (r) => num(r.tokens_per_minute), align: "right" },
@@ -93,8 +92,8 @@ export default function Tiers() {
               { label: "", render: (r) => canCreate && r.status === "active" && <Button variant="ghost" onClick={() => cancel(r)}>Cancel</Button> },
             ]} />}
         </div>
-        <Panel title="Ask for a tier" actions={<Segmented label="API format" value={fmt} onChange={setFmt} options={[{ key: "openai", label: "OpenAI" }, { key: "anthropic", label: "Anthropic" }]} />}>
-          <p className="mb-3 text-sm text-muted">Add <code className="text-ink">service_tier</code> to the request body. Without it a request is standard.</p>
+        <Panel title="Ask for a tier" description="The response echoes the class that served it, so you can check what was billed." actions={<Segmented label="API format" value={fmt} onChange={setFmt} options={[{ key: "openai", label: "OpenAI" }, { key: "anthropic", label: "Anthropic" }]} />}>
+          <p className="mb-3 text-sm text-muted">Set <code className="text-ink">service_tier</code> in the body; the default is standard.</p>
           <CodeBlock code={fmt === "openai" ? `{
   "model": "${m?.model ?? "llama-3.1-8b-instruct"}",
   "service_tier": "priority",
@@ -105,7 +104,6 @@ export default function Tiers() {
   "service_tier": "background",
   "messages": [{"role": "user", "content": "…"}]
 }`} />
-          <p className="mt-3 text-xs text-muted">The response echoes the class that served it, so you can check what was billed.</p>
         </Panel>
       </div>
       {reserving && <ReserveSheet models={chat} onClose={() => setReserving(false)} onDone={() => { setReserving(false); res.reload(); }} />}

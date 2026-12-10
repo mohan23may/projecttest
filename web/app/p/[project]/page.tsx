@@ -35,14 +35,13 @@ export default function Home() {
     ...(evals.data?.items ?? []).map((x) => ({ at: x.created_at, text: `Evaluation on ${x.suite}`, status: x.gate_passed === null ? x.status : x.gate_passed ? "passed" : "failed", href: "/evaluate" })),
     ...(own.data?.items ?? []).filter((m) => m.source !== "catalogue" && m.latest_version)
       .map((m) => ({ at: m.latest_version!.created_at, text: `${m.name} v${m.latest_version!.version} registered`, status: m.latest_version!.stage, href: "/registry" })),
-  ].sort((a, b) => b.at.localeCompare(a.at)).slice(0, 6);
+  ].sort((a, b) => b.at.localeCompare(a.at)).slice(0, 5);
 
   return (
     <>
       <header className="mb-6">
         <p className="text-xs font-medium text-muted">{project.name}</p>
         <h1 className="mt-1 text-xl font-semibold">What do you want to do?</h1>
-        <p className="mt-1 text-sm text-muted">Pick a journey to continue.</p>
       </header>
       <ErrorBox error={j.error} />
 
@@ -64,14 +63,13 @@ export default function Home() {
           const blocked = journey?.steps.every((s) => s.state === "blocked" || s.state === "done") && done < total;
           const status = !journey ? null : done === total ? ["Complete", "ok"] : blocked ? ["Not available", "neutral"] : done > 0 ? ["In progress", "warn"] : ["Not started", "neutral"];
           return (
-            <Link key={key} href={`${base}/journey/${key}`}
+            <Link key={key} href={`${base}/journey/${key}`} title={m.description}
               className="group flex flex-col rounded-lg border border-line bg-white p-4 transition-colors hover:border-accent/40">
               <div className="flex items-start justify-between gap-2">
                 <span className="grid h-8 w-8 place-items-center rounded-md bg-accent-soft text-accent"><Icon name={m.icon} size={16} /></span>
                 {status && <Badge value={status[0]} tone={status[1] as "ok" | "warn" | "neutral"} />}
               </div>
-              <h2 className="mt-3 text-base font-semibold">{m.title}</h2>
-              <p className="mt-1 flex-1 text-xs leading-5 text-muted">{m.description}</p>
+              <h2 className="mt-3 flex-1 text-base font-semibold">{m.title}</h2>
               <div className="mt-4">
                 <div className="flex h-1 gap-1" aria-hidden>
                   {(journey?.steps ?? Array.from({ length: 5 }, () => ({ state: "todo" }))).map((s, i) => (
