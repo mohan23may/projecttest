@@ -1,7 +1,7 @@
 "use client";
 // The console's design system (docs/REDESIGN.md section 7). Every screen builds from these pieces.
 import Link from "next/link";
-import { createContext, useContext, useEffect, useId, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { ApiError } from "@/lib/api";
 import { Icon, IconName } from "./icons";
 
@@ -9,16 +9,36 @@ import { Icon, IconName } from "./icons";
 export const EmbeddedCtx = createContext(false);
 
 export function Card({ children, className = "", padded = true }: { children: React.ReactNode; className?: string; padded?: boolean }) {
-  return <section className={`rounded-xl border border-line bg-white shadow-[var(--shadow-card)] ${padded ? "p-5" : ""} ${className}`}>{children}</section>;
+  return <section className={`rounded-lg border border-line bg-white ${padded ? "p-4" : ""} ${className}`}>{children}</section>;
 }
 
-export function PageHeader({ title, subtitle, actions }: { title: string; subtitle?: React.ReactNode; actions?: React.ReactNode }) {
+// Words in a plain string (for the copy rules: helper text over 8 words goes into an InfoTip).
+export const wordCount = (n: React.ReactNode) => (typeof n === "string" ? (n.trim().match(/\S+/g) ?? []).length : 0);
+
+// The first sentence of a server-written explanation, and the rest. The UI shows the first and puts the rest behind a
+// disclosure; the text itself is the API's, unchanged.
+export function splitFirst(text: string): [string, string] {
+  const m = text.match(/^(.+?[.!?])\s+(?=[A-Z0-9"(])/s);
+  return m ? [m[1], text.slice(m[0].length)] : [text, ""];
+}
+
+// Page title, an optional one-line subtitle and the actions on the right. In a hub tab (embedded), the hub already shows
+// the title and its one-line description, so the tab's own subtitle becomes an InfoTip beside the actions.
+export function PageHeader({ title, subtitle, actions, meta, subtitleVisible }: { title: string; subtitle?: React.ReactNode; actions?: React.ReactNode;
+  meta?: React.ReactNode; subtitleVisible?: boolean }) {
   const embedded = useContext(EmbeddedCtx);
+  if (embedded && subtitleVisible) return (
+    <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+      <div className="flex min-w-0 items-center gap-2">{meta}{subtitle && <p className="truncate text-xs text-muted">{subtitle}</p>}</div>
+      {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
+    </div>
+  );
   if (embedded) {
-    if (!subtitle && !actions) return null;
+    if (!actions && !meta && !subtitle) return null;
+    if (!actions && !meta) return <div className="-mt-2 mb-4 flex justify-end"><InfoTip label={`About ${title}`}>{subtitle}</InfoTip></div>;
     return (
-      <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-        {subtitle && <p className="max-w-3xl text-[13px] leading-5 text-muted">{subtitle}</p>}
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex min-w-0 items-center gap-2">{meta}{subtitle && <InfoTip label={`About ${title}`}>{subtitle}</InfoTip>}</div>
         {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
       </div>
     );
@@ -26,23 +46,96 @@ export function PageHeader({ title, subtitle, actions }: { title: string; subtit
   return (
     <header className="mb-6 flex flex-wrap items-start justify-between gap-4">
       <div className="min-w-0">
-        <h1 className="text-[22px] font-semibold leading-8">{title}</h1>
-        {subtitle && <p className="mt-1 max-w-3xl text-[13px] leading-5 text-muted">{subtitle}</p>}
+        <h1 className="text-xl font-semibold">{title}</h1>
+        {subtitle && <p className="mt-1 max-w-3xl truncate text-sm text-muted" title={typeof subtitle === "string" ? subtitle : undefined}>{subtitle}</p>}
+        {meta && <div className="mt-2 flex flex-wrap items-center gap-2">{meta}</div>}
       </div>
       {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
     </header>
   );
 }
 
+// An info icon whose text opens on hover, focus or click (a tooltip). The button has no text of its own, so it does not
+// change the text of what it sits next to; the tooltip stays in the page, hidden, until it opens. Escape closes it.
+export function InfoTip({ label, children, className = "" }: { label: string; children: React.ReactNode; className?: string }) {
+  const id = useId();
+  const btn = useRef<HTMLButtonElement>(null);
+  const [hover, setHover] = useState(false);
+  const [pinned, setPinned] = useState(false);
+  const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
+  const open = hover || pinned;
+  const place = useCallback(() => {
+    const r = btn.current?.getBoundingClientRect();
+    if (!r) return;
+    const w = 288;
+    setPos({ left: Math.max(8, Math.min(window.innerWidth - w - 8, r.left + r.width / 2 - w / 2)), top: r.bottom + 6 });
+  }, []);
+  useLayoutEffect(() => { if (open) place(); }, [open, place]);
+  useEffect(() => {
+    if (!pinned) return;
+    const away = (e: MouseEvent) => { if (!(e.target as HTMLElement).closest(`[data-infotip="${id}"]`)) setPinned(false); };
+    const moved = () => place();
+    document.addEventListener("mousedown", away);
+    window.addEventListener("scroll", moved, true);
+    return () => { document.removeEventListener("mousedown", away); window.removeEventListener("scroll", moved, true); };
+  }, [pinned, id, place]);
+  return (
+    <span data-infotip={id} className={`relative inline-flex align-middle ${className}`} onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)}>
+      <button ref={btn} type="button" aria-label={label} aria-describedby={id} aria-expanded={open}
+        onFocus={() => setHover(true)} onBlur={() => setHover(false)} onClick={(e) => { e.stopPropagation(); setPinned(true); }}
+        onKeyDown={(e) => { if (e.key === "Escape" && open) { e.stopPropagation(); setPinned(false); setHover(false); } }}
+        className="grid h-4 w-4 place-items-center rounded-full text-slate-400 transition-colors hover:text-ink">
+        <Icon name="info" size={14} />
+      </button>
+      <span role="tooltip" id={id} hidden={!open} style={pos ? { left: pos.left, top: pos.top } : undefined}
+        className="fixed z-[60] block w-72 whitespace-normal rounded-md border border-line bg-white px-3 py-2 text-left text-xs font-normal normal-case leading-5 tracking-normal text-body shadow-[var(--shadow-pop)]">
+        {children}
+      </span>
+    </span>
+  );
+}
+
+// A collapsed section: a button with a chevron, and the content under it. "section" is a bordered row (Method and
+// assumptions); "inline" is a small text button (Why, Details, Formula). Closed content is hidden, not removed.
+export function Disclosure({ summary, children, testId, defaultOpen = false, variant = "section", className = "" }: {
+  summary: React.ReactNode; children: React.ReactNode; testId?: string; defaultOpen?: boolean; variant?: "section" | "inline"; className?: string }) {
+  const [open, setOpen] = useState(defaultOpen);
+  const id = useId();
+  if (variant === "inline") return (
+    <div data-testid={testId} className={className}>
+      <DisclosureButton open={open} controls={id} onClick={() => setOpen(!open)}>{summary}</DisclosureButton>
+      <div id={id} hidden={!open} className="mt-2 text-xs leading-5 text-body">{children}</div>
+    </div>
+  );
+  return (
+    <section data-testid={testId} className={`rounded-lg border border-line bg-white ${className}`}>
+      <button type="button" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}
+        className="flex w-full items-center gap-2 px-4 py-3 text-left text-sm font-medium text-ink hover:bg-subtle">
+        <Icon name="chevronRight" size={14} className={`shrink-0 text-muted transition-transform ${open ? "rotate-90" : ""}`} />{summary}
+      </button>
+      <div id={id} hidden={!open} className="border-t border-line px-4 py-3 text-sm text-body">{children}</div>
+    </section>
+  );
+}
+
+export function DisclosureButton({ open, controls, onClick, children }: { open: boolean; controls: string; onClick: () => void; children: React.ReactNode }) {
+  return (
+    <button type="button" aria-expanded={open} aria-controls={controls} onClick={onClick}
+      className={`inline-flex items-center gap-1 rounded text-xs font-medium transition-colors ${open ? "text-ink" : "text-muted hover:text-ink"}`}>
+      {children}<Icon name="chevronDown" size={12} className={`transition-transform ${open ? "rotate-180" : ""}`} />
+    </button>
+  );
+}
+
 type Variant = "primary" | "secondary" | "danger" | "ghost";
 const BTN: Record<Variant, string> = {
-  primary: "bg-accent text-white shadow-sm hover:bg-accent-strong",
-  secondary: "border border-line bg-white text-ink shadow-sm hover:border-slate-300 hover:bg-slate-50",
+  primary: "bg-accent text-white hover:bg-accent-strong",
+  secondary: "border border-line bg-white text-ink hover:border-slate-300 hover:bg-subtle",
   danger: "border border-red-200 bg-white text-red-700 hover:bg-red-50",
   ghost: "text-muted hover:bg-slate-100 hover:text-ink",
 };
 const btnCls = (variant: Variant, size: "sm" | "md") =>
-  `inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-lg font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${size === "sm" ? "h-8 px-3 text-[13px]" : "h-9 px-4 text-sm"} ${BTN[variant]}`;
+  `inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${size === "sm" ? "h-8 px-3 text-sm" : "h-9 px-4 text-sm"} ${BTN[variant]}`;
 
 export function Button({ children, onClick, variant = "primary", disabled, type = "button", size = "sm", icon, title }: {
   children: React.ReactNode; onClick?: () => void; variant?: Variant; disabled?: boolean; type?: "button" | "submit";
@@ -67,8 +160,8 @@ export function ErrorBox({ error }: { error: unknown }) {
   if (!error) return null;
   const e = error as ApiError;
   return (
-    <div role="alert" className="mb-4 flex gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-[13px] text-red-900">
-      <Icon name="warning" className="mt-0.5 text-red-600" size={16} />
+    <div role="alert" className="mb-4 flex gap-3 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-900">
+      <Icon name="warning" className="mt-1 text-red-600" size={16} />
       <div><p><strong className="font-semibold">{e.code ?? "Error"}</strong>: {e.message}</p>
         {!!e.errors?.length && <ul className="mt-1 list-disc pl-4">{e.errors.map((x, i) => <li key={i}><code>{x.field}</code>: {x.reason}</li>)}</ul>}</div>
     </div>
@@ -85,17 +178,18 @@ export function Loading({ rows = 3 }: { rows?: number }) {
 }
 
 export function Empty({ children }: { children: React.ReactNode }) {
-  return <p className="rounded-xl border border-dashed border-slate-300 bg-white px-4 py-8 text-center text-[13px] text-muted">{children}</p>;
+  return <p className="rounded-lg border border-dashed border-line bg-white px-4 py-8 text-center text-sm text-muted">{children}</p>;
 }
 
+// One sentence and one action. A second action, when given, shows as a quieter link-style button beside it.
 export function EmptyState({ icon = "sparkles", title, text, action, secondary }: {
   icon?: IconName; title: string; text?: React.ReactNode; action?: React.ReactNode; secondary?: React.ReactNode }) {
   return (
-    <div className="flex flex-col items-center rounded-xl border border-dashed border-slate-300 bg-white px-6 py-12 text-center">
-      <span className="grid h-11 w-11 place-items-center rounded-full bg-accent-soft text-accent"><Icon name={icon} size={22} /></span>
-      <h3 className="mt-4 text-[15px] font-semibold">{title}</h3>
-      {text && <p className="mt-1 max-w-md text-[13px] leading-5 text-muted">{text}</p>}
-      {(action || secondary) && <div className="mt-5 flex flex-wrap justify-center gap-2">{action}{secondary}</div>}
+    <div className="flex flex-col items-center rounded-lg border border-dashed border-line bg-white px-6 py-10 text-center">
+      <Icon name={icon} size={20} className="text-slate-400" />
+      <h3 className="mt-3 text-base font-semibold">{title}</h3>
+      {text && <p className="mt-1 max-w-md text-sm text-muted">{text}</p>}
+      {(action || secondary) && <div className="mt-4 flex flex-wrap items-center justify-center gap-2">{action}{secondary}</div>}
     </div>
   );
 }
@@ -116,22 +210,21 @@ const TONES: Record<Tone, string[]> = {
 const toneOf = (v: string): Tone => (Object.keys(TONES) as Tone[]).find((t) => TONES[t].includes(v)) ?? "neutral";
 const DOT: Record<Tone, string> = { ok: "bg-ok", warn: "bg-warn", bad: "bg-bad", info: "bg-info", neutral: "bg-slate-400", accent: "bg-accent" };
 const PILL: Record<Tone, string> = {
-  ok: "bg-emerald-50 text-emerald-800 ring-emerald-600/15", warn: "bg-amber-50 text-amber-800 ring-amber-600/20",
-  bad: "bg-red-50 text-red-800 ring-red-600/15", info: "bg-sky-50 text-sky-800 ring-sky-600/15",
-  neutral: "bg-slate-50 text-slate-700 ring-slate-500/15", accent: "bg-accent-soft text-accent-strong ring-accent/20",
+  ok: "bg-emerald-50 text-emerald-800", warn: "bg-amber-50 text-amber-800", bad: "bg-red-50 text-red-800", info: "bg-sky-50 text-sky-800",
+  neutral: "bg-slate-100 text-slate-700", accent: "bg-accent-soft text-accent-strong",
 };
 
 export function Badge({ value, tone, label }: { value: string; tone?: Tone; label?: string }) {
   const t = tone ?? toneOf(value);
   return (
-    <span className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium ring-1 ring-inset ${PILL[t]}`}>
+    <span className={`inline-flex items-center gap-1 whitespace-nowrap rounded-full px-1.5 py-0.5 text-2xs font-medium ${PILL[t]}`}>
       <span className={`h-1.5 w-1.5 rounded-full ${DOT[t]}`} aria-hidden />{label ?? value.replaceAll("_", " ")}
     </span>
   );
 }
 
 export function Tag({ children }: { children: React.ReactNode }) {
-  return <span className="inline-flex items-center whitespace-nowrap rounded-md bg-slate-100 px-1.5 py-0.5 text-[11px] font-medium text-slate-700">{children}</span>;
+  return <span className="inline-flex items-center whitespace-nowrap rounded bg-slate-100 px-1.5 py-0.5 text-2xs font-medium text-slate-700">{children}</span>;
 }
 
 // A long id, shortened, with a copy button.
@@ -140,7 +233,7 @@ export function CopyId({ value, chars = 8 }: { value: string; chars?: number }) 
   const short = value.length > chars + 2 ? `${value.slice(0, chars)}…` : value;
   return (
     <span className="inline-flex max-w-full items-center gap-1 align-middle">
-      <code className="truncate rounded bg-slate-100 px-1.5 py-0.5 text-[11px] text-slate-700" title={value}>{short}</code>
+      <code className="truncate rounded bg-slate-100 px-1.5 py-0.5 text-2xs text-slate-700" title={value}>{short}</code>
       <button type="button" aria-label={`Copy ${value}`} title="Copy"
         onClick={(e) => { e.stopPropagation(); navigator.clipboard?.writeText(value); setDone(true); setTimeout(() => setDone(false), 1200); }}
         className="rounded p-0.5 text-muted hover:bg-slate-100 hover:text-ink">
@@ -153,11 +246,16 @@ export function CopyId({ value, chars = 8 }: { value: string; chars?: number }) 
 type Column<T> = { label: string; render: (row: T) => React.ReactNode; align?: "right" };
 
 // A compact table: at most five columns. Other columns, and the row's actions, open in a side sheet on row click.
-export function Table<T>({ rows, columns, empty = "Nothing here yet.", caption, maxColumns = 5, onRowClick, sheetTitle }: {
-  rows: T[]; caption?: string; empty?: React.ReactNode; maxColumns?: number;
+// Long lists show `pageSize` rows at a time, with Previous and Next under the table.
+export function Table<T>({ rows: all, columns, empty = "Nothing here yet.", caption, maxColumns = 5, onRowClick, sheetTitle, pageSize = 25 }: {
+  rows: T[]; caption?: string; empty?: React.ReactNode; maxColumns?: number; pageSize?: number;
   columns: Column<T>[]; onRowClick?: (row: T) => void; sheetTitle?: (row: T) => React.ReactNode }) {
   const [open, setOpen] = useState<number | null>(null);
-  if (!rows.length) return typeof empty === "string" ? <Empty>{empty}</Empty> : <>{empty}</>;
+  const [pageNo, setPageNo] = useState(0);
+  const pages = Math.max(1, Math.ceil(all.length / pageSize));
+  const pg = Math.min(pageNo, pages - 1);
+  const rows = all.length > pageSize ? all.slice(pg * pageSize, (pg + 1) * pageSize) : all;
+  if (!all.length) return typeof empty === "string" ? <Empty>{empty}</Empty> : <>{empty}</>;
   const actions = columns.filter((c) => c.label === "");
   const data = columns.filter((c) => c.label !== "");
   const room = Math.max(1, maxColumns - (actions.length ? 1 : 0));
@@ -169,13 +267,13 @@ export function Table<T>({ rows, columns, empty = "Nothing here yet.", caption, 
     if ((e.target as HTMLElement).closest("button, a, input, select, textarea, label")) return;
     if (onRowClick) onRowClick(rows[i]); else if (hasSheet) setOpen(i);
   };
-  const shown: Column<T>[] = [...visible, ...(actions.length ? [{ label: "", render: (r: T) => <div className="flex justify-end gap-1.5">{actions.map((a, k) => <div key={k}>{a.render(r)}</div>)}</div> }] : [])];
+  const shown: Column<T>[] = [...visible, ...(actions.length ? [{ label: "", render: (r: T) => <div className="flex justify-end gap-2">{actions.map((a, k) => <div key={k}>{a.render(r)}</div>)}</div> }] : [])];
   return (
     <>
-      <div className="overflow-x-auto rounded-xl border border-line bg-white shadow-[var(--shadow-card)]">
-        <table className="w-full text-left text-[13px]">
+      <div className="overflow-x-auto rounded-lg border border-line bg-white">
+        <table className="w-full text-left text-sm">
           {caption && <caption className="sr-only">{caption}</caption>}
-          <thead className="border-b border-line bg-slate-50/70 text-[11px] font-medium uppercase tracking-wider text-muted">
+          <thead className="border-b border-line bg-subtle text-xs font-medium text-muted">
             <tr>
               {shown.map((c, k) => <th key={k} scope="col" className={`whitespace-nowrap px-4 py-2.5 font-medium ${c.align === "right" ? "text-right" : ""}`}>{c.label || <span className="sr-only">Actions</span>}</th>)}
               {hasSheet && <th scope="col" className="w-8"><span className="sr-only">Details</span></th>}
@@ -184,8 +282,8 @@ export function Table<T>({ rows, columns, empty = "Nothing here yet.", caption, 
           <tbody>
             {rows.map((row, i) => (
               <tr key={i} onClick={clickable ? (e) => onClick(e, i) : undefined}
-                className={`border-b border-line last:border-0 ${clickable ? "cursor-pointer hover:bg-slate-50" : ""}`}>
-                {shown.map((c, k) => <td key={k} className={`px-4 py-3 align-middle ${c.label === "" ? "min-w-[9rem] [&_.flex-wrap]:justify-end" : "max-w-[28rem]"} ${c.align === "right" ? "text-right tabular" : ""}`}>{c.render(row)}</td>)}
+                className={`border-b border-line last:border-0 ${clickable ? "cursor-pointer hover:bg-subtle" : ""}`}>
+                {shown.map((c, k) => <td key={k} className={`px-4 py-2.5 align-middle ${c.label === "" ? "min-w-[9rem] [&_.flex-wrap]:justify-end" : "max-w-[28rem]"} ${c.align === "right" ? "text-right tabular" : ""}`}>{c.render(row)}</td>)}
                 {hasSheet && <td className="pr-3 text-right">
                   <button type="button" onClick={() => setOpen(i)} aria-label="Details" className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-ink">
                     <Icon name="chevronRight" size={16} /></button>
@@ -194,6 +292,17 @@ export function Table<T>({ rows, columns, empty = "Nothing here yet.", caption, 
             ))}
           </tbody>
         </table>
+        {all.length > pageSize && (
+          <div className="flex items-center justify-between gap-3 border-t border-line px-4 py-2 text-xs text-muted">
+            <span className="tabular">{(pg * pageSize + 1).toLocaleString("en")}–{Math.min(all.length, (pg + 1) * pageSize).toLocaleString("en")} of {all.length.toLocaleString("en")}</span>
+            <span className="flex gap-2">
+              <button type="button" disabled={pg === 0} onClick={() => { setOpen(null); setPageNo(pg - 1); }}
+                className="h-7 rounded-md border border-line bg-white px-3 font-medium text-ink hover:bg-subtle disabled:cursor-not-allowed disabled:opacity-50">Previous</button>
+              <button type="button" disabled={pg >= pages - 1} onClick={() => { setOpen(null); setPageNo(pg + 1); }}
+                className="h-7 rounded-md border border-line bg-white px-3 font-medium text-ink hover:bg-subtle disabled:cursor-not-allowed disabled:opacity-50">Next</button>
+            </span>
+          </div>
+        )}
       </div>
       {hasSheet && open !== null && rows[open] && (
         <SideSheet title={sheetTitle ? sheetTitle(rows[open]) : data[0].render(rows[open])} onClose={() => setOpen(null)}
@@ -211,7 +320,7 @@ export function KeyValue({ items, columns = 1 }: { items: [React.ReactNode, Reac
       {items.map(([k, v], i) => (
         <div key={i} className={`grid gap-1 border-b border-line py-2.5 last:border-0 ${columns === 1 ? "sm:grid-cols-[10rem_1fr] sm:gap-4" : ""}`}>
           <dt className="text-xs font-medium text-muted">{k}</dt>
-          <dd className="min-w-0 break-words text-[13px] text-ink">{v ?? "–"}</dd>
+          <dd className="min-w-0 break-words text-sm text-ink">{v ?? "–"}</dd>
         </div>
       ))}
     </dl>
@@ -242,7 +351,7 @@ export function SideSheet({ title, subtitle, onClose, children, footer, width = 
         <header className="flex items-start justify-between gap-4 border-b border-line px-6 py-4">
           <div className="min-w-0">
             <h2 id={id} className="truncate text-base font-semibold">{title}</h2>
-            {subtitle && <p className="mt-0.5 text-[13px] text-muted">{subtitle}</p>}
+            {subtitle && <p className="mt-1 text-sm text-muted">{subtitle}</p>}
           </div>
           <button onClick={onClose} aria-label="Close panel" className="rounded-md p-1 text-muted hover:bg-slate-100 hover:text-ink"><Icon name="close" /></button>
         </header>
@@ -253,20 +362,26 @@ export function SideSheet({ title, subtitle, onClose, children, footer, width = 
   );
 }
 
-export function StatTile({ label, value, note, icon }: { label: string; value: React.ReactNode; note?: React.ReactNode; icon?: IconName }) {
+// A KPI tile: label, value, an optional short note, an optional InfoTip (a formula or where the number comes from) and an
+// optional sparkline (children). The value <p> is the next <p> after the label <p>: checks read a KPI that way, so the
+// InfoTip sits beside the label, never inside it.
+export function StatTile({ label, value, note, icon, info, tone, children }: { label: string; value: React.ReactNode; note?: React.ReactNode;
+  icon?: IconName; info?: React.ReactNode; tone?: "ok" | "warn" | "bad"; children?: React.ReactNode }) {
   return (
-    <div className="rounded-xl border border-line bg-white p-4 shadow-[var(--shadow-card)]">
-      <div className="flex items-center justify-between">
-        <p className="text-xs font-medium text-muted">{label}</p>
-        {icon && <Icon name={icon} size={16} className="text-slate-400" />}
-      </div>
-      <p className="mt-2 text-2xl font-semibold tracking-tight text-ink tabular">{value}</p>
-      {note && <p className="mt-1 text-xs text-muted">{note}</p>}
+    <div className="relative min-w-0 rounded-lg border border-line bg-white px-4 py-3">
+      <p className={`truncate text-xs font-medium text-muted ${info || icon ? "pr-6" : ""}`}>{label}</p>
+      {(info || icon) && <span className="absolute right-3 top-3 flex items-center gap-1">
+        {info && <InfoTip label={`About ${label.toLowerCase()}`}>{info}</InfoTip>}
+        {icon && !info && <Icon name={icon} size={16} className="text-slate-400" />}
+      </span>}
+      <p className={`mt-1 text-kpi font-semibold tracking-tight tabular ${tone === "bad" ? "text-bad" : tone === "warn" ? "text-amber-700" : "text-ink"}`}>{value}</p>
+      {note && <p className="truncate text-xs text-muted" title={typeof note === "string" ? note : undefined}>{note}</p>}
+      {children && <div className="mt-2">{children}</div>}
     </div>
   );
 }
 
-export const inputCls = "mt-1.5 block h-9 w-full rounded-lg border border-line bg-white px-3 text-[13px] text-ink shadow-sm placeholder:text-slate-400 focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/20 disabled:bg-slate-50";
+export const inputCls = "mt-1 block h-9 w-full rounded-md border border-line bg-white px-3 text-sm text-ink placeholder:text-slate-400 focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/20 disabled:bg-slate-50";
 
 // A whole-number field. Empty is allowed while typing (the caller gets ""), leading zeros are dropped ("04" reads 4)
 // and anything but digits is ignored. It keeps its own text, so clearing it and typing does not show a stale value.
@@ -285,22 +400,29 @@ export function NumberInput({ value, onChange, ...rest }: { value: number | ""; 
 }
 
 // `suggested`: the value came from the assistant's draft (docs/ASSISTANT.md). It is only a suggestion: the page's own
-// button still commits it.
+// button still commits it. A hint of 8 words or fewer shows under the field; a longer one is an InfoTip beside the label.
 export function Field({ label, htmlFor, hint, children, suggested }: { label: string; htmlFor: string; hint?: React.ReactNode; children: React.ReactNode;
   suggested?: boolean }) {
+  const long = wordCount(hint) > 8;
   return (
-    <div className={`min-w-0 ${suggested ? "rounded-md outline outline-2 outline-offset-4 outline-violet-200" : ""}`} data-suggested={suggested ? "true" : undefined}>
-      <label className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[13px] font-medium text-ink" htmlFor={htmlFor}>{label}{suggested && <Suggested />}</label>
+    <div className={`min-w-0 ${suggested ? "rounded-md outline outline-1 outline-offset-4 outline-accent/40" : ""}`} data-suggested={suggested ? "true" : undefined}>
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <label className="text-sm font-medium text-ink" htmlFor={htmlFor}>{label}</label>
+        {hint && long && <InfoTip label={`About ${label.toLowerCase()}`}>{hint}</InfoTip>}
+        {suggested && <Suggested />}
+      </div>
       {children}
-      {hint && <p className="mt-1 text-xs text-muted">{hint}</p>}
+      {hint && !long && <p className="mt-1 text-xs text-muted">{hint}</p>}
     </div>
   );
 }
 
+// The assistant's mark: an accent dot and "Suggested" (screen readers and text search get "Suggested by assistant").
 export function Suggested({ text = "Suggested by assistant" }: { text?: string }) {
+  const short = text === "Suggested by assistant";
   return (
-    <span className="inline-flex items-center gap-1 rounded-full bg-violet-100 px-1.5 py-px text-[10.5px] font-medium text-violet-800">
-      <Icon name="sparkles" size={11} />{text}</span>
+    <span className="inline-flex items-center gap-1 text-2xs font-medium text-accent-strong">
+      <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-accent" />{short ? <>Suggested<span className="sr-only"> by assistant</span></> : text}</span>
   );
 }
 
@@ -317,13 +439,15 @@ export function Progress({ value, label }: { value: number; label: string }) {
   );
 }
 
-export function Section({ title, children, actions, description }: { title: string; children: React.ReactNode; actions?: React.ReactNode; description?: React.ReactNode }) {
+export function Section({ title, children, actions, description, descriptionVisible }: { title: string; children: React.ReactNode; actions?: React.ReactNode;
+  description?: React.ReactNode; descriptionVisible?: boolean }) {
   return (
-    <section className="mb-8">
+    <section className="mb-6">
       <div className="mb-3 flex flex-wrap items-end justify-between gap-2">
         <div>
-          <h2 className="text-[15px] font-semibold">{title}</h2>
-          {description && <p className="mt-0.5 text-[13px] text-muted">{description}</p>}
+          <div className="flex items-center gap-2"><h2 className="text-lg font-semibold">{title}</h2>
+            {description && !descriptionVisible && <InfoTip label={`About ${title.toLowerCase()}`}>{description}</InfoTip>}</div>
+          {description && descriptionVisible && <p className="mt-1 text-sm text-muted">{description}</p>}
         </div>
         {actions && <div className="flex flex-wrap gap-2">{actions}</div>}
       </div>
@@ -336,10 +460,17 @@ export function Code({ children, className = "" }: { children: React.ReactNode; 
   return <pre className={`max-h-[28rem] overflow-auto rounded-lg bg-[#0d1424] px-4 py-3 text-xs leading-relaxed text-slate-100 ${className}`}><code>{children}</code></pre>;
 }
 
+// A callout for warnings. An "info" note is a quiet muted line with an icon, not a box.
 export function Note({ children, tone = "info" }: { children: React.ReactNode; tone?: "info" | "warn" }) {
+  if (tone === "info") return (
+    <div className="mb-4 flex gap-2 text-xs leading-5 text-muted">
+      <Icon name="info" size={14} className="mt-0.5 shrink-0 text-slate-400" />
+      <div className="min-w-0">{children}</div>
+    </div>
+  );
   return (
-    <div className={`mb-4 flex gap-3 rounded-xl border px-4 py-3 text-[13px] ${tone === "warn" ? "border-amber-200 bg-amber-50 text-amber-900" : "border-line bg-white text-muted"}`}>
-      <Icon name={tone === "warn" ? "warning" : "info"} size={16} className={`mt-0.5 ${tone === "warn" ? "text-amber-600" : "text-accent"}`} />
+    <div className="mb-4 flex gap-3 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+      <Icon name="warning" size={16} className="mt-0.5 shrink-0 text-amber-600" />
       <div className="min-w-0">{children}</div>
     </div>
   );
@@ -352,11 +483,11 @@ export function Tabs<T extends string>({ tabs, value, onChange, label = "Section
       {tabs.map((t) => (
         <button key={t.key} role="tab" type="button" aria-selected={value === t.key} aria-disabled={t.disabled || undefined}
           title={t.note} onClick={() => !t.disabled && onChange(t.key)}
-          className={`-mb-px inline-flex items-center gap-2 whitespace-nowrap border-b-2 px-3 py-2.5 text-[13px] transition-colors ${
+          className={`-mb-px inline-flex items-center gap-2 whitespace-nowrap border-b-2 px-3 py-2.5 text-sm transition-colors ${
             value === t.key ? "border-accent font-semibold text-ink" : t.disabled ? "cursor-not-allowed border-transparent text-slate-400" : "border-transparent text-muted hover:text-ink"}`}>
           {t.disabled && <Icon name="lock" size={13} />}
           {t.label}
-          {t.count !== undefined && <span className="rounded-full bg-slate-100 px-1.5 text-[11px] font-medium text-muted">{t.count}</span>}
+          {t.count !== undefined && <span className="rounded-full bg-slate-100 px-1.5 text-2xs font-medium text-muted">{t.count}</span>}
         </button>
       ))}
     </div>
@@ -368,7 +499,7 @@ export function Chips<T extends string>({ options, value, onChange, label }: { o
     <div role="radiogroup" aria-label={label} className="flex flex-wrap gap-2">
       {options.map((o) => (
         <button key={o.key} type="button" role="radio" aria-checked={value === o.key} onClick={() => onChange(o.key)}
-          className={`h-8 rounded-full border px-3 text-[13px] transition-colors ${value === o.key
+          className={`h-8 rounded-full border px-3 text-sm transition-colors ${value === o.key
             ? "border-accent bg-accent-soft font-medium text-accent-strong" : "border-line bg-white text-muted hover:border-slate-300 hover:text-ink"}`}>
           {o.label}
         </button>
@@ -392,8 +523,8 @@ export function Stepper({ steps, selected, onSelect }: {
             <StepDot state={s.state} n={i + 1} />
             <button type="button" onClick={() => onSelect?.(s.key)} disabled={!onSelect} aria-current={active ? "step" : undefined}
               className={`mb-3 min-w-0 flex-1 rounded-lg px-3 py-1.5 text-left transition-colors ${active ? "bg-accent-soft" : onSelect ? "hover:bg-slate-50" : ""}`}>
-              <span className={`block text-[13px] font-medium ${s.state === "todo" ? "text-muted" : "text-ink"}`}>{s.title}</span>
-              {s.reason && <span className="mt-0.5 block text-xs leading-5 text-muted">{s.reason}</span>}
+              <span className={`block text-sm font-medium ${s.state === "todo" ? "text-muted" : "text-ink"}`}>{s.title}</span>
+              {s.reason && <span className="mt-1 block text-xs leading-5 text-muted">{s.reason}</span>}
               <span className="sr-only">{` (${s.state})`}</span>
             </button>
           </li>
@@ -423,23 +554,23 @@ export function ChoiceCard({ title, description, bullets, price, selected, onSel
   badge?: string; icon?: IconName; disabled?: boolean }) {
   return (
     <button type="button" role="radio" aria-checked={selected} onClick={onSelect} disabled={disabled}
-      className={`relative flex h-full flex-col rounded-xl border bg-white p-4 text-left transition-all disabled:cursor-not-allowed disabled:opacity-50 ${selected
-        ? "border-accent shadow-[0_0_0_3px_rgb(79_70_229_/_0.15)]" : "border-line shadow-[var(--shadow-card)] hover:border-slate-300"}`}>
+      className={`relative flex h-full flex-col rounded-lg border bg-white p-4 text-left transition-all disabled:cursor-not-allowed disabled:opacity-50 ${selected
+        ? "border-accent ring-1 ring-accent" : "border-line hover:border-slate-300"}`}>
       <div className="flex items-start justify-between gap-2">
         <div className="flex items-center gap-2">
           {icon && <span className={`grid h-8 w-8 place-items-center rounded-lg ${selected ? "bg-accent text-white" : "bg-accent-soft text-accent"}`}><Icon name={icon} size={16} /></span>}
-          <span className="text-[14px] font-semibold text-ink">{title}</span>
+          <span className="text-base font-semibold text-ink">{title}</span>
         </div>
         <span aria-hidden className={`mt-1 grid h-4 w-4 shrink-0 place-items-center rounded-full border ${selected ? "border-accent bg-accent" : "border-slate-300"}`}>
           {selected && <span className="h-1.5 w-1.5 rounded-full bg-white" />}
         </span>
       </div>
       {badge && <span className="mt-2 self-start"><Tag>{badge}</Tag></span>}
-      {description && <p className="mt-2 text-[13px] leading-5 text-muted">{description}</p>}
-      {bullets && <dl className="mt-3 space-y-1.5 border-t border-line pt-3 text-xs">
-        {bullets.map(([k, v]) => <div key={k} className="grid grid-cols-[5.5rem_1fr] gap-2"><dt className="text-muted">{k}</dt><dd className="text-ink">{v}</dd></div>)}
+      {description && <p className="mt-2 line-clamp-2 text-xs leading-5 text-muted" title={description}>{description}</p>}
+      {bullets && <dl className="mt-3 space-y-1 border-t border-line pt-3 text-xs">
+        {bullets.map(([k, v]) => <div key={k} className="grid grid-cols-[4rem_minmax(0,1fr)] gap-2"><dt className="text-muted">{k}</dt><dd className="truncate text-ink" title={v}>{v}</dd></div>)}
       </dl>}
-      {price && <p className="mt-auto pt-3 text-[13px] font-medium text-ink">{price}</p>}
+      {price && <p className="mt-auto pt-3 text-sm font-medium text-ink">{price}</p>}
     </button>
   );
 }
@@ -448,30 +579,36 @@ export function Toggle({ checked, onChange, label, description, id }: { checked:
   return (
     <div className="flex items-start justify-between gap-4 py-3">
       <div className="min-w-0">
-        <label htmlFor={id} className="text-[13px] font-medium text-ink">{label}</label>
-        {description && <p className="mt-0.5 text-xs leading-5 text-muted">{description}</p>}
+        <span className="flex items-center gap-2">
+          <label htmlFor={id} className="text-sm font-medium text-ink">{label}</label>
+          {description && wordCount(description) > 8 && <InfoTip label={`About ${label.toLowerCase()}`}>{description}</InfoTip>}
+        </span>
+        {description && wordCount(description) <= 8 && <p className="mt-1 text-xs text-muted">{description}</p>}
       </div>
       <button id={id} type="button" role="switch" aria-checked={checked} onClick={() => onChange(!checked)}
-        className={`relative mt-0.5 h-5 w-9 shrink-0 rounded-full transition-colors ${checked ? "bg-accent" : "bg-slate-300"}`}>
+        className={`relative mt-1 h-5 w-9 shrink-0 rounded-full transition-colors ${checked ? "bg-accent" : "bg-slate-300"}`}>
         <span className={`absolute left-0 top-0.5 h-4 w-4 rounded-full bg-white shadow transition-transform ${checked ? "translate-x-4" : "translate-x-0.5"}`} />
       </button>
     </div>
   );
 }
 
-// A card with a header row (title, optional description and actions) and a body.
-export function Panel({ title, description, actions, children, padded = true, className = "" }: {
-  title: React.ReactNode; description?: React.ReactNode; actions?: React.ReactNode; children: React.ReactNode; padded?: boolean; className?: string }) {
+// A card with a header row (title, actions) and a body. The description is an InfoTip beside the title unless
+// `descriptionVisible` (for a line that is the content, such as "Data as of ...").
+export function Panel({ title, description, descriptionVisible, actions, children, padded = true, className = "" }: {
+  title: React.ReactNode; description?: React.ReactNode; descriptionVisible?: boolean; actions?: React.ReactNode; children: React.ReactNode;
+  padded?: boolean; className?: string }) {
   return (
-    <section className={`flex min-w-0 flex-col rounded-xl border border-line bg-white shadow-[var(--shadow-card)] ${className}`}>
-      <header className="flex items-start justify-between gap-3 border-b border-line px-5 py-3.5">
+    <section className={`flex min-w-0 flex-col rounded-lg border border-line bg-white ${className}`}>
+      <header className="flex min-h-12 items-center justify-between gap-3 border-b border-line px-4 py-2">
         <div className="min-w-0 flex-1">
-          <h2 className="text-[14px] font-semibold text-ink">{title}</h2>
-          {description && <p className="mt-0.5 text-xs leading-5 text-muted">{description}</p>}
+          <div className="flex items-center gap-2"><h2 className="min-w-0 text-base font-semibold text-ink">{title}</h2>
+            {description && !descriptionVisible && <InfoTip label={`About ${typeof title === "string" ? title.toLowerCase() : "this panel"}`}>{description}</InfoTip>}</div>
+          {description && descriptionVisible && <p className="mt-1 text-xs text-muted">{description}</p>}
         </div>
         {actions && <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">{actions}</div>}
       </header>
-      <div className={`min-w-0 flex-1 ${padded ? "p-5" : ""}`}>{children}</div>
+      <div className={`min-w-0 flex-1 ${padded ? "p-4" : ""}`}>{children}</div>
     </section>
   );
 }
@@ -482,7 +619,7 @@ export function Segmented<T extends string>({ options, value, onChange, label }:
     <div role="radiogroup" aria-label={label} className="inline-flex rounded-lg border border-line bg-slate-50 p-0.5">
       {options.map((o) => (
         <button key={o.key} type="button" role="radio" aria-checked={value === o.key} onClick={() => onChange(o.key)}
-          className={`h-7 whitespace-nowrap rounded-md px-2.5 text-xs font-medium transition-colors ${value === o.key ? "bg-white text-ink shadow-sm ring-1 ring-line" : "text-muted hover:text-ink"}`}>
+          className={`h-7 whitespace-nowrap rounded-md px-3 text-xs font-medium transition-colors ${value === o.key ? "bg-white text-ink shadow-sm ring-1 ring-line" : "text-muted hover:text-ink"}`}>
           {o.label}
         </button>
       ))}
@@ -490,17 +627,8 @@ export function Segmented<T extends string>({ options, value, onChange, label }:
   );
 }
 
-// A KPI tile: label, big value, an optional note, and an optional sparkline under it.
-export function Kpi({ label, value, note, children }: { label: string; value: React.ReactNode; note?: React.ReactNode; children?: React.ReactNode }) {
-  return (
-    <div className="min-w-0 rounded-xl border border-line bg-white px-4 pb-3 pt-3.5 shadow-[var(--shadow-card)]">
-      <p className="truncate text-xs font-medium text-muted">{label}</p>
-      <p className="mt-1.5 truncate text-[22px] font-semibold leading-7 tracking-tight text-ink tabular">{value}</p>
-      {note && <p className="mt-0.5 truncate text-xs text-muted">{note}</p>}
-      {children && <div className="mt-2">{children}</div>}
-    </div>
-  );
-}
+// Kpi is the same tile as StatTile (kept as a name so screens need no change).
+export const Kpi = StatTile;
 
 // A checklist for picking several values (approved models), with a filter box.
 export function MultiSelect({ options, value, onChange, id, empty = "All models allowed" }: {
@@ -510,18 +638,18 @@ export function MultiSelect({ options, value, onChange, id, empty = "All models 
   const groups = [...new Set(shown.map((o) => o.group ?? ""))];
   const toggle = (k: string) => onChange(value.includes(k) ? value.filter((x) => x !== k) : [...value, k]);
   return (
-    <div className="mt-1.5 rounded-lg border border-line bg-white shadow-sm">
+    <div className="mt-2 rounded-lg border border-line bg-white shadow-sm">
       <div className="flex items-center gap-2 border-b border-line px-3">
         <Icon name="search" size={14} className="text-slate-400" />
-        <input id={id} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Filter models" className="h-8 min-w-0 flex-1 bg-transparent text-[13px] outline-none" />
+        <input id={id} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Filter models" className="h-8 min-w-0 flex-1 bg-transparent text-sm outline-none" />
         <span className="whitespace-nowrap text-xs text-muted">{value.length ? `${value.length} selected` : empty}</span>
       </div>
       <div className="max-h-52 overflow-y-auto py-1">
         {groups.map((g) => (
           <div key={g}>
-            {g && <p className="px-3 pb-0.5 pt-2 text-[10.5px] font-semibold uppercase tracking-wider text-muted">{g}</p>}
+            {g && <p className="px-3 pb-1 pt-2 text-2xs font-semibold text-muted">{g}</p>}
             {shown.filter((o) => (o.group ?? "") === g).map((o) => (
-              <label key={o.key} className="flex cursor-pointer items-center gap-2.5 px-3 py-1.5 text-[13px] hover:bg-slate-50">
+              <label key={o.key} className="flex cursor-pointer items-center gap-3 px-3 py-1.5 text-sm hover:bg-slate-50">
                 <input type="checkbox" checked={value.includes(o.key)} onChange={() => toggle(o.key)} className="h-3.5 w-3.5 accent-[var(--color-accent)]" />
                 <span className="truncate font-mono text-xs text-ink">{o.label}</span>
               </label>
@@ -543,7 +671,7 @@ export function CodeBlock({ code, className = "" }: { code: string; className?: 
     <div className={`relative ${className}`}>
       <Code className="pt-10">{code}</Code>
       <button type="button" onClick={() => { navigator.clipboard?.writeText(code); setDone(true); setTimeout(() => setDone(false), 1200); }}
-        className="absolute right-2 top-2 inline-flex items-center gap-1 rounded-md bg-white/10 px-2 py-1 text-[11px] font-medium text-slate-200 hover:bg-white/20">
+        className="absolute right-2 top-2 inline-flex items-center gap-1 rounded-md bg-white/10 px-2 py-1 text-2xs font-medium text-slate-200 hover:bg-white/20">
         <Icon name={done ? "check" : "copy"} size={12} />{done ? "Copied" : "Copy"}
       </button>
     </div>
