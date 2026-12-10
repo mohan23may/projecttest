@@ -1,8 +1,22 @@
 # Narration for every scene. Format written to scenes.json: [sid, title, text, chapter, action]
 import json
 S = {
+"plan": [
+ ("signin", "The sign-in page", "This is the AI Cloud console, with every back end simulated in the browser and sample data for a fictitious bank. Before anyone signs in, the sign-in page links to Plan your organisation."),
+ ("open", "Plan your organisation", "Eight decisions to make before the first sign-in: what to decide, who owns it, what to have ready, and where it is done. The page makes no API call and holds no tenant data."),
+ ("s1", "1. Objective and pipeline", "Step 1, objective and pipeline: the first use cases, training or inference, GPU type and count, and start month. The head of AI owns it, with a list of planned projects."),
+ ("s2", "2. Data and residency", "Step 2, data and residency: the region, sovereign or standard, and the data classes. The data protection officer owns it, with the classification policy."),
+ ("s3", "3. Identity and access", "Step 3, identity and access: your identity provider over SAML or OIDC, MFA, SCIM, and groups for each role. The identity team brings the IdP metadata and group names."),
+ ("s4", "4. Projects, quotas and billing", "Step 4: projects, a GPU quota and a budget each, and usage or committed billing. Finance and the platform lead own it, with cost centres and a monthly budget."),
+ ("s5", "5. Capacity", "Step 5, capacity: reserved or on demand, the term, and when to raise quotas. The platform lead owns it, from the pipeline in step 1."),
+ ("s6", "6. Security and guardrails", "Step 6, security and guardrails: key policies and rate limits, approved models, guardrails, and an audit review owner. The security officer owns it."),
+ ("s7", "7. Measures of success", "Step 7, measures of success: latency objectives, goodput, MFU for training, and GPU utilisation and idle cost, with target values per use case."),
+ ("s8", "8. Sign in and start", "Step 8: the first organisation admin signs in, creates the projects, enters the pipeline and checks the forecast."),
+ ("checklist", "Ready to start", "The ready-to-start checklist has eight items. Ticked, it reads 8 of 8. Nothing on this page is saved."),
+ ("back", "Back to sign-in", "Sign in returns to the sign-in page, where the console begins."),
+],
 "open": [
- ("signin", "Sign-in and the simulated back end", "This is the AI Cloud console. Every back end in this recording is simulated in the browser, with sample data for a fictitious bank, Harbour Bank. We start from what the projects in the pipeline will need, then show each layer that delivers it. Development sign-in offers one user per role."),
+ ("signin", "Sign-in and roles", "With those decisions made, we sign in. From here we start from what the projects in the pipeline will need, then show each layer that delivers it. Development sign-in offers one user per role."),
  ("app", "Application user", "An application user sees only what that role needs: the model registry, deployments, the gateway, the playground and the operate pages. No data, fine-tuning or compute."),
  ("dev", "Developer", "Sign out, and sign in as a developer. Build and compute appear: data, fine-tune, evaluate, bare metal, clusters and workloads."),
  ("admin", "Admin and the organisation quota", "The admin sees every project. The heading reads 12 of 72 GPUs unallocated across the organisation."),
@@ -23,8 +37,8 @@ S = {
  ("scenario", "Scenarios", "With committed items only, H200 is not short. All ideas adds the fraud model, but that is on H100, so for H200 it reads the same as likely."),
  ("contrib", "What makes up the demand", "What makes up the demand in January: today's metered run rate, 16 in risk-models and 8 in platform-lab; the support-chat expansion, weighted to 6.4; and support-assistant's own run rate of 2."),
  ("quota", "Raise the quota", "Then the recommendations. Raise the H200 quota from 32 to 41, which covers the P50 peak of 40.4. A quota is a limit, not a charge."),
- ("reserve", "Reserve, by the rule", "Reserve 8 H200s from January 2027 for 5 months, by the same rule the assistant uses. The forecast puts 29,200 GPU-hours on them: 102,200 dollars on demand, against 81,760 committed for the reservation, which pays off from 23,360 of those hours. So reserving costs less."),
- ("alts", "Alternatives", "The alternatives: rightsize the idle risk-batch cluster, which frees 6 GPUs; or reserve H100 for the evaluation cluster, where the rule cannot be applied, because the rate card has no reserved H100 price."),
+ ("reserve", "Reserve, by the rule", "Reserve 8 H200s from January 2027 for 5 months. Why opens the rule, the same one the assistant uses. The forecast puts 29,200 GPU-hours on them: 102,200 dollars on demand, against 81,760 committed for the reservation, which pays off from 23,360 of those hours. So reserving costs less."),
+ ("alts", "Alternatives", "The alternatives: rightsize the idle risk-batch cluster, which frees 6 GPUs; or reserve H100 for the evaluation cluster, where Why shows the rule cannot be applied, because the rate card has no reserved H100 price."),
  ("usethis", "Use this", "Use this opens Quotas and reservations with the form filled in: Sydney, H200, 8 GPUs, 5 months, from 1 January 2027, each marked as suggested. Nothing is reserved until someone presses Reserve, and we don't."),
  ("regions", "Regions and sovereignty", "Regions and sovereignty: Sydney and Melbourne are sovereign eligible; Seoul is partner capacity, in preview. A project is made sovereign here, as the assistant does in chapter G."),
  ("assistant", "Ask the assistant", "The assistant takes the same question: will we have enough H200s for the projects in the pipeline? The pipeline is reviewed and the forecast run, so it is on step 4 of 6, choosing an action, with the forecast's recommendations as its options."),
@@ -34,7 +48,7 @@ S = {
  ("order", "Order servers", "We order one H100 node of eight GPUs, called train-pool, with a hardened image. The allocation opens straight away."),
  ("accept", "Signed acceptance", "Billing starts only after acceptance. The acceptance report is signed, and Verify signature confirms it: signature valid."),
  ("instance", "GPU instance", "For smaller work, GPU instances offer whole or fractional GPUs. analysis-gpu takes half an H100, at 2.75 dollars per GPU-hour."),
- ("k8s", "Managed Kubernetes", "Managed Kubernetes clusters come from the catalogue's shapes. train-k8s uses the small H200 shape, one node of eight GPUs, in the Sydney region, on Kubernetes 1.32."),
+ ("k8s", "Managed Kubernetes", "Managed Kubernetes clusters come from the catalogue's shapes. train-k8s uses the small H200 shape, one node of eight GPUs, in the Sydney region, on Kubernetes 1.32. It shows as provisioning, ready in about a minute."),
  ("slurm", "Managed Slurm", "Slurm runs on your Kubernetes capacity, with a login node and a shared filesystem. The cluster hpc on lab-k8s is ready, with one node of eight H200 GPUs."),
  ("sbatch", "Batch job", "A batch script goes in as risk-sim, and waits in the queue as pending."),
  ("templates", "Training templates", "Training templates start a ready-made job. ddp-pretrain is running, on two H200 GPUs."),
@@ -53,15 +67,15 @@ S = {
  ("ftlist", "Fine-tunes", "Fine-tune lists the project's runs: a reinforcement run still training, a QLoRA run ready to promote, and a preference-tuning run."),
  ("objectives", "Objectives", "A new fine-tune starts from the objective: supervised fine-tuning, preference tuning, reinforcement fine-tuning, distillation, continued pre-training or vision-language."),
  ("method", "Base model and method", "Then the base model and the method: LoRA, QLoRA or full parameter, and the training dataset."),
- ("estimate", "Estimate", "Before launch, the estimate: 58 cents, for 0.17 GPU-hours of H200 training at 3.50 dollars each, about 12 steps over 57 training rows. Prices come from the billing rate card."),
+ ("estimate", "Estimate", "Before launch, the estimate: 58 cents, for 0.17 GPU-hours of H200 training at 3.50 dollars each, about 12 steps over 57 training rows. The info button beside Rate card prices says they come from the billing rate card."),
  ("launch", "Launch", "Launch, and support-sft-v2 is queued as a training job."),
- ("measures", "Measures", "A finished 70-billion-parameter QLoRA run shows its measures: 885.6 tokens per second, model FLOPs utilisation of 25.3 percent, 250.1 of 989 teraflops, and a goodput of 10 percent, 67 seconds productive out of 11 minutes."),
- ("footnote", "Where the time went", "Where the time went explains the low goodput: start-up and checkpoints took most of the wall time. The formulas are on the page, and the insights say what to change: save checkpoints less often, and cache the image and weights."),
+ ("measures", "Measures", "A finished 70-billion-parameter QLoRA run shows its measures: 890.6 tokens per second per GPU, model FLOPs utilisation of 25.4 percent, 251.5 of 989 teraflops, and a goodput of 10 percent, 67 seconds productive out of 11 minutes."),
+ ("footnote", "Where the time went", "Where the time went explains the low goodput: start-up and checkpoints took most of the wall time. The MFU formula opens under the Formula button, and the insights say what to change: save checkpoints less often, and cache the image and weights."),
  ("curves", "Training curves", "The preference-tuning run shows its training curves: reward margin and preference accuracy."),
- ("checkpoints", "Checkpoints", "Its checkpoints carry the held-out loss. Step 200 has the lowest, 0.4033, and we register it."),
+ ("checkpoints", "Checkpoints", "Its checkpoints carry the held-out loss. Step 200 has the lowest, 0.3817, and we register it."),
  ("eval", "Evaluation", "Evaluation gates promotion. The benchmark gate passed, and the judge win rate is 63 percent over 200 prompts: 118 wins, 16 ties and 66 for the base model, against a minimum of 55."),
  ("manifest", "TrainJob manifest", "Every run has its manifest: a TrainJob, labelled for the Kueue queue."),
- ("compare", "Compare runs", "Compare runs puts them side by side. By model FLOPs utilisation, the preference-tuning run leads at 36.1 percent."),
+ ("compare", "Compare runs", "Compare runs puts them side by side. By model FLOPs utilisation, the preference-tuning run leads at 35.2 percent."),
  ("promote", "Promote", "Fine-tune and promote: support-tone-dpo has passed its gates, so we promote it."),
  ("registry", "Model registry", "The registry keeps its versions: version 1 live, and the new version 2 as a candidate."),
  ("byom", "Bring your own model", "You can also bring your own weights. Each import runs its checks; this one passed all six."),
@@ -109,7 +123,7 @@ S = {
  ("resource", "One resource", "analyst-notebook was busy only 0.7 of 24 GPU-hours."),
  ("usage", "Usage and billing", "Usage and billing for support-assistant: 588.02 dollars over 7 days, with every chart also available as a table."),
  ("sku", "Spend by SKU", "Spend by SKU shows where it went: almost all of it H200 serving."),
- ("invoices", "Invoice check", "The shadow invoice is rebuilt from the usage ledger and checked against the invoice: 7,086.02 dollars against 7,089.76, a difference the check marks as a mismatch."),
+ ("invoices", "Invoice check", "The shadow invoice is rebuilt from the usage ledger and checked against the invoice: 7,086.02 dollars against 7,089.76, a difference of 3.74, or 0.05 percent, within the 0.5 percent tolerance."),
  ("recon", "Daily reconciliation", "The daily reconciliation report shows its runs and their checks; the latest is reconciled within half a percent."),
  ("access", "Budget and roles", "Settings hold the project's monthly budget of 2,000 dollars, and the role bindings that decide who sees what."),
  ("observability", "Observability and security", "Observability, and security and audit, appear here as services in the plan. There is no audit log or tracing screen in this build."),
@@ -120,11 +134,11 @@ S = {
 ],
 "g": [
  ("start", "Plan from a request", "The platform assistant, end to end. From Projects, we ask it to onboard risk data into the clusters. It plans six steps, and says where we are: step 1 of 6."),
- ("stepper", "Steps and what is worth knowing", "Each step says why it is done or still to do. Worth knowing lists what it found: a GPU error on risk-train, and a confidential dataset to keep in a sovereign region."),
- ("sov", "Options for step 1", "For step 1, it recommends the sovereign Australian region, and explains the risk of the shared default region, where data could be placed outside the country."),
+ ("stepper", "Steps and what is worth knowing", "The list shows each step's status; a step shows its reason when it is opened. Worth knowing lists what the assistant found: a GPU error on risk-train, and a confidential dataset to keep in a sovereign region."),
+ ("sov", "Options for step 1", "For step 1, it recommends the sovereign Australian region. Risk is opened on the shared default region to show why not: data could be placed outside the country."),
  ("goto", "Go to step", "Go to step opens the right page, with the suggested choice marked and a draft ready."),
  ("commit", "Commit", "We make the project sovereign. It is committed, and the assistant moves on: step 1 is done, next is step 2, hold the GPU capacity."),
- ("capacity", "Capacity rule", "For capacity, it recommends on-demand H200. The rule: reserve only when expected use would cost more on demand than the reservation commits you to. 792 GPU-hours last month projects to 2,409 over 3 months: 8,431.50 dollars on demand, against 49,056 for the reservation, which pays off only from 14,016 of its 17,520 hours."),
+ ("capacity", "Capacity rule", "For capacity, it recommends on-demand H200, and Why opens the rule: reserve only when expected use would cost more on demand than the reservation commits you to. 792 GPU-hours last month projects to 2,409 over 3 months: 8,431.50 dollars on demand, against 49,056 for the reservation, which pays off only from 14,016 of its 17,520 hours."),
  ("data", "Bring the data in", "For bringing the data in, it recommends finishing the upload of the registered dataset, and opens the upload at the right location."),
  ("check", "Check the upload", "Check upload finds nothing there yet, so nothing is marked done."),
  ("ask", "Ask why", "Ask, which option? The answer repeats the numbers and the rule, and lists its sources: the catalogue, the rate card, quotas and metering."),
@@ -135,7 +149,7 @@ S = {
  ("simulated", "What is simulated", "Everything you have seen ran against simulated back ends in the browser, with fictitious data. Usage is read through the metering adapter, and amounts through the billing adapter. Thank you for watching."),
 ],
 }
-ORDER = ["open", "f", "a2", "b", "c", "d", "e", "g", "h"]
+ORDER = ["plan", "open", "f", "a2", "b", "c", "d", "e", "g", "h"]
 out = [[f"{c}-{a}", t, x, c, a] for c in ORDER for a, t, x in S[c]]
 assert len({s[0] for s in out}) == len(out), "duplicate scene ids"
 json.dump(out, open("scenes.json", "w"), indent=1)

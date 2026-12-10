@@ -122,7 +122,7 @@ module.exports = (X) => {
     },
     eval: async () => {
       await scrollTo(page.getByText("Evaluation", { exact: true }), 80);
-      fact("eval", await text(page.locator("main")).then((t) => t.slice(t.indexOf("Evaluation Promotion"), t.indexOf("Run details"))));
+      fact("eval", await text(page.locator("main")).then((t) => t.slice(t.indexOf("Held-out loss"), t.indexOf("Run details"))));
       await moveTo(page.getByText("Benchmark gate (lm-eval, general)")); await sleep(1800);
       await moveTo(page.getByText("Judge win rate")); await sleep(1800);
       await moveTo(page.getByText("Tuned wins")); await sleep(1500);

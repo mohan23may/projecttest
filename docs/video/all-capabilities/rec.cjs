@@ -86,7 +86,7 @@ const PAD = 0.6;
       await overlay(meta.n, meta.title, false);
       await A[act]();
     } catch (e) { err = String(e.message).split("\n")[0]; console.log("ERR", sid, err); }
-    const need = ((durs[sid] ?? 2) + PAD) * 1000 - (Date.now() - start);
+    const need = (TEST && process.env.FAST ? 0 : ((durs[sid] ?? 2) + PAD) * 1000) - (Date.now() - start);
     if (need > 0) await sleep(need);
     const end = Date.now();
     log.push({ sid, title, start: (start - t0) / 1000, end: (end - t0) / 1000, over: need < 0 ? -need / 1000 : 0, err });

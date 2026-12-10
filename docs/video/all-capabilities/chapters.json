@@ -1,4 +1,8 @@
 {
+ "plan": {
+  "n": "Planning",
+  "title": "How an organisation plans before it signs in"
+ },
  "open": {
   "n": "Opening",
   "title": "Sign-in, roles and projects"
