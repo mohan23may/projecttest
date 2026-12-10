@@ -286,7 +286,7 @@ Screenshots of this run are in `docs/screenshots/local-*.png`.
 cd api && pytest
 ```
 
-123 tests pass. Four are skipped:
+559 tests pass (10 December 2026). Five are skipped, among them:
 - three MLflow live tests, unless `MLFLOW_LIVE_URI` is set;
 - the real-model test in `tests/test_local.py`, unless `LOCAL_MODEL_TEST=1` is set and torch is installed.
 

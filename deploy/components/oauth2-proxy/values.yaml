@@ -10,7 +10,8 @@
 # - The user's access token is forwarded to the API in X-Forwarded-Access-Token; the API validates it (RS256, issuer,
 #   audience console-api, tenant claim) exactly as a bearer token (OIDC_FORWARDED_TOKEN_HEADER).
 # - /v1/ is an API route: an expired session gets 401 (the console sends the browser through sign-in again), not a
-#   redirect. /healthz needs no sign-in.
+#   redirect. /healthz needs no sign-in, nor does the public planning page (/plan) and the console's static build
+#   assets (/_next/static/, hashed JS and CSS with no tenant data) that the page loads before anyone has an account.
 # - Sign-out (/oauth2/sign_out) clears the cookie and ends the Keycloak session through the end-session endpoint
 #   (backend_logout_url with the session's id_token_hint).
 #
@@ -69,7 +70,7 @@ config:
     pass_host_header = true
     skip_jwt_bearer_tokens = false
     api_routes = ["^/v1/"]
-    skip_auth_routes = ["GET=^/healthz$"]
+    skip_auth_routes = ["GET=^/healthz$", "GET=^/plan/?$", "GET=^/_next/static/"]
 
     # Sign-out: only redirects to Keycloak are allowed after sign-out; Keycloak's session ends server-side too.
     whitelist_domains = ["keycloak.platform.example"]

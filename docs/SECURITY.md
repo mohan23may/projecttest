@@ -23,6 +23,7 @@ Browser ──TLS──> Envoy Gateway ──> oauth2-proxy ──> console web 
 | Expired session | `/v1/` is an API route in oauth2-proxy: 401, not a redirect; the console sends the browser to `/oauth2/start?rd=<page>` | `web/lib/api.ts` |
 | Sign-out | The console calls `POST /v1/auth/sign-out` (audit), then `/oauth2/sign_out`, which clears the cookie and ends the Keycloak session (`backend_logout_url` with `id_token_hint`) | `web/lib/api.ts`, oauth2-proxy values |
 | Health | `/healthz` needs no sign-in (`skip_auth_routes`) | oauth2-proxy values |
+| Planning page | `/plan` and the static build assets under `/_next/static/` need no sign-in (`skip_auth_routes`, GET only); the page makes no API call and holds no tenant data | oauth2-proxy values |
 | CLI, SDK, provider | Call the API with their own `Authorization: Bearer <token>` (no cookie, so no CSRF header needed) | `docs/developer/auth.md` |
 
 Development sign-in (`Bearer dev:<email>`, the e-mail in localStorage) exists only when the console is built in mock
