@@ -9,7 +9,7 @@ import { Analytics, tokensOf } from "@/lib/gateway";
 import { Policy, send, ServerlessModel } from "@/lib/platform";
 import { useProject } from "@/lib/project";
 import { useLoad } from "@/lib/useLoad";
-import { Badge, Button, CodeBlock, EmptyState, ErrorBox, Field, inputCls, Loading, MultiSelect, Note, Panel, SideSheet, Table, TextLink } from "@/components/ui";
+import { Badge, Button, CodeBlock, EmptyState, ErrorBox, Field, InfoTip, inputCls, Loading, MultiSelect, Note, Panel, SideSheet, Table, TextLink } from "@/components/ui";
 import { DraftBanner } from "@/components/Assistant";
 import { useDraft } from "@/lib/assistant";
 
@@ -64,13 +64,14 @@ export default function KeysPolicies() {
         <ErrorBox error={keys.error || policies.error || err} />
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="min-w-0 flex-1">
-            <h2 className="text-[15px] font-semibold">API keys</h2>
-            <p className="text-[13px] text-muted">{active.length} active. The gateway holds the secret; the console keeps the name and the last four characters.</p>
+            <h2 className="text-lg font-semibold">API keys</h2>
+            <div className="flex items-center gap-2 text-sm text-muted"><p>{active.length} active.</p>
+              <InfoTip label="About API keys">The gateway holds the secret; the console keeps the name and the last four characters.</InfoTip></div>
           </div>
           {canCreate && <Button icon="plus" onClick={() => setCreating(true)}>Create API key</Button>}
         </div>
         {keys.loading ? <Loading rows={3} /> : <Table rows={all} caption="API keys"
-          empty={<EmptyState icon="key" title="No API keys yet" text="Create a key for each application, so you can limit, watch and revoke them one by one."
+          empty={<EmptyState icon="key" title="No API keys yet" text="Create one key per application to limit and revoke it."
             action={canCreate ? <Button icon="plus" onClick={() => setCreating(true)}>Create API key</Button> : undefined} />}
           columns={[
             { label: "Name", render: (k) => <><p className="font-medium text-ink">{k.name}</p><p className="text-xs text-muted">{when(k.created_at)} · {k.created_by}</p></> },
@@ -83,7 +84,7 @@ export default function KeysPolicies() {
               const used = tokensOf(u);
               return <div className="min-w-28"><p className="text-xs tabular text-ink">{num(u.requests)} req · {compact(used)} tok</p>
                 {p?.token_budget ? <span className="mt-1 block h-1 w-28 rounded-full bg-grid"><span className="block h-1 rounded-full bg-mark" style={{ width: `${Math.min(100, (used / p.token_budget) * 100)}%` }} /></span> : null}</div>; } },
-            { label: "", render: (k) => k.revoked_at ? <Badge value="revoked" tone="neutral" /> : <div className="flex gap-1.5">
+            { label: "", render: (k) => k.revoked_at ? <Badge value="revoked" tone="neutral" /> : <div className="flex gap-2">
               {canManage && <Button variant="secondary" onClick={() => setEditing({ key: k })}>Policy</Button>}
               <Button variant="ghost" onClick={() => revoke(k)}>Revoke</Button></div> },
           ]} />}
@@ -92,21 +93,21 @@ export default function KeysPolicies() {
       <aside className="space-y-4">
         <Panel title="Project policy" description="Applies to every key. A key's own policy can only be tighter."
           actions={canManage ? <Button variant="secondary" onClick={() => setEditing({ key: null })}>Edit</Button> : undefined}>
-          {policies.loading ? <Loading rows={2} /> : <dl className="space-y-3 text-[13px]">
+          {policies.loading ? <Loading rows={2} /> : <dl className="space-y-3 text-sm">
             {[["Requests per minute", projectPolicy?.requests_per_minute ? num(projectPolicy.requests_per_minute) : "Published limit"],
               ["Tokens per minute", projectPolicy?.tokens_per_minute ? num(projectPolicy.tokens_per_minute) : "Published limit"],
               ["Monthly token budget", projectPolicy?.token_budget !== null && projectPolicy?.token_budget !== undefined ? num(projectPolicy.token_budget) : "None"]].map(([k, v]) => (
               <div key={k} className="flex items-baseline justify-between gap-3"><dt className="text-muted">{k}</dt><dd className="font-medium text-ink tabular">{v}</dd></div>))}
             <div>
               <dt className="text-muted">Approved models</dt>
-              <dd className="mt-1.5 flex flex-wrap gap-1.5">{projectPolicy?.approved_models?.length
-                ? projectPolicy.approved_models.map((m) => <code key={m} className="rounded bg-slate-100 px-1.5 py-0.5 text-[11px] text-slate-700">{m}</code>)
-                : <span className="text-[13px] font-medium text-ink">All models</span>}</dd>
+              <dd className="mt-2 flex flex-wrap gap-2">{projectPolicy?.approved_models?.length
+                ? projectPolicy.approved_models.map((m) => <code key={m} className="rounded bg-slate-100 px-1.5 py-0.5 text-2xs text-slate-700">{m}</code>)
+                : <span className="text-sm font-medium text-ink">All models</span>}</dd>
             </div>
           </dl>}
         </Panel>
         <Panel title="What the gateway refuses">
-          <ul className="space-y-2.5 text-[13px] text-body">
+          <ul className="space-y-3 text-sm text-body">
             {[["rate_limit_exceeded", "429 with Retry-After when a per-minute limit is reached"], ["token_budget_exceeded", "429 once the month's budget is used"],
               ["model_not_approved", "403 for a model outside the approved list"], ["invalid_api_key", "401 for a revoked or unknown key"]].map(([c, t]) => (
               <li key={c}><code className="text-xs font-semibold text-ink">{c}</code><p className="text-xs text-muted">{t}</p></li>))}
@@ -147,9 +148,9 @@ function CreateKey({ ad, onClose, onCreated }: { ad: AssistantDraft; onClose: ()
         <>
           <Note tone="warn">This is the only time the key is shown. Store it in your secret manager now; the console keeps the last four characters only.</Note>
           <CodeBlock code={secret} />
-          <h3 className="mb-2 mt-6 text-[13px] font-semibold">Try it</h3>
+          <h3 className="mb-2 mt-6 text-sm font-semibold">Try it</h3>
           <CodeBlock code={`export API_KEY=${secret.slice(0, 10)}…\ncurl ${process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000"}/v1/inference/models -H "Authorization: Bearer $API_KEY"`} />
-          <p className="mt-3 flex items-center gap-1.5 text-xs text-muted"><Icon name="info" size={14} />Paste the key into the <TextLink href={`/p/${project.id}/playground`}>playground</TextLink> to chat through the gateway.</p>
+          <p className="mt-3 flex items-center gap-2 text-xs text-muted"><Icon name="info" size={14} />Paste the key into the <TextLink href={`/p/${project.id}/playground`}>playground</TextLink> to chat through the gateway.</p>
         </>
       )}
     </SideSheet>
@@ -193,8 +194,9 @@ function PolicySheet({ ad, apiKey, policy, options, onClose, onSaved }: { ad: As
         <Field label="Monthly token budget" htmlFor="p-bud" suggested={!!suggested && d.budget === suggested} hint="Resets on the first of each month (UTC). Requests over it are refused with token_budget_exceeded.">
           <input id="p-bud" type="number" min={0} className={`${inputCls} tabular`} value={d.budget} onChange={(e) => setD({ ...d, budget: e.target.value })} placeholder="No budget" /></Field>
         <div>
-          <label htmlFor="p-models" className="block text-[13px] font-medium text-ink">Approved models</label>
-          <p className="mt-0.5 text-xs text-muted">Leave empty to allow every model the project can reach. Routes resolve to a model, which must be approved.</p>
+          <label htmlFor="p-models" className="block text-sm font-medium text-ink">Approved models</label>
+          <div className="mt-1 flex items-center gap-2 text-xs text-muted"><p>Empty allows every model.</p>
+            <InfoTip label="About approved models">Leave empty to allow every model the project can reach. Routes resolve to a model, which must be approved.</InfoTip></div>
           <MultiSelect id="p-models" options={[...options, ...extra]} value={d.models} onChange={(models) => setD({ ...d, models })} />
         </div>
       </form>

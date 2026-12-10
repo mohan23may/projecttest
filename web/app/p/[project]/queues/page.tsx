@@ -24,7 +24,7 @@ export default function Queues() {
 
   return (
     <>
-      <PageHeader title="Queues" subtitle="Kueue admits jobs when the project's GPU quota has room, higher priority first. Jobs wait in the queue instead of failing." />
+      <PageHeader title="Queues" subtitle="Jobs are admitted by priority when quota allows." />
       {wait && <div data-testid="cluster-not-ready"><Note>{wait}</Note></div>}
       <ErrorBox error={[queue.error, jobs.error, act.error].find((e) => e && !notReady(e)) ?? null} />
       {queue.loading ? <Loading /> : qd && <>

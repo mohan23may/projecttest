@@ -9,7 +9,7 @@ import { Regions, send } from "@/lib/platform";
 import { useAction } from "@/lib/useAction";
 import { useLoad } from "@/lib/useLoad";
 import { useProject } from "@/lib/project";
-import { Badge, Button, ErrorBox, Field, inputCls, Loading, Panel, Segmented, SideSheet } from "@/components/ui";
+import { Badge, Button, ErrorBox, Field, InfoTip, inputCls, Loading, Panel, Segmented, SideSheet } from "@/components/ui";
 import { DraftBanner } from "@/components/Assistant";
 
 type Form = { name: string; kind: string; gpu_type: string; gpu_count: number; start_month: string; term: "ongoing" | "fixed" | "repeat";
@@ -74,13 +74,14 @@ export default function PipelinePage() {
     <>
       <ErrorBox error={list.error || (sheet ? null : act.error)} />
       <Panel title="Pipeline" padded={false} className="mb-6"
-        description="GPU work that is planned but not running yet. The forecast weights each item by its likelihood: idea 20%, proposed 50%, approved 80%, committed 100% unless you set another."
+        descriptionVisible description={<span className="inline-flex items-center gap-2">GPU work that is planned but not running yet.
+          <InfoTip label="About the pipeline">The forecast weights each item by its likelihood: idea 20%, proposed 50%, approved 80%, committed 100% unless you set another.</InfoTip></span>}
         actions={<>
           {admin && <Segmented label="Show" value={scope} onChange={setScope} options={[{ key: "project", label: project.name }, { key: "all", label: "All projects" }]} />}
           <span id="pipeline"><Button icon="plus" onClick={() => setSheet({ item: null, form: EMPTY() })}>Add demand</Button></span>
         </>}>
         {list.loading && !list.data ? <div className="p-5"><Loading /></div> : (
-          <div className="overflow-x-auto"><table className="w-full text-[13px]" data-testid="pipeline-table">
+          <div className="overflow-x-auto"><table className="w-full text-sm" data-testid="pipeline-table">
             <thead><tr className="border-b border-line text-left text-xs text-muted">
               {["Item", ...(scope === "all" ? ["Project"] : []), "GPUs", "From", "Term", "Region", "Stage", ""].map((h) => <th key={h} className="px-3 py-2 font-medium first:pl-5">{h}</th>)}</tr></thead>
             <tbody>{items.map((i) => (
@@ -93,7 +94,7 @@ export default function PipelinePage() {
                 <td className="px-3 py-2">{termText(i)}</td>
                 <td className="px-3 py-2">{i.region}</td>
                 <td className="px-3 py-2"><Badge value={i.stage} tone={STAGE_TONE[i.stage]} label={`${i.stage} · ${Math.round(i.likelihood * 100)}%`} />
-                  {i.decided_by && <div className="mt-0.5 text-[11px] text-muted">by {i.decided_by.split("@")[0]}</div>}</td>
+                  {i.decided_by && <div className="mt-1 text-2xs text-muted">by {i.decided_by.split("@")[0]}</div>}</td>
                 <td className="whitespace-nowrap px-3 py-2 text-right">
                   {admin && (i.stage === "idea" || i.stage === "proposed") && <Button size="sm" variant="secondary" onClick={() => setStage(i, "approved")} disabled={act.busy}>Approve</Button>}
                   {admin && i.stage === "approved" && <Button size="sm" variant="secondary" onClick={() => setStage(i, "committed")} disabled={act.busy}>Commit</Button>}
@@ -101,7 +102,7 @@ export default function PipelinePage() {
                   <Button size="sm" variant="ghost" onClick={() => remove(i)}>Delete</Button>
                 </td>
               </tr>))}
-              {!items.length && <tr><td className="px-5 py-4 text-muted" colSpan={8}>No demand yet. Add the GPU work this project plans to run so the forecast can plan capacity for it.</td></tr>}</tbody>
+              {!items.length && <tr><td className="px-5 py-4 text-muted" colSpan={8}>No demand yet. Add planned GPU work to forecast it.</td></tr>}</tbody>
           </table></div>)}
       </Panel>
       {sheet && <SideSheet title={sheet.item ? `Edit ${sheet.item.name}` : "Add demand"} subtitle={sheet.item ? sheet.item.project ?? undefined : project.name}

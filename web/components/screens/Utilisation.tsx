@@ -4,14 +4,14 @@
 // DCGM SM active. The console only shows what the API returns.
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { api, qs } from "@/lib/api";
 import { compact, day, num } from "@/lib/format";
 import { KIND_LABEL, pct, REC_LABEL, recommendationHref, Tokens, usd, UtilResource, Utilisation } from "@/lib/fleet";
 import { useProject } from "@/lib/project";
 import { useLoad } from "@/lib/useLoad";
 import { LineChart, SERIES } from "@/components/ColumnChart";
-import { Badge, EmptyState, ErrorBox, Kpi, Loading, Note, Panel, Segmented } from "@/components/ui";
+import { Badge, DisclosureButton, EmptyState, ErrorBox, Kpi, Loading, Note, Panel, Segmented, splitFirst } from "@/components/ui";
 
 export const DAYS = [{ key: "7", label: "7 days" }, { key: "30", label: "30 days" }] as const;
 export type Days = (typeof DAYS)[number]["key"];
@@ -24,8 +24,21 @@ export function RecommendationBadge({ r, projectId }: { r: UtilResource["recomme
   return (
     <div className="min-w-[12rem] max-w-[18rem]">
       <Badge value={r.code} tone={SEVERITY_TONE[r.severity]} label={REC_LABEL[r.code] ?? r.code} />
-      <p className="mt-1 whitespace-normal text-xs leading-5 text-muted">{r.message}</p>
+      <RecMessage text={r.message} />
       {href && <Link href={href} className="text-xs font-medium text-accent hover:underline">Open {r.link?.kind.replaceAll("_", " ")}</Link>}
+    </div>
+  );
+}
+
+// The first sentence of a recommendation, with the rest behind Details (the text is the API's).
+function RecMessage({ text }: { text: string }) {
+  const [head, rest] = splitFirst(text);
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  return (
+    <div className="mt-1 whitespace-normal text-xs leading-5 text-muted">
+      <p>{head}{rest && <> <DisclosureButton open={open} controls={id} onClick={() => setOpen(!open)}>Details</DisclosureButton></>}</p>
+      {rest && <p id={id} hidden={!open}>{rest}</p>}
     </div>
   );
 }
@@ -79,9 +92,9 @@ export function UtilisationOverview() {
         </Panel>
         <Panel title="Resources" description="Select a resource for its GPUs now and its hourly readings." padded={false}>
           <div className="overflow-x-auto">
-            <table className="w-full text-left text-[13px]">
+            <table className="w-full text-left text-sm">
               <caption className="sr-only">Resources holding GPUs</caption>
-              <thead className="border-b border-line bg-slate-50/70 text-[11px] font-medium uppercase tracking-wider text-muted">
+              <thead className="border-b border-line bg-subtle text-xs font-medium text-muted">
                 <tr>{["Resource", "GPUs", "Utilisation", "Memory", "Cost (USD)", "Idle cost", "Recommendation"].map((h, i) =>
                   <th key={h} scope="col" className={`whitespace-nowrap px-4 py-2.5 font-medium ${i > 0 && i < 6 ? "text-right" : ""}`}>{h}</th>)}</tr>
               </thead>
@@ -126,9 +139,9 @@ export function TokenEconomics() {
       ) : (
         <Panel title="Tokens per GPU-hour" description="Per deployment and per serverless model. A serverless row is your share of the shared pool." padded={false}>
           <div className="overflow-x-auto">
-            <table className="w-full text-left text-[13px]">
+            <table className="w-full text-left text-sm">
               <caption className="sr-only">Token economics</caption>
-              <thead className="border-b border-line bg-slate-50/70 text-[11px] font-medium uppercase tracking-wider text-muted">
+              <thead className="border-b border-line bg-subtle text-xs font-medium text-muted">
                 <tr>{["Name", "GPU-hours", "Output tokens", "Tokens / GPU-h", "Cost / M tokens (USD)", "Serverless, same tokens", "Cheaper"].map((h, i) =>
                   <th key={h} scope="col" className={`px-4 py-2.5 font-medium ${i > 0 ? "text-right" : ""}`}>{h}</th>)}</tr>
               </thead>

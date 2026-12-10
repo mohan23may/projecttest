@@ -69,8 +69,8 @@ export default function Onboarding() {
                 return <li key={name} className="rounded-md border border-line p-2">
                   <p className="text-xs text-muted">{i + 1}. {name.replaceAll("_", " ")}</p>
                   <Badge value={s?.status ?? "not_run"} />
-                  {err && <p className="mt-1 text-[11px] text-red-800">{err.message}</p>}
-                  <ul className="mt-1 text-[11px] text-muted">{extra.map(([k, v]) => <li key={k} className="truncate" title={`${k}: ${v}`}>{k.replaceAll("_", " ")}: {String(v)}</li>)}</ul>
+                  {err && <p className="mt-1 text-2xs text-red-800">{err.message}</p>}
+                  <ul className="mt-1 text-2xs text-muted">{extra.map(([k, v]) => <li key={k} className="truncate" title={`${k}: ${v}`}>{k.replaceAll("_", " ")}: {String(v)}</li>)}</ul>
                 </li>; })}
             </ol>
           </Card>)}

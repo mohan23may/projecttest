@@ -31,7 +31,7 @@ export default function Slurm() {
 
   return (
     <>
-      <PageHeader title="Slurm" subtitle="Slurm clusters on your Kubernetes capacity, with a login node and a shared filesystem. Batch scripts go to Slurm and are not stored." />
+      <PageHeader title="Slurm" subtitle="Slurm on your Kubernetes capacity. Batch scripts are not stored." />
       <ErrorBox error={clusters.error || act.error} />
       {canCreate && <Card className="mb-6">
         <h2 className="mb-3 text-base font-semibold">Create a Slurm cluster</h2>

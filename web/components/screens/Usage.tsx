@@ -83,7 +83,7 @@ export default function UsagePage() {
 
   return (
     <>
-      <PageHeader title="Usage and billing"
+      <PageHeader title="Usage and billing" subtitleVisible
         subtitle={data ? <>{data.data_as_of ? <>Data as of {when(data.data_as_of)}</> : "Not collected yet: usage is collected every few minutes"} · Rafay metering, billing-platform amounts · {contract ? "billed on contract" : "billed on use"}</> : null}
         actions={<>
           <Button variant="secondary" onClick={() => download(`/v1/usage/export${exportParams}&format=csv`, "usage.csv").catch(setErr)}>CSV</Button>
@@ -109,7 +109,7 @@ export default function UsagePage() {
               ? <Kpi label="Bare-metal node-hours" value={num(data.totals.node_hours ?? 0, 1)} note="Whole nodes, 8 GPUs each" />
               : <Kpi label="Reserved throughput" value={`${compact((m.reserved_ktpm_seconds ?? 0) / 3600)} kTPM-h`} note="Held capacity, billed while active" />}
           </div>
-          {(data.totals.pending_lines ?? 0) > 0 && <p className="mb-4 rounded-lg border border-amber-300 bg-amber-50 px-4 py-2 text-[13px] text-amber-900">
+          {(data.totals.pending_lines ?? 0) > 0 && <p className="mb-4 rounded-lg border border-amber-300 bg-amber-50 px-4 py-2 text-sm text-amber-900">
             {data.totals.pending_lines} line(s) are waiting for prices from the billing platform; their amounts show as “pending” and the total leaves them out.</p>}
           <div className="mb-5 grid gap-4 xl:grid-cols-2">
             {!contract && <Panel title="Spend by day" description="Rated amounts from the billing platform.">
@@ -165,17 +165,17 @@ function topGroups(rows: { key: string; value: number; note?: string }[]) {
 // Horizontal stacked bars, one per model: input, cached input and output on one scale, with a legend and exact values
 // on hover and in the row's text.
 function TokenBars({ rows }: { rows: { key: string; values: number[]; total: number }[] }) {
-  if (!rows.length) return <p className="text-[13px] text-muted">No token usage in this period.</p>;
+  if (!rows.length) return <p className="text-sm text-muted">No token usage in this period.</p>;
   const max = Math.max(...rows.map((r) => r.total)) || 1;
   return (
     <div>
       <ul className="mb-3 flex items-center gap-3 text-xs text-muted" aria-label="Legend">
-        {TOKEN_SERIES.map((s) => <li key={s.key} className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-sm" style={{ background: s.color }} />{s.label}</li>)}
+        {TOKEN_SERIES.map((s) => <li key={s.key} className="flex items-center gap-2"><span className="h-2.5 w-2.5 rounded-sm" style={{ background: s.color }} />{s.label}</li>)}
       </ul>
       <ul className="space-y-3">
         {rows.slice(0, 8).map((r) => (
           <li key={r.key}>
-            <div className="mb-1 flex items-baseline justify-between gap-3 text-[13px]">
+            <div className="mb-1 flex items-baseline justify-between gap-3 text-sm">
               <span className="truncate font-medium text-ink" title={r.key}>{r.key}</span>
               <span className="shrink-0 text-xs text-muted tabular">{compact(r.total)} tokens</span>
             </div>

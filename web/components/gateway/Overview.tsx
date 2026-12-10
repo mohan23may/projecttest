@@ -10,7 +10,7 @@ import { notBuilt } from "@/lib/deploy";
 import { useProject } from "@/lib/project";
 import { useLoad } from "@/lib/useLoad";
 import { SERIES, Sparkline, StackedColumns } from "@/components/ColumnChart";
-import { Badge, CopyId, EmptyState, ErrorBox, Kpi, LinkButton, Loading, Panel, Segmented } from "@/components/ui";
+import { Badge, CopyId, EmptyState, ErrorBox, InfoTip, Kpi, LinkButton, Loading, Panel, Segmented } from "@/components/ui";
 import { Icon, IconName } from "@/components/icons";
 import { LatencyCharts, LatencyKpis, ModelMeasures, SloEditor } from "@/components/gateway/Latency";
 
@@ -21,15 +21,15 @@ export function ArchitectureStrip() {
   const { project } = useProject();
   const t = (tab: string) => `/p/${project.id}/gateway?tab=${tab}`;
   const stage = (title: string, sub: string, icon: IconName, items: [string, string | null][], accent = false) => (
-    <div className={`min-w-0 flex-1 rounded-xl border px-4 py-3 ${accent ? "border-accent/30 bg-accent-soft/60" : "border-line bg-white"}`}>
+    <div className={`min-w-0 flex-1 rounded-lg border px-4 py-3 ${accent ? "border-accent/30 bg-accent-soft/60" : "border-line bg-white"}`}>
       <div className="flex items-center gap-2">
         <span className={`grid h-7 w-7 shrink-0 place-items-center rounded-lg ${accent ? "bg-accent text-white" : "bg-slate-100 text-slate-600"}`}><Icon name={icon} size={15} /></span>
-        <div className="min-w-0"><p className="truncate text-[13px] font-semibold text-ink">{title}</p><p className="truncate text-[11px] text-muted">{sub}</p></div>
+        <div className="min-w-0"><p className="truncate text-sm font-semibold text-ink">{title}</p><p className="truncate text-2xs text-muted">{sub}</p></div>
       </div>
-      <div className="mt-2.5 flex flex-wrap gap-1.5">
+      <div className="mt-3 flex flex-wrap gap-2">
         {items.map(([label, href]) => href
-          ? <Link key={label} href={href} className="rounded-md bg-white px-2 py-0.5 text-[11px] font-medium text-accent-strong ring-1 ring-accent/20 hover:bg-accent hover:text-white">{label}</Link>
-          : <span key={label} className="rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-700">{label}</span>)}
+          ? <Link key={label} href={href} className="rounded-md bg-white px-2 py-0.5 text-2xs font-medium text-accent-strong ring-1 ring-accent/20 hover:bg-accent hover:text-white">{label}</Link>
+          : <span key={label} className="rounded-md bg-slate-100 px-2 py-0.5 text-2xs font-medium text-slate-700">{label}</span>)}
       </div>
     </div>
   );
@@ -65,7 +65,7 @@ export default function GatewayOverviewTab() {
     <div className="space-y-5">
       <ArchitectureStrip />
       <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-        <h2 className="text-[15px] font-semibold">Traffic</h2>
+        <h2 className="text-lg font-semibold">Traffic</h2>
         <div className="flex items-center gap-2">
           <Segmented label="Time window" value={win} onChange={setWin} options={WINDOWS.map((w) => ({ key: w.key, label: w.label }))} />
           <button type="button" onClick={a.reload} aria-label="Refresh" className="grid h-8 w-8 place-items-center rounded-lg border border-line bg-white text-muted shadow-sm hover:text-ink">
@@ -97,9 +97,9 @@ export default function GatewayOverviewTab() {
             </Panel>
           </div>
 
-          <div className="flex items-baseline justify-between gap-3 pt-2">
-            <h2 className="text-[15px] font-semibold">Latency and goodput</h2>
-            <p className="text-xs text-muted">Measured at the gateway per request; vLLM reports the same as vllm:time_to_first_token_seconds and vllm:inter_token_latency_seconds.</p>
+          <div className="flex items-center gap-2 pt-2">
+            <h2 className="text-lg font-semibold">Latency and goodput</h2>
+            <InfoTip label="About latency">Measured at the gateway per request; vLLM reports the same as vllm:time_to_first_token_seconds and vllm:inter_token_latency_seconds.</InfoTip>
           </div>
           <LatencyKpis a={d!} />
           <LatencyCharts a={d!} />
@@ -137,12 +137,12 @@ type Row = { name: string; requests: number; errors: number; input_tokens: numbe
   p50_latency_ms: number | null; error_rate: number };
 
 function BreakdownTable({ rows, nameLabel, mono, compactCols }: { rows: Row[]; nameLabel: string; mono?: boolean; compactCols?: boolean }) {
-  if (!rows.length) return <p className="px-5 py-8 text-center text-[13px] text-muted">No traffic in this window.</p>;
+  if (!rows.length) return <p className="px-5 py-8 text-center text-sm text-muted">No traffic in this window.</p>;
   const sorted = [...rows].sort((a, b) => (b.requests + b.errors) - (a.requests + a.errors)).slice(0, 8);
   const max = Math.max(1, ...sorted.map((r) => r.requests + r.errors));
   return (
-    <table className="w-full table-fixed text-left text-[13px]">
-      <thead className="text-[11px] uppercase tracking-wider text-muted"><tr className="border-b border-line">
+    <table className="w-full table-fixed text-left text-sm">
+      <thead className="text-xs text-muted"><tr className="border-b border-line">
         <th className="px-5 py-2 font-medium">{nameLabel}</th>
         <th className="w-24 px-3 py-2 text-right font-medium">Requests</th>
         <th className="w-24 px-3 py-2 text-right font-medium">Tokens</th>
@@ -154,7 +154,7 @@ function BreakdownTable({ rows, nameLabel, mono, compactCols }: { rows: Row[]; n
           <tr key={r.name} className="border-b border-line last:border-0">
             <td className="px-5 py-2.5">
               <p className={`truncate text-ink ${mono ? "font-mono text-xs" : "font-medium"}`} title={r.name}>{r.name}</p>
-              <span className="mt-1.5 block h-1 rounded-full bg-grid"><span className="block h-1 rounded-full bg-mark" style={{ width: `${((r.requests + r.errors) / max) * 100}%` }} /></span>
+              <span className="mt-2 block h-1 rounded-full bg-grid"><span className="block h-1 rounded-full bg-mark" style={{ width: `${((r.requests + r.errors) / max) * 100}%` }} /></span>
             </td>
             <td className="px-3 py-2.5 text-right tabular">{num(r.requests + r.errors)}</td>
             <td className="px-3 py-2.5 text-right tabular">{compact(tokensOf(r))}</td>
@@ -174,13 +174,13 @@ const CODE_TEXT: Record<string, string> = {
 };
 
 function ErrorCodes({ rows }: { rows: { code: string; count: number }[] }) {
-  if (!rows.length) return <div className="flex items-center gap-2 text-[13px] text-muted"><Icon name="check" size={16} className="text-ok" />No refusals in this window.</div>;
+  if (!rows.length) return <div className="flex items-center gap-2 text-sm text-muted"><Icon name="check" size={16} className="text-ok" />No refusals in this window.</div>;
   const max = Math.max(...rows.map((r) => r.count));
   return (
     <ul className="space-y-3">
       {rows.map((r) => (
         <li key={r.code}>
-          <div className="flex items-baseline justify-between gap-3 text-[13px]">
+          <div className="flex items-baseline justify-between gap-3 text-sm">
             <code className="truncate text-xs font-semibold text-ink">{r.code}</code><span className="tabular text-body">{num(r.count)}</span>
           </div>
           <p className="text-xs text-muted">{CODE_TEXT[r.code] ?? r.code.replaceAll("_", " ")}</p>
@@ -199,8 +199,8 @@ function AtAGlance({ o }: { o: GatewayOverview | null }) {
   const row = (icon: IconName, label: string, value: React.ReactNode, href: string) => (
     <Link href={href} className="flex items-center gap-3 rounded-lg px-2 py-2 hover:bg-slate-50">
       <Icon name={icon} size={15} className="shrink-0 text-slate-400" />
-      <span className="flex-1 text-[13px] text-body">{label}</span>
-      <span className="text-right text-[13px] font-medium text-ink tabular">{value}</span>
+      <span className="flex-1 text-sm text-body">{label}</span>
+      <span className="text-right text-sm font-medium text-ink tabular">{value}</span>
       <Icon name="chevronRight" size={14} className="text-slate-300" />
     </Link>
   );
@@ -208,7 +208,7 @@ function AtAGlance({ o }: { o: GatewayOverview | null }) {
     <Panel title="Gateway at a glance" actions={<LinkButton href={t("connect")} variant="secondary" size="sm">Connect</LinkButton>}>
       <p className="text-xs font-medium text-muted">Base URL</p>
       <div className="mt-1"><CopyId value={o.base_url} chars={48} /></div>
-      <div className="mt-2 flex flex-wrap gap-1.5">{o.formats.slice(0, 3).map((f) => <Badge key={f.path} value={f.name} tone="neutral" />)}</div>
+      <div className="mt-2 flex flex-wrap gap-2">{o.formats.slice(0, 3).map((f) => <Badge key={f.path} value={f.name} tone="neutral" />)}</div>
       <div className="-mx-2 mt-3 divide-y divide-line border-t border-line pt-1">
         {row("key", "Active API keys", `${o.keys}${o.key_policies ? ` · ${o.key_policies} with policy` : ""}`, t("keys"))}
         {row("capacity", "Project limits", pol ? [pol.requests_per_minute && `${compact(pol.requests_per_minute)} rpm`, pol.token_budget && `${compact(pol.token_budget)} budget`].filter(Boolean).join(" · ") || "custom" : "published", t("keys"))}

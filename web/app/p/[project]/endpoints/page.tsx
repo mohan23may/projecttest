@@ -64,7 +64,7 @@ export default function Endpoints() {
         empty={<EmptyState icon="deploy" title="No endpoints yet" text="An endpoint serves approved model versions on dedicated GPUs or the serverless pool, with a canary split."
           action={canCreate ? <Button icon="plus" onClick={() => setSheet("create")}>New endpoint</Button> : undefined} />}
         columns={[
-          { label: "Endpoint", render: (e) => <><p className="font-medium text-ink">{e.name}</p><code className="text-[11px] text-muted">{e.model}</code></> },
+          { label: "Endpoint", render: (e) => <><p className="font-medium text-ink">{e.name}</p><code className="text-2xs text-muted">{e.model}</code></> },
           { label: "Type", render: (e) => <><p>{e.type}{e.gpu_type ? ` · ${e.gpu_type}` : ""}</p><p className="text-xs text-muted">{e.type === "serverless" ? "shared pool" : `${e.min_replicas}–${e.max_replicas} replicas · ${e.routing}`}</p></> },
           { label: "Status", render: (e) => <Badge value={e.status} /> },
           { label: "Traffic", render: (e) => e.routes.length ? (
@@ -73,12 +73,12 @@ export default function Endpoints() {
                 {e.routes.map((r) => <span key={r.model_version_id} style={{ width: `${r.traffic_percent}%` }}
                   className={`${r.role === "canary" ? "bg-amber-500" : "bg-mark"} border-r-2 border-white last:border-0`} />)}
               </div>
-              <ul className="mt-1.5 text-xs">{e.routes.map((r) => <li key={r.model_version_id} className="text-body">
+              <ul className="mt-2 text-xs">{e.routes.map((r) => <li key={r.model_version_id} className="text-body">
                 <span className={`mr-1 inline-block h-2 w-2 rounded-sm ${r.role === "canary" ? "bg-amber-500" : "bg-mark"}`} />
                 {r.model_name} v{r.version} · {r.traffic_percent}% <span className="text-muted">{r.role}</span></li>)}</ul>
             </div>) : <span className="text-xs text-muted">Nothing deployed</span> },
           { label: "", render: (e) => (
-            <div className="flex flex-wrap gap-1.5">
+            <div className="flex flex-wrap gap-2">
               {e.routes.length > 0 && <LinkButton variant="secondary" href={`/p/${project.id}/playground?model=${encodeURIComponent(e.model)}`}>Try</LinkButton>}
               {canCreate && e.canary && <Button onClick={() => act(e.id, "promote")}>Promote</Button>}
               {canCreate && e.canary && <Button variant="secondary" onClick={() => act(e.id, "rollback")}>Roll back</Button>}

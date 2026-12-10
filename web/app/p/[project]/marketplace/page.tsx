@@ -20,7 +20,7 @@ export default function Marketplace() {
 
   return (
     <>
-      <PageHeader title="Marketplace" subtitle={`Partner blueprints, billed monthly through the billing platform. Catalogue ${items.data?.catalogue_version ?? ""}.`} />
+      <PageHeader title="Marketplace" subtitleVisible subtitle={`Partner blueprints, billed monthly. Catalogue ${items.data?.catalogue_version ?? ""}.`} />
       <ErrorBox error={items.error || ents.error || orders.error || act.error} />
       <Section title="Blueprints">
         {items.loading ? <Loading /> : <Table rows={items.data?.items ?? []} caption="Marketplace" empty="No blueprints on offer." columns={[

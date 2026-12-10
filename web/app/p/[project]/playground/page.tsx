@@ -80,7 +80,7 @@ function KeyBox({ apiKey, setKey }: { apiKey: string; setKey: (k: string) => voi
   return (
     <div className="rounded-lg border border-amber-200 bg-amber-50/60 p-3">
       <p className="text-xs font-medium text-amber-900">The playground calls the gateway with an API key</p>
-      <form className="mt-2 flex gap-1.5" onSubmit={(e) => { e.preventDefault(); if (draft) { setKey(draft.trim()); setDraft(""); } }}>
+      <form className="mt-2 flex gap-2" onSubmit={(e) => { e.preventDefault(); if (draft) { setKey(draft.trim()); setDraft(""); } }}>
         <label htmlFor="pg-key" className="sr-only">API key</label>
         <input id="pg-key" type="password" autoComplete="off" value={draft} onChange={(e) => setDraft(e.target.value)} placeholder="sk-…" className={`${inputCls} mt-0 h-8`} />
         <Button type="submit" disabled={!draft} variant="secondary">Use</Button>
@@ -88,7 +88,7 @@ function KeyBox({ apiKey, setKey }: { apiKey: string; setKey: (k: string) => voi
       {can(["inference", "serverless"], "create") && <button type="button" onClick={create} disabled={busy} className="mt-2 text-xs font-medium text-accent hover:underline disabled:opacity-50">
         {busy ? "Creating…" : "Or create a playground key"}</button>}
       {err && <p className="mt-1 text-xs text-red-700">{err}</p>}
-      <p className="mt-1.5 text-[11px] leading-4 text-muted">Kept in this page&apos;s memory only; a reload forgets it.</p>
+      <p className="mt-2 text-2xs leading-4 text-muted">Kept in this page&apos;s memory only; a reload forgets it.</p>
     </div>
   );
 }
@@ -98,7 +98,7 @@ function SettingsForm({ s, set, compact }: { s: Settings; set: (s: Settings) => 
     <div className="space-y-4">
       {!compact && <Field label="System prompt" htmlFor="pg-sys">
         <textarea id="pg-sys" rows={4} value={s.system} onChange={(e) => set({ ...s, system: e.target.value })} placeholder="You are a helpful assistant."
-          className="mt-1.5 block w-full resize-y rounded-lg border border-line bg-white px-3 py-2 text-[13px] shadow-sm focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/20" /></Field>}
+          className="mt-2 block w-full resize-y rounded-lg border border-line bg-white px-3 py-2 text-sm shadow-sm focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/20" /></Field>}
       <Slider id="pg-temp" label="Temperature" value={s.temperature} min={0} max={2} step={0.1} onChange={(v) => set({ ...s, temperature: v })} />
       <Slider id="pg-topp" label="Top P" value={s.top_p} min={0} max={1} step={0.05} onChange={(v) => set({ ...s, top_p: v })} />
       <Slider id="pg-max" label="Max tokens" value={s.max_tokens} min={16} max={4096} step={16} onChange={(v) => set({ ...s, max_tokens: v })} />
@@ -106,7 +106,7 @@ function SettingsForm({ s, set, compact }: { s: Settings; set: (s: Settings) => 
         <select id="pg-tier" className={inputCls} value={s.service_tier} onChange={(e) => set({ ...s, service_tier: e.target.value })}>
           <option value="priority">Priority · × 1.5, shed last</option><option value="standard">Standard · × 1</option><option value="background">Background · × 0.25, shed early</option>
         </select></Field>
-      <label className="flex items-center justify-between text-[13px] font-medium text-ink">Stream the reply
+      <label className="flex items-center justify-between text-sm font-medium text-ink">Stream the reply
         <input type="checkbox" checked={s.stream} onChange={(e) => set({ ...s, stream: e.target.checked })} className="h-4 w-4 accent-[var(--color-accent)]" /></label>
     </div>
   );
@@ -115,10 +115,10 @@ function SettingsForm({ s, set, compact }: { s: Settings; set: (s: Settings) => 
 function Slider({ id, label, value, min, max, step, onChange }: { id: string; label: string; value: number; min: number; max: number; step: number; onChange: (v: number) => void }) {
   return (
     <div>
-      <div className="flex items-center justify-between"><label htmlFor={id} className="text-[13px] font-medium text-ink">{label}</label>
+      <div className="flex items-center justify-between"><label htmlFor={id} className="text-sm font-medium text-ink">{label}</label>
         <input aria-label={`${label} value`} type="number" min={min} max={max} step={step} value={value} onChange={(e) => onChange(Number(e.target.value))}
           className="h-6 w-16 rounded-md border border-line px-1.5 text-right text-xs tabular" /></div>
-      <input id={id} type="range" min={min} max={max} step={step} value={value} onChange={(e) => onChange(Number(e.target.value))} className="mt-1.5 w-full accent-[var(--color-accent)]" />
+      <input id={id} type="range" min={min} max={max} step={step} value={value} onChange={(e) => onChange(Number(e.target.value))} className="mt-2 w-full accent-[var(--color-accent)]" />
     </div>
   );
 }
@@ -135,7 +135,7 @@ function Metrics({ r }: { r: ChatResult }) {
     r.service_tier, r.route && typeof r.route === "object" && "served_by" in (r.route as object) && `via ${(r.route as { served_by: string }).served_by}`,
   ].filter(Boolean) as string[];
   return (
-    <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted tabular" title={r.timing ? "Timings reported by the gateway" : "Timings measured in this browser"}>
+    <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-2xs text-muted tabular" title={r.timing ? "Timings reported by the gateway" : "Timings measured in this browser"}>
       {items.map((t, i) => <span key={i} className="flex items-center gap-1">{i > 0 && <span aria-hidden className="h-1 w-1 rounded-full bg-slate-300" />}{t}</span>)}
     </div>
   );
@@ -195,12 +195,12 @@ function ChatTab() {
         </Panel>
       </aside>
 
-      <section className="flex h-[calc(100vh-15rem)] min-h-[560px] min-w-0 flex-col rounded-xl border border-line bg-white shadow-[var(--shadow-card)]">
+      <section className="flex h-[calc(100vh-15rem)] min-h-[560px] min-w-0 flex-col rounded-lg border border-line bg-white">
         <header className="flex items-center justify-between gap-3 border-b border-line px-5 py-3">
           <div className="flex min-w-0 items-center gap-2">
             <span className="grid h-7 w-7 place-items-center rounded-lg bg-accent-soft text-accent"><Icon name="sparkles" size={15} /></span>
-            <code className="truncate text-[13px] font-semibold text-ink">{chosen || "Choose a model"}</code>
-            <span className="rounded-md bg-slate-100 px-1.5 py-0.5 text-[11px] font-medium text-slate-700">{s.service_tier}</span>
+            <code className="truncate text-sm font-semibold text-ink">{chosen || "Choose a model"}</code>
+            <span className="rounded-md bg-slate-100 px-1.5 py-0.5 text-2xs font-medium text-slate-700">{s.service_tier}</span>
           </div>
           <div className="flex items-center gap-2">
             <Button variant="secondary" icon="external" onClick={() => setCode(true)}>View code</Button>
@@ -210,40 +210,40 @@ function ChatTab() {
         <div ref={scroller} className="flex-1 space-y-5 overflow-y-auto px-6 py-5" aria-live="polite">
           {!turns.length && (
             <div className="mx-auto flex h-full max-w-xl flex-col items-center justify-center text-center">
-              <span className="grid h-12 w-12 place-items-center rounded-2xl bg-accent-soft text-accent"><Icon name="playground" size={24} /></span>
-              <h2 className="mt-4 text-[16px] font-semibold">Chat with {chosen || "a model"}</h2>
-              <p className="mt-1 text-[13px] text-muted">Every message goes through the AI gateway with your key, so limits, routing, tiers and guardrails apply as in production. Nothing is stored.</p>
+              <Icon name="playground" size={24} className="text-slate-400" />
+              <h2 className="mt-4 text-lg font-semibold">Chat with {chosen || "a model"}</h2>
+              <p className="mt-1 text-sm text-muted">Requests go through the gateway. Nothing is stored.</p>
               <div className="mt-5 grid w-full gap-2 sm:grid-cols-2">
                 {SUGGESTIONS.map((q) => <button key={q} type="button" disabled={!apiKey} onClick={() => sendMsg(q)}
-                  className="rounded-xl border border-line bg-white px-3 py-2.5 text-left text-xs text-body shadow-sm hover:border-accent/40 hover:bg-accent-soft/40 disabled:opacity-50">{q}</button>)}
+                  className="rounded-md border border-line bg-white px-3 py-2 text-left text-xs text-body hover:border-accent/40 hover:bg-subtle disabled:opacity-50">{q}</button>)}
               </div>
             </div>
           )}
           {turns.map((t, i) => t.role === "user" ? (
-            <div key={i} className="flex justify-end"><div className="max-w-[75%] whitespace-pre-wrap rounded-2xl rounded-br-md bg-accent px-4 py-2.5 text-[13px] leading-6 text-white">{t.content}</div></div>
+            <div key={i} className="flex justify-end"><div className="max-w-[75%] whitespace-pre-wrap rounded-2xl rounded-br-md bg-accent px-4 py-2.5 text-sm leading-6 text-white">{t.content}</div></div>
           ) : (
             <div key={i} className="flex gap-3">
-              <span className="mt-0.5 grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-slate-900 text-white"><Icon name="sparkles" size={14} /></span>
+              <span className="mt-1 grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-slate-900 text-white"><Icon name="sparkles" size={14} /></span>
               <div className="min-w-0 max-w-[85%]">
-                <p className="mb-1 font-mono text-[11px] text-muted">{t.model}</p>
-                {t.error ? <div className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-[13px] text-red-900"><code className="font-semibold">{t.error.code}</code> · {t.error.message}</div>
-                  : <div className="whitespace-pre-wrap rounded-2xl rounded-tl-md bg-slate-50 px-4 py-2.5 text-[13px] leading-6 text-ink ring-1 ring-line">{t.content || <span className="inline-flex gap-1 py-1">{[0, 1, 2].map((k) => <span key={k} className="h-1.5 w-1.5 animate-pulse rounded-full bg-slate-400" style={{ animationDelay: `${k * 150}ms` }} />)}</span>}</div>}
+                <p className="mb-1 font-mono text-2xs text-muted">{t.model}</p>
+                {t.error ? <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-900"><code className="font-semibold">{t.error.code}</code> · {t.error.message}</div>
+                  : <div className="whitespace-pre-wrap rounded-2xl rounded-tl-md bg-slate-50 px-4 py-2.5 text-sm leading-6 text-ink ring-1 ring-line">{t.content || <span className="inline-flex gap-1 py-1">{[0, 1, 2].map((k) => <span key={k} className="h-1.5 w-1.5 animate-pulse rounded-full bg-slate-400" style={{ animationDelay: `${k * 150}ms` }} />)}</span>}</div>}
                 {t.result && <Metrics r={t.result} />}
               </div>
             </div>
           ))}
         </div>
         <form className="border-t border-line p-3" onSubmit={(e) => { e.preventDefault(); sendMsg(); }}>
-          <div className="flex items-end gap-2 rounded-xl border border-line bg-white p-2 shadow-sm focus-within:border-accent focus-within:ring-2 focus-within:ring-accent/20">
+          <div className="flex items-end gap-2 rounded-lg border border-line bg-white p-2 shadow-sm focus-within:border-accent focus-within:ring-2 focus-within:ring-accent/20">
             <label htmlFor="pg-msg" className="sr-only">Message</label>
             <textarea id="pg-msg" rows={2} value={text} onChange={(e) => setText(e.target.value)} disabled={!apiKey}
               onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendMsg(); } }}
               placeholder={apiKey ? "Send a message. Enter sends, Shift+Enter adds a line." : "Add an API key on the left to start chatting."}
-              className="max-h-40 flex-1 resize-none bg-transparent px-2 py-1 text-[13px] outline-none disabled:cursor-not-allowed" />
+              className="max-h-40 flex-1 resize-none bg-transparent px-2 py-1 text-sm outline-none disabled:cursor-not-allowed" />
             {busy ? <Button variant="secondary" onClick={() => abort.current?.abort()}>Stop</Button>
               : <Button type="submit" disabled={!apiKey || !text.trim() || !chosen} icon="arrowRight">Send</Button>}
           </div>
-          <p className="mt-1.5 px-1 text-[11px] text-muted">Prompts and replies are not stored, here or in the gateway. Usage is metered as tokens on <TextLink href={`/p/${project.id}/usage`}>Usage and billing</TextLink>.</p>
+          <p className="mt-2 px-1 text-2xs text-muted">Prompts and replies are not stored, here or in the gateway. Usage is metered as tokens on <TextLink href={`/p/${project.id}/usage`}>Usage and billing</TextLink>.</p>
         </form>
       </section>
       {code && <CodeSheet onClose={() => setCode(false)} model={chosen} s={s} prompt={lastPrompt} />}
@@ -304,7 +304,7 @@ function CompareTab() {
           <div className="space-y-4"><KeyBox apiKey={apiKey} setKey={setKey} /><SettingsForm s={s} set={setS} compact /></div>
         </Panel>
         <div className="min-w-0 space-y-4">
-          <form className="rounded-xl border border-line bg-white p-4 shadow-[var(--shadow-card)]" onSubmit={(e) => { e.preventDefault(); run(); }}>
+          <form className="rounded-lg border border-line bg-white p-4" onSubmit={(e) => { e.preventDefault(); run(); }}>
             <div className="grid gap-3 md:grid-cols-2">
               <Field label="System prompt" htmlFor="cmp-sys"><input id="cmp-sys" className={inputCls} value={s.system} onChange={(e) => setS({ ...s, system: e.target.value })} placeholder="Optional" /></Field>
               <Field label="Prompt" htmlFor="cmp-p"><input id="cmp-p" className={inputCls} value={prompt} onChange={(e) => setPrompt(e.target.value)} placeholder="Ask both models the same thing" disabled={!apiKey} /></Field>
@@ -318,23 +318,23 @@ function CompareTab() {
             {([[left, setA, "cmp-a"], [right, setB, "cmp-b"]] as const).map(([m, setM, id], i) => {
               const o = out[i];
               return (
-                <section key={id} className={`flex min-h-[420px] min-w-0 flex-col rounded-xl border bg-white shadow-[var(--shadow-card)] ${faster === i ? "border-emerald-300" : "border-line"}`}>
+                <section key={id} className={`flex min-h-[420px] min-w-0 flex-col rounded-lg border bg-white ${faster === i ? "border-emerald-300" : "border-line"}`}>
                   <header className="flex items-center gap-2 border-b border-line px-4 py-3">
-                    <span className="grid h-6 w-6 shrink-0 place-items-center rounded-md bg-slate-900 text-[11px] font-bold text-white">{i ? "B" : "A"}</span>
+                    <span className="grid h-6 w-6 shrink-0 place-items-center rounded-md bg-slate-900 text-2xs font-bold text-white">{i ? "B" : "A"}</span>
                     <label htmlFor={id} className="sr-only">Model {i ? "B" : "A"}</label>
                     <div className="min-w-0 flex-1 [&_select]:mt-0"><ModelSelect id={id} value={m} onChange={setM} groups={groups} /></div>
-                    {faster === i && <span className="whitespace-nowrap rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-800 ring-1 ring-emerald-600/15">Faster</span>}
+                    {faster === i && <span className="whitespace-nowrap rounded-full bg-emerald-50 px-2 py-0.5 text-2xs font-medium text-emerald-800 ring-1 ring-emerald-600/15">Faster</span>}
                   </header>
                   <div className="flex-1 px-4 py-3">
-                    {o.error ? <div className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-[13px] text-red-900"><code className="font-semibold">{o.error.code}</code> · {o.error.message}</div>
-                      : o.text ? <p className="whitespace-pre-wrap text-[13px] leading-6 text-ink">{o.text}</p>
-                      : o.busy ? <p className="text-[13px] text-muted">Waiting for the first token…</p>
-                      : <p className="text-[13px] text-muted">The reply appears here.</p>}
+                    {o.error ? <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-900"><code className="font-semibold">{o.error.code}</code> · {o.error.message}</div>
+                      : o.text ? <p className="whitespace-pre-wrap text-sm leading-6 text-ink">{o.text}</p>
+                      : o.busy ? <p className="text-sm text-muted">Waiting for the first token…</p>
+                      : <p className="text-sm text-muted">The reply appears here.</p>}
                   </div>
                   {o.result && <footer className="grid grid-cols-4 divide-x divide-line border-t border-line text-center">
                     {[["Input", String(o.result.usage?.prompt_tokens ?? "–")], ["Output", String(o.result.usage?.completion_tokens ?? "–")],
                       ["TTFT", ms(o.result.timing?.ttft_ms ?? o.result.measured.ttft_ms)], ["Total", ms(o.result.timing?.latency_ms ?? o.result.measured.latency_ms)]].map(([l, v]) => (
-                      <div key={l} className="px-2 py-2.5"><p className="text-[11px] text-muted">{l}</p><p className="text-[14px] font-semibold text-ink tabular">{v}</p></div>))}
+                      <div key={l} className="px-2 py-2.5"><p className="text-2xs text-muted">{l}</p><p className="text-base font-semibold text-ink tabular">{v}</p></div>))}
                   </footer>}
                 </section>
               );

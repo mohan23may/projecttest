@@ -12,11 +12,11 @@ export type Journeys = { journeys: Journey[]; source: "api" | "console" };
 
 export const JOURNEY_KEYS = ["trained-model", "ready-made", "fine-tune", "gpus", "scale"] as const;
 export const JOURNEY_META: Record<string, { title: string; description: string; icon: "registry" | "catalogue" | "tune" | "gpu" | "trend"; outcome: string }> = {
-  "trained-model": { title: "I have a trained model", description: "Bring your weights, pick how to serve them, protect and test the endpoint, then go live.", icon: "registry", outcome: "A protected endpoint serving your model" },
-  "ready-made": { title: "Use a ready-made model", description: "Pick an NVIDIA NIM or open model, serve it serverless or dedicated, and call it from code.", icon: "catalogue", outcome: "An API you can call in minutes" },
-  "fine-tune": { title: "Fine-tune on my data", description: "Upload examples, train a LoRA adapter, evaluate it against the base model and approve it.", icon: "tune", outcome: "An approved model version" },
-  gpus: { title: "I need GPUs", description: "Bare-metal servers, a Kubernetes or Slurm cluster, or a single GPU instance, in the region you need.", icon: "gpu", outcome: "Compute you can SSH or kubectl into" },
-  scale: { title: "Scale my inference", description: "Move a deployment up a tier, add autoscaling and routing, and check what it costs.", icon: "trend", outcome: "Inference that keeps up with demand" },
+  "trained-model": { title: "I have a trained model", description: "Register weights, serve them and go live.", icon: "registry", outcome: "A protected endpoint serving your model" },
+  "ready-made": { title: "Use a ready-made model", description: "Serve a NIM or open model and call it from code.", icon: "catalogue", outcome: "An API you can call in minutes" },
+  "fine-tune": { title: "Fine-tune on my data", description: "Train an adapter, evaluate it and approve it.", icon: "tune", outcome: "An approved model version" },
+  gpus: { title: "I need GPUs", description: "Bare metal, a cluster or a single GPU instance.", icon: "gpu", outcome: "Compute you can SSH or kubectl into" },
+  scale: { title: "Scale my inference", description: "Add autoscaling and routing, and check the cost.", icon: "trend", outcome: "Inference that keeps up with demand" },
 };
 
 type Can = (service: string | string[], action?: string) => boolean;

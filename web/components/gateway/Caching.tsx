@@ -9,7 +9,7 @@ import { Analytics, CacheStats, GatewayOverview, pct } from "@/lib/gateway";
 import { notBuilt } from "@/lib/deploy";
 import { useProject } from "@/lib/project";
 import { useLoad } from "@/lib/useLoad";
-import { EmptyState, ErrorBox, Kpi, Loading, Panel, Segmented } from "@/components/ui";
+import { EmptyState, ErrorBox, InfoTip, Kpi, Loading, Panel, Segmented } from "@/components/ui";
 import { Icon } from "@/components/icons";
 
 export default function Caching() {
@@ -39,7 +39,8 @@ export default function Caching() {
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="max-w-3xl text-[13px] text-muted">When a request starts with a prefix the engine has already processed (a system prompt, a document, earlier turns), the engine reuses its KV cache. Those tokens skip prefill, arrive faster, and are billed as cached input.</p>
+        <div className="flex items-center gap-2 text-sm text-muted"><p>Repeated prompt prefixes are served from cache and billed as cached input.</p>
+          <InfoTip label="About caching">When a request starts with a prefix the engine has already processed (a system prompt, a document, earlier turns), the engine reuses its KV cache. Those tokens skip prefill, arrive faster, and are billed as cached input.</InfoTip></div>
         <Segmented label="Time window" value={win} onChange={setWin} options={[{ key: "7", label: "7 days" }, { key: "30", label: "30 days" }]} />
       </div>
       <ErrorBox error={stats.error} />
@@ -47,18 +48,18 @@ export default function Caching() {
         <Kpi label="Cache hit rate" value={prompt ? pct(cached / prompt) : "–"} note="cached ÷ prompt tokens" />
         <Kpi label="Cached input tokens" value={compact(cached)} note={`of ${compact(prompt)} prompt tokens`} />
         <Kpi label="Cached input price" value={pct(fraction, 0)} note="of the model's input price" />
-        <Kpi label="Time to first token" value={a.data?.totals.p50_ttft_ms ? `${a.data.totals.p50_ttft_ms} ms` : "–"} note="p50; cached prefixes skip prefill" />
+        <Kpi label="Time to first token" value={a.data?.totals.p50_ttft_ms ? `${a.data.totals.p50_ttft_ms} ms` : "–"} note="p50" info="Cached prefixes skip prefill." />
       </div>
       <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_380px]">
         <Panel title="Hit rate by serving resource" padded={false} description="Per serving resource, from the engines' own token counters.">
-          {stats.loading ? <div className="p-5"><Loading rows={3} /></div> : !items.length ? <p className="px-5 py-10 text-center text-[13px] text-muted">No prompt tokens in this window yet.</p> : (
-            <table className="w-full table-fixed text-left text-[13px]">
-              <thead className="text-[11px] uppercase tracking-wider text-muted"><tr className="border-b border-line">
+          {stats.loading ? <div className="p-5"><Loading rows={3} /></div> : !items.length ? <p className="px-5 py-10 text-center text-sm text-muted">No prompt tokens in this window yet.</p> : (
+            <table className="w-full table-fixed text-left text-sm">
+              <thead className="text-xs text-muted"><tr className="border-b border-line">
                 <th className="px-5 py-2 font-medium">Serving resource</th><th className="w-[34%] px-3 py-2 font-medium">Hit rate</th>
                 <th className="w-28 px-3 py-2 text-right font-medium">Cached</th><th className="w-28 px-5 py-2 text-right font-medium">Prompt</th></tr></thead>
               <tbody>{items.map((i) => { const n = name(i.resource_id); return (
                 <tr key={i.resource_id} className="border-b border-line last:border-0">
-                  <td className="px-5 py-3"><p className="truncate font-medium text-ink">{n.title}</p><p className="truncate text-[11px] text-muted">{n.sub}</p></td>
+                  <td className="px-5 py-3"><p className="truncate font-medium text-ink">{n.title}</p><p className="truncate text-2xs text-muted">{n.sub}</p></td>
                   <td className="px-3 py-3"><div className="flex items-center gap-2"><span className="h-2 flex-1 rounded-full bg-grid"><span className="block h-2 rounded-full bg-mark" style={{ width: `${i.hit_rate * 100}%` }} /></span>
                     <span className="w-12 text-right tabular text-ink">{pct(i.hit_rate)}</span></div></td>
                   <td className="px-3 py-3 text-right tabular">{num(i.cache_read_input_tokens)}</td>
@@ -69,8 +70,8 @@ export default function Caching() {
         </Panel>
         <div className="space-y-4">
           <Panel title="What cached tokens cost" padded={false} description="Published serverless prices per 1M tokens.">
-            <table className="w-full text-left text-[13px]">
-              <thead className="text-[11px] uppercase tracking-wider text-muted"><tr className="border-b border-line"><th className="px-5 py-2 font-medium">Model</th>
+            <table className="w-full text-left text-sm">
+              <thead className="text-xs text-muted"><tr className="border-b border-line"><th className="px-5 py-2 font-medium">Model</th>
                 <th className="px-3 py-2 text-right font-medium">Input</th><th className="px-5 py-2 text-right font-medium">Cached</th></tr></thead>
               <tbody>{(models.data?.items ?? []).filter((m) => m.type === "chat").map((m) => (
                 <tr key={m.model} className="border-b border-line last:border-0"><td className="truncate px-5 py-2 font-mono text-xs text-ink">{m.model}</td>
@@ -79,10 +80,10 @@ export default function Caching() {
             </table>
           </Panel>
           <Panel title="Get more cache hits">
-            <ul className="space-y-2.5 text-[13px] text-body">
+            <ul className="space-y-3 text-sm text-body">
               {["Put what stays the same first: system prompt, tools, documents, then the question.", "Keep the shared prefix byte-for-byte identical across requests.",
                 "On a shared llm-d fleet the endpoint picker sends a request to the replica that already holds its prefix."].map((t) => (
-                <li key={t} className="flex gap-2"><Icon name="check" size={15} className="mt-0.5 shrink-0 text-ok" />{t}</li>))}
+                <li key={t} className="flex gap-2"><Icon name="check" size={15} className="mt-1 shrink-0 text-ok" />{t}</li>))}
             </ul>
           </Panel>
         </div>

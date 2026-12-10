@@ -39,7 +39,7 @@ export default function ProjectSettings() {
           </Card>
         </Section>
         <Section title="Members and roles" description="Groups bound to this project and their role.">
-          {!manage ? <p className="text-[13px] text-muted">Organisation admins manage members.</p>
+          {!manage ? <p className="text-sm text-muted">Organisation admins manage members.</p>
             : bindings.loading ? <Loading /> : <Table rows={bindings.data ?? []} caption="Role bindings" empty="No bindings." columns={[
               { label: "Group", render: (b) => b.principal_type === "group" ? groupName(b.principal_id) : b.principal_id },
               { label: "Role", render: (b) => b.role.replaceAll("_", " ") },
@@ -56,7 +56,7 @@ export default function ProjectSettings() {
                 {manage && s.state !== "not_in_plan" ? (
                   <Toggle id={`svc-${s.key}`} label={s.name} description={s.layer} checked={enabled.has(s.key)} onChange={(v) => toggle(s.key, v)} />
                 ) : (
-                  <div className="py-3"><p className="text-[13px] font-medium text-ink">{s.name}</p><p className="text-xs text-muted">{s.layer}</p></div>
+                  <div className="py-3"><p className="text-sm font-medium text-ink">{s.name}</p><p className="text-xs text-muted">{s.layer}</p></div>
                 )}
               </div>
               {!(manage && s.state !== "not_in_plan") && <Badge value={s.state} label={s.state === "allowed" ? "enabled" : s.state.replaceAll("_", " ")} />}

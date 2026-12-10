@@ -3,7 +3,7 @@
 // gateway's per-request counts, the autoscaling bounds (min 0 scales to zero when idle), plan notes and the rendered
 // Kubernetes objects.
 import { useParams, useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { api, ApiError, Endpoint, qs } from "@/lib/api";
 import { compact, day, money, num, when } from "@/lib/format";
 import { costOf, Deployment, TIERS } from "@/lib/deploy";
@@ -13,7 +13,7 @@ import { useProject } from "@/lib/project";
 import { useLoad } from "@/lib/useLoad";
 import { loadJourneys } from "@/lib/journeys";
 import { SERIES, StackedColumns } from "@/components/ColumnChart";
-import { Badge, Button, CopyId, EmptyState, ErrorBox, Field, inputCls, Kpi, LinkButton, Loading, Panel, Segmented, TextLink } from "@/components/ui";
+import { Badge, Button, CopyId, DisclosureButton, EmptyState, ErrorBox, Field, inputCls, Kpi, LinkButton, Loading, Panel, Segmented, splitFirst, TextLink } from "@/components/ui";
 import { ServingManifests } from "@/components/ServingManifests";
 import { Icon } from "@/components/icons";
 
@@ -49,39 +49,39 @@ export default function DeploymentDetail() {
 
   return (
     <>
-      <TextLink href={`${base}/deployments?tab=list`}><span className="inline-flex items-center gap-1 text-[13px]"><Icon name="chevronRight" size={14} className="rotate-180" />Deployments</span></TextLink>
+      <TextLink href={`${base}/deployments?tab=list`}><span className="inline-flex items-center gap-1 text-sm"><Icon name="chevronRight" size={14} className="rotate-180" />Deployments</span></TextLink>
       <header className="mb-6 mt-3 flex flex-wrap items-start justify-between gap-4">
         <div className="flex min-w-0 items-center gap-3">
-          <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-accent-soft text-accent"><Icon name={tier?.icon ?? "deploy"} size={22} /></span>
+          <span className="grid h-11 w-11 shrink-0 place-items-center rounded-lg bg-accent-soft text-accent"><Icon name={tier?.icon ?? "deploy"} size={22} /></span>
           <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2"><h1 className="text-[22px] font-semibold leading-8">{x.name}</h1><Badge value={x.status} />
+            <div className="flex flex-wrap items-center gap-2"><h1 className="text-xl font-semibold leading-8">{x.name}</h1><Badge value={x.status} />
               <Badge value={x.tier} label={tier?.title ?? x.tier} tone={TIER_TONE[x.tier] ?? "neutral"} /></div>
-            <p className="mt-0.5 text-[13px] text-muted">{x.source.name ?? x.source.id} · created {x.created_at ? when(x.created_at) : ""} by {x.created_by}</p>
+            <p className="mt-1 text-sm text-muted">{x.source.name ?? x.source.id} · created {x.created_at ? when(x.created_at) : ""} by {x.created_by}</p>
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {x.model && <LinkButton href={`${base}/playground?model=${encodeURIComponent(x.model)}`} icon="playground" variant="secondary">Try in playground</LinkButton>}
           {can(["inference", "serverless"], "create") && (confirm
-            ? <span className="flex items-center gap-2 rounded-lg border border-red-200 bg-red-50 px-2 py-1 text-[13px] text-red-900">Delete {x.name}?
+            ? <span className="flex items-center gap-2 rounded-lg border border-red-200 bg-red-50 px-2 py-1 text-sm text-red-900">Delete {x.name}?
                 <Button variant="danger" onClick={remove}>Delete</Button><Button variant="ghost" onClick={() => setConfirm(false)}>Keep</Button></span>
             : <Button variant="danger" onClick={() => setConfirm(true)}>Delete</Button>)}
         </div>
       </header>
       <ErrorBox error={err} />
 
-      <div className="mb-6 grid grid-cols-2 gap-px overflow-hidden rounded-xl border border-line bg-line shadow-[var(--shadow-card)] md:grid-cols-3 xl:grid-cols-6">
+      <div className="mb-6 grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-line bg-line md:grid-cols-3 xl:grid-cols-6">
         {[["Model name", x.model ? <CopyId key="m" value={x.model} chars={30} /> : "–"], ["Engine", plan?.engine ?? tier?.engine ?? "–"],
           ["GPUs per replica", plan?.gpu_type ? `${Math.max(1, Math.round(plan.gpu_count / Math.max(1, plan.replicas)))} × ${plan.gpu_type}${plan.precision ? ` · ${plan.precision}` : ""}` : "Shared pool"],
           ["Replicas", ep.data ? `${ep.data.min_replicas} – ${ep.data.max_replicas}` : x.tier === "serverless" ? "Managed" : plan ? String(plan.replicas) : "–"],
           (plan?.nodes_per_replica ?? 1) > 1 ? ["Multi-node", `${plan!.nodes_per_replica} nodes · TP ${plan!.tensor_parallel} × PP ${plan!.pipeline_parallel}`]
             : ["Tensor parallel", plan?.tensor_parallel ? String(plan.tensor_parallel) : "–"],
           ["Monthly estimate", cost === null ? (x.tier === "serverless" ? "Per token" : "–") : money(cost, plan?.currency ?? "USD")]].map(([k, v]) => (
-          <div key={k as string} className="min-w-0 bg-white px-4 py-3"><p className="text-xs text-muted">{k}</p><div className="mt-1 truncate text-[14px] font-semibold text-ink">{v}</div></div>))}
+          <div key={k as string} className="min-w-0 bg-white px-4 py-3"><p className="text-xs text-muted">{k}</p><div className="mt-1 truncate text-base font-semibold text-ink">{v}</div></div>))}
       </div>
 
       <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_340px]">
         <div className="min-w-0 space-y-5">
-          <div className="flex items-center justify-between"><h2 className="text-[15px] font-semibold">Metrics</h2>
+          <div className="flex items-center justify-between"><h2 className="text-lg font-semibold">Metrics</h2>
             <Segmented label="Time window" value={win} onChange={setWin} options={[{ key: "1", label: "24 hours" }, { key: "7", label: "7 days" }, { key: "30", label: "30 days" }]} /></div>
           <ErrorBox error={m.error} />
           {m.loading && !m.data ? <Loading rows={2} /> : T && <>
@@ -91,7 +91,7 @@ export default function DeploymentDetail() {
               <Kpi label="Latency p50" value={ms(T.p50_latency_ms)} note={`p95 ${ms(T.p95_latency_ms)}`} />
               <Kpi label="Time to first token" value={ms(T.p50_ttft_ms)} note="p50" />
               <Kpi label="Time per output token" value={E ? ms(E.itl_p50_ms) : "–"}
-                note={E ? `p50 · p95 ${ms(E.itl_p95_ms)}` : "From the vLLM engine; not reported for this tier"} />
+                note={E ? `p50 · p95 ${ms(E.itl_p95_ms)}` : "Not reported for this tier"} />
               <Kpi label="Cache hit rate" value={pct(T.cache_hit_rate)} note="of prompt tokens" />
               <Kpi label="Output tokens / GPU-hour" value={m.data!.efficiency.output_tokens_per_gpu_hour === null ? "–" : compact(m.data!.efficiency.output_tokens_per_gpu_hour)}
                 note={m.data!.efficiency.gpu_hours_in_window ? `${num(m.data!.efficiency.gpu_hours_in_window)} GPU-hours` : "Billed per token"} />
@@ -112,10 +112,10 @@ export default function DeploymentDetail() {
         <aside className="space-y-4">
           <Autoscaling d={x} ep={ep.data} onSaved={() => { d.reload(); ep.reload(); }} />
           {!!plan?.notes?.length && <Panel title="Plan notes">
-            <ul className="space-y-2 text-[13px] text-body">{plan.notes.map((n) => <li key={n} className="flex gap-2"><Icon name="info" size={15} className="mt-0.5 shrink-0 text-accent" />{n}</li>)}</ul>
+            <ul className="space-y-2 text-sm text-body">{plan.notes.map((n) => <li key={n} className="flex gap-2"><Icon name="info" size={15} className="mt-0.5 shrink-0 text-slate-400" /><PlanNote text={n} /></li>)}</ul>
           </Panel>}
           <Panel title="Serve it safely">
-            <ul className="space-y-2 text-[13px]">
+            <ul className="space-y-2 text-sm">
               {[["Limit who can call it", "keys"], ["Put it behind a route with fallback", "routing"], ["Turn on guardrails", "guardrails"]].map(([l, t]) => (
                 <li key={t}><TextLink href={`${base}/gateway?tab=${t}`}>{l}</TextLink></li>))}
             </ul>
@@ -135,7 +135,7 @@ function Autoscaling({ d, ep, onSaved }: { d: Deployment; ep: (Endpoint & { gpus
   const [saved, setSaved] = useState(false);
   useEffect(() => { if (ep) { setMin(ep.min_replicas); setMax(ep.max_replicas); } }, [ep]);
   if (!d.endpoint_id) return (
-    <Panel title="Autoscaling"><p className="text-[13px] text-muted">{d.tier === "serverless" ? "Serverless runs on the platform's shared pool, which scales for you. You pay per token." : "This tier has no replicas managed by the platform."}</p></Panel>
+    <Panel title="Autoscaling"><p className="text-sm text-muted">{d.tier === "serverless" ? "Serverless runs on the platform's shared pool, which scales for you. You pay per token." : "This tier has no replicas managed by the platform."}</p></Panel>
   );
   const gpus = ep?.gpus_per_replica ?? 1;
   const save = async () => {
@@ -151,14 +151,14 @@ function Autoscaling({ d, ep, onSaved }: { d: Deployment; ep: (Endpoint & { gpus
       <ErrorBox error={(err as ApiError)?.code === "quota_exceeded" ? { code: "quota_exceeded", message: "The new maximum needs more GPUs than the project has left. Lower it, or ask an admin to raise the quota." } : err} />
       <div className="space-y-4">
         <label className="flex items-start justify-between gap-3">
-          <span><span className="block text-[13px] font-medium text-ink">Scale to zero when idle</span><span className="text-xs text-muted">No GPUs held, so no charge, while nothing calls it. The first request after idle waits for a cold start.</span></span>
+          <span><span className="block text-sm font-medium text-ink">Scale to zero when idle</span><span className="text-xs text-muted">First request after idle has a cold start.</span></span>
           <input type="checkbox" checked={min === 0} disabled={!allowed} onChange={(e) => setMin(e.target.checked ? 0 : 1)} className="mt-1 h-4 w-4 accent-[var(--color-accent)]" />
         </label>
         <div className="grid grid-cols-2 gap-3">
           <Field label="Min replicas" htmlFor="as-min"><input id="as-min" type="number" min={0} max={max} disabled={!allowed} className={`${inputCls} tabular`} value={min} onChange={(e) => setMin(Math.max(0, Number(e.target.value)))} /></Field>
           <Field label="Max replicas" htmlFor="as-max"><input id="as-max" type="number" min={1} max={64} disabled={!allowed} className={`${inputCls} tabular`} value={max} onChange={(e) => setMax(Math.max(1, Number(e.target.value)))} /></Field>
         </div>
-        <div className="rounded-lg bg-slate-50 px-3 py-2.5 text-xs text-muted">
+        <div className="rounded-lg bg-subtle px-3 py-2 text-xs text-muted">
           <div className="flex h-2 overflow-hidden rounded-full bg-grid" aria-hidden>
             <span className="bg-mark" style={{ width: `${(min / Math.max(max, 1)) * 100}%` }} /><span className="bg-indigo-200" style={{ width: `${100 - (min / Math.max(max, 1)) * 100}%` }} />
           </div>
@@ -170,5 +170,18 @@ function Autoscaling({ d, ep, onSaved }: { d: Deployment; ep: (Endpoint & { gpus
         </div>
       </div>
     </Panel>
+  );
+}
+
+// A plan note: its first sentence, the rest behind Details (the text is the sizing planner's).
+function PlanNote({ text }: { text: string }) {
+  const [head, rest] = splitFirst(text);
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  return (
+    <div className="min-w-0">
+      <span>{head}</span>{rest && <> <DisclosureButton open={open} controls={id} onClick={() => setOpen(!open)}>Details</DisclosureButton></>}
+      {rest && <p id={id} hidden={!open} className="mt-1 text-xs leading-5 text-muted">{rest}</p>}
+    </div>
   );
 }

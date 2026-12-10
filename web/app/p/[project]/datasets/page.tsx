@@ -20,7 +20,7 @@ function Report({ d }: { d: Dataset }) {
   const v = d.validation;
   if (!v) return null;
   return (
-    <div className="text-[13px]">
+    <div className="text-sm">
       <div className="flex flex-wrap items-center gap-2"><Badge value={d.status} /><span className="font-medium text-ink">{num(v.valid_rows)} training examples</span>
         <span className="text-muted">{Object.entries(v.shape).filter(([, n]) => n).map(([k, n]) => `${num(n)} ${k}`).join(" · ")}</span></div>
       {v.documents && <>
@@ -153,12 +153,12 @@ function UploadSheet({ onClose, onDone, d, waiting }: { onClose: () => void; onD
                 {choices.map((x) => <option key={x.id} value={x.id}>{x.name}{x.classification ? ` (${x.classification})` : ""}</option>)}</select></Field>
             {pending && <div className="rounded-lg border border-line bg-slate-50 px-3 py-2.5 text-xs leading-5 text-body">
               <p>Put the JSONL file at this location in the project&apos;s object storage (VAST S3), then press <strong>Check upload</strong>. The name and classification already recorded are kept.</p>
-              <code className="mt-1 block break-all font-mono text-[11px] text-ink" data-testid="dataset-location">{pending.uri}</code></div>}
+              <code className="mt-1 block break-all font-mono text-2xs text-ink" data-testid="dataset-location">{pending.uri}</code></div>}
           </div>
         ) : mode === "upload" ? (
-          <label htmlFor="file" className="flex cursor-pointer flex-col items-center rounded-xl border-2 border-dashed border-slate-300 bg-slate-50 px-4 py-8 text-center hover:border-accent/50">
+          <label htmlFor="file" className="flex cursor-pointer flex-col items-center rounded-lg border-2 border-dashed border-slate-300 bg-slate-50 px-4 py-8 text-center hover:border-accent/50">
             <Icon name="upload" size={22} className="text-accent" />
-            <span className="mt-2 text-[13px] font-medium text-ink">{file ? file.name : "Choose a file"}</span>
+            <span className="mt-2 text-sm font-medium text-ink">{file ? file.name : "Choose a file"}</span>
             <span className="mt-1 text-xs text-muted">{file ? `${num(file.size / 1024, 1)} KB` : ".jsonl chats, or .pdf .docx .txt .md .html .csv .json, or a .zip of a folder"}</span>
             <input id="file" type="file" accept={ACCEPT} className="sr-only" onChange={(e) => { const f = e.target.files?.[0] ?? null; setFile(f); if (f) setName(slug(f.name)); }} />
           </label>
@@ -173,7 +173,7 @@ function UploadSheet({ onClose, onDone, d, waiting }: { onClose: () => void; onD
               {CLASSIFICATIONS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></Field>
         </>}
         <p className="text-xs leading-5 text-muted">A JSONL line holds <code>messages</code>, or <code>prompt</code> and <code>completion</code>. Documents are cut into pieces of about 300 words and become plain-text training examples.</p>
-        {step && <p className="text-[13px] text-muted" aria-live="polite">{step}</p>}
+        {step && <p className="text-sm text-muted" aria-live="polite">{step}</p>}
       </div>}
     </SideSheet>
   );

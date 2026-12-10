@@ -3,13 +3,13 @@
 // first shortfall with the projects and items behind it, and the recommendations. Read-only: "Use this" opens the
 // reservation form or the pipeline item with the values filled in as a draft; nothing changes until the person commits.
 import Link from "next/link";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { api } from "@/lib/api";
 import { costText, encodeDraft, withDraft } from "@/lib/assistant";
 import { Forecast, MonthRow, n1, Recommendation, Series, Shortfall, STAGE_TONE } from "@/lib/capacity";
 import { useLoad } from "@/lib/useLoad";
 import { useProject } from "@/lib/project";
-import { Badge, ErrorBox, LinkButton, Loading, Note, Panel, Segmented, Tag } from "@/components/ui";
+import { Badge, Disclosure, DisclosureButton, ErrorBox, InfoTip, LinkButton, Loading, Note, Panel, Segmented, splitFirst, Tag } from "@/components/ui";
 import { Icon } from "@/components/icons";
 
 type Scenario = Forecast["scenario"];
@@ -35,7 +35,7 @@ export default function ForecastPage() {
       <div className="mb-4 flex flex-wrap items-center gap-3" data-testid="forecast-controls">
         <Segmented label="Scenario" options={SCENARIOS} value={scenario} onChange={setScenario} />
         <label className="flex items-center gap-2 text-xs text-muted">Horizon
-          <select id="forecast-horizon" className="h-8 rounded-lg border border-line bg-white px-2 text-[13px] text-ink" value={horizon}
+          <select id="forecast-horizon" className="h-8 rounded-md border border-line bg-white px-2 text-sm text-ink" value={horizon}
             onChange={(e) => setHorizon(Number(e.target.value))}>
             {HORIZONS.map((h) => <option key={h} value={h}>{h} months</option>)}</select></label>
         {series.length > 1 && <Segmented label="GPU type" options={series.map((s) => ({ key: s.gpu_type, label: s.gpu_type }))}
@@ -44,14 +44,15 @@ export default function ForecastPage() {
       </div>
       <ErrorBox error={f.error} />
       {f.loading && !data ? <Loading rows={6} /> : data && <>
-        {data.scope === "project" && <Note>You see this project&apos;s share of the forecast: its run rate and its pipeline. Supply, quotas,
-          reservations and the organisation&apos;s totals are for organisation admins.</Note>}
+        {data.scope === "project" && <div className="mb-4 flex items-center gap-2 text-xs text-muted"><span>This project&apos;s share of the forecast.</span>
+          <InfoTip label="About this forecast">You see this project&apos;s share of the forecast: its run rate and its pipeline. Supply, quotas,
+            reservations and the organisation&apos;s totals are for organisation admins.</InfoTip></div>}
         {current && short.get(current.gpu_type) ? <ShortfallNote s={short.get(current.gpu_type)!} />
           : admin && current && <div role="status" data-testid="forecast-no-shortfall"><Note>No shortfall for {current.gpu_type} in this horizon.</Note></div>}
         {(data.provisioning ?? []).length > 0 && <p className="mb-4 text-xs text-muted" data-testid="forecast-provisioning"
           title={`${data.provisioning.map((p) => `${p.name}: ${p.gpus} × ${p.gpu_type}, ${p.project}`).join("; ")}. Ordered capacity counts as committed spend.`}>
           Includes {n1(data.provisioning.reduce((n, p) => n + p.gpus, 0))} GPUs still provisioning ({data.provisioning.map((p) => p.name).join(", ")}).</p>}
-        {current && <Panel className="mb-6" title={`${current.gpu_type} demand against supply`}
+        {current && <Panel className="mb-6" title={`${current.gpu_type} demand against supply`} descriptionVisible
           description={admin ? `Quota ${current.quota}${current.quota_scope === "all" ? " (shared by every GPU type)" : ""} · pools in ${current.regions.join(", ")}: ${current.pool} GPUs`
             : "This project's demand"}>
           <ForecastChart s={current} admin={admin} />
@@ -60,7 +61,7 @@ export default function ForecastPage() {
         {admin && <Recommendations recs={data.recommendations} base={base} />}
         <Panel className="mb-6" title="Pipeline in this forecast" description="Each item weighted by its likelihood (GPUs per month). Items outside the scenario count as 0."
           actions={<Link href={`${base}/capacity?tab=pipeline`} className="text-xs font-medium text-accent hover:underline">Edit the pipeline</Link>} padded={false}>
-          <div className="overflow-x-auto"><table className="w-full text-[13px]" data-testid="forecast-items">
+          <div className="overflow-x-auto"><table className="w-full text-sm" data-testid="forecast-items">
             <thead><tr className="border-b border-line text-left text-xs text-muted">
               <th className="px-4 py-2 font-medium">Item</th><th className="px-2 py-2 font-medium">Project</th><th className="px-2 py-2 font-medium">Stage</th>
               {data.months.map((m) => <th key={m.month} className="px-2 py-2 text-right font-medium">{m.label.split(" ")[0]}</th>)}</tr></thead>
@@ -74,15 +75,14 @@ export default function ForecastPage() {
               {!data.items.length && <tr><td className="px-4 py-3 text-muted" colSpan={3 + data.months.length}>No pipeline items yet.</td></tr>}</tbody>
           </table></div>
         </Panel>
-        <details className="mb-6 rounded-xl border border-line bg-white px-5 py-3 text-[13px]" data-testid="forecast-method">
-          <summary className="cursor-pointer font-semibold text-ink">Method, assumptions and data gaps</summary>
-          <dl className="mt-3 space-y-2">{(["summary", "baseline", "pipeline", "p50", "p90", "committed", "supply", "gap", "reservation_rule"] as const).map((k) => (
-            <div key={k}><dt className="text-xs font-medium uppercase tracking-wide text-muted">{k.replace("_", " ")}</dt><dd className="text-body">{String(data.method[k])}</dd></div>))}</dl>
+        <Disclosure className="mb-6" testId="forecast-method" summary="Method, assumptions and data gaps">
+          <dl className="space-y-2">{(["summary", "baseline", "pipeline", "p50", "p90", "committed", "supply", "gap", "reservation_rule"] as const).map((k) => (
+            <div key={k}><dt className="text-xs font-medium text-muted">{(k.charAt(0).toUpperCase() + k.slice(1)).replace("_", " ")}</dt><dd className="text-body">{String(data.method[k])}</dd></div>))}</dl>
           <ul className="mt-3 list-disc space-y-1 pl-5 text-muted">{data.assumptions.map((a) => <li key={a}>{a}</li>)}</ul>
           {data.data_gaps.length > 0 && <ul className="mt-3 space-y-1">{data.data_gaps.map((g) => (
-            <li key={g.source} className="flex gap-2"><Icon name="info" size={14} className="mt-0.5 shrink-0 text-amber-600" /><span>{g.reason}</span></li>))}</ul>}
+            <li key={g.source} className="flex gap-2"><Icon name="info" size={14} className="mt-1 shrink-0 text-amber-600" /><span>{g.reason}</span></li>))}</ul>}
           <p className="mt-3 text-xs text-muted">Sources: {data.citations.map((c, i) => <span key={c.id}>{i ? " · " : ""}<Link className="text-accent hover:underline" href={base + c.page} title={c.resource}>{c.label}</Link></span>)}</p>
-        </details>
+        </Disclosure>
       </>}
     </>
   );
@@ -90,12 +90,12 @@ export default function ForecastPage() {
 
 function ShortfallNote({ s }: { s: Shortfall }) {
   return (
-    <div role="status" data-testid="forecast-shortfall" className="mb-4 flex gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-[13px] text-red-950">
+    <div role="status" data-testid="forecast-shortfall" className="mb-4 flex gap-3 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-950">
       <Icon name="warning" size={16} className="mt-0.5 shrink-0 text-red-600" />
       <div className="min-w-0">
         <p className="font-semibold">{s.gpu_type} runs short from {s.first_label}{s.region ? ` in ${s.region}` : ""}</p>
-        <p className="mt-0.5 leading-5">P50 demand {n1(s.demand_p50)} GPUs (P90 {n1(s.demand_p90)}) against a supply of {n1(s.supply)}, set by the {s.binding === "quota" ? "GPU quota" : "region pool"}.
-          {" "}{s.gpus_needed} more {s.gpus_needed === 1 ? "GPU" : "GPUs"} needed at the peak in {s.peak_label}; short in {s.months_short} of the months shown.</p>
+        <p className="mt-1">P50 demand {n1(s.demand_p50)} GPUs (P90 {n1(s.demand_p90)}) against a supply of {n1(s.supply)}, set by the {s.binding === "quota" ? "GPU quota" : "region pool"}.</p>
+        <p className="mt-1 text-xs text-red-900/80 tabular">{s.gpus_needed} more {s.gpus_needed === 1 ? "GPU" : "GPUs"} needed at the peak in {s.peak_label} · short in {s.months_short} of the months shown</p>
       </div>
     </div>
   );
@@ -105,7 +105,7 @@ function Contributors({ s }: { s: Shortfall }) {
   const total = s.contributors.reduce((n, c) => n + c.gpus, 0) || 1;
   return (
     <Panel className="mb-6" title={`What makes up ${s.gpu_type} demand in ${s.first_label}`} description="By project: today's run rate (metered) and the pipeline items, weighted by likelihood." padded={false}>
-      <table className="w-full text-[13px]" data-testid="forecast-contributors">
+      <table className="w-full text-sm" data-testid="forecast-contributors">
         <thead><tr className="border-b border-line text-left text-xs text-muted"><th className="px-4 py-2 font-medium">Project</th><th className="px-2 py-2 font-medium">Source</th>
           <th className="px-2 py-2 font-medium">Stage</th><th className="px-2 py-2 text-right font-medium">GPUs (P50)</th><th className="w-1/4 px-4 py-2 font-medium"><span className="sr-only">Share</span></th></tr></thead>
         <tbody>{s.contributors.map((c) => (
@@ -130,27 +130,45 @@ function Recommendations({ recs, base }: { recs: Recommendation[]; base: string 
   };
   return (
     <section className="mb-6" aria-labelledby="forecast-recs">
-      <h2 id="forecast-recs" className="mb-3 text-[14px] font-semibold text-ink">Recommendations</h2>
+      <h2 id="forecast-recs" className="mb-3 text-base font-semibold text-ink">Recommendations</h2>
       <div className="grid gap-4 lg:grid-cols-2">{recs.map((r) => {
         const to = href(r);
         const cost = costText(r.cost);
-        return (
-          <article key={r.id} data-testid={`forecast-rec-${r.id}`} className={`flex flex-col rounded-xl border bg-white p-4 shadow-[var(--shadow-card)] ${r.recommended ? "border-accent/40 ring-1 ring-accent/20" : "border-line"}`}>
-            <header className="flex items-start justify-between gap-3">
-              <h3 className="text-[14px] font-semibold text-ink">{r.title}</h3>
-              {r.recommended ? <Badge value="recommended" tone="accent" /> : <Badge value="alternative" tone="neutral" />}
-            </header>
-            <p className="mt-2 text-[13px] leading-5 text-body">{r.why}</p>
-            <p className="mt-2 text-xs text-muted">{cost ? <><span className="font-medium text-ink">{cost}</span> · {r.cost.basis}</> : r.cost.basis}</p>
-            {r.assumptions.length > 0 && <ul className="mt-2 list-disc space-y-0.5 pl-4 text-xs text-muted">{r.assumptions.map((a) => <li key={a}>{a}</li>)}</ul>}
-            <p className="mt-2 text-[11px] text-muted">Sources: {r.citations.join(", ")}</p>
-            {to && <div className="mt-3">{r.draft && (r.recommended || r.kind === "move")
-              ? <span data-testid="forecast-use-this"><LinkButton href={to} variant={r.recommended ? "primary" : "secondary"} icon="sparkles">Use this</LinkButton></span>
-              : <Link href={to} className="text-xs font-medium text-accent hover:underline">Open {r.kind === "release" ? "GPU utilisation" : "quotas"}</Link>}</div>}
-          </article>
-        );
+        return <RecCard key={r.id} r={r} to={to} cost={cost} />;
       })}</div>
     </section>
+  );
+}
+
+// A compact recommendation: title and badge, the first sentence of why, the amount, and the rest of why, the cost basis
+// and the assumptions behind Why. The text is the API's (products/capacity), unchanged.
+function RecCard({ r, to, cost }: { r: Recommendation; to: string | null; cost: string | null }) {
+  const [head, rest] = splitFirst(r.why);
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  return (
+    <article data-testid={`forecast-rec-${r.id}`} className={`flex flex-col rounded-lg border bg-white p-4 ${r.recommended ? "border-accent/50" : "border-line"}`}>
+      <header className="flex items-start justify-between gap-3">
+        <h3 className="text-base font-semibold text-ink">{r.title}</h3>
+        {r.recommended ? <Badge value="recommended" tone="accent" label="Recommended" /> : <Badge value="alternative" tone="neutral" label="Alternative" />}
+      </header>
+      <p className="mt-1 text-sm leading-5 text-body">{head}</p>
+      <p className="mt-2 text-sm">{cost ? <span className="font-semibold tabular text-ink">{cost}</span> : <span className="text-xs text-muted">{r.cost.basis}</span>}</p>
+      <div className="mt-auto flex items-center justify-between gap-3 pt-3">
+        <span className="flex items-center gap-3">
+          <DisclosureButton open={open} controls={id} onClick={() => setOpen(!open)}>Why</DisclosureButton>
+          {r.citations.length > 0 && <span className="inline-flex items-center gap-1 text-xs text-muted">Sources <InfoTip label="Sources">{r.citations.join(", ")}</InfoTip></span>}
+        </span>
+        {to && (r.draft && (r.recommended || r.kind === "move")
+          ? <span data-testid="forecast-use-this"><LinkButton href={to} variant={r.recommended ? "primary" : "secondary"} icon="sparkles">Use this</LinkButton></span>
+          : <Link href={to} className="text-xs font-medium text-accent hover:underline">Open {r.kind === "release" ? "GPU utilisation" : "quotas"}</Link>)}
+      </div>
+      <div id={id} hidden={!open} className="mt-3 space-y-2 border-t border-line pt-3 text-xs leading-5 text-body">
+        {rest && <p>{rest}</p>}
+        {cost && <p className="text-muted">{r.cost.basis}</p>}
+        {r.assumptions.length > 0 && <ul className="list-disc space-y-1 pl-4 text-muted">{r.assumptions.map((a) => <li key={a}>{a}</li>)}</ul>}
+      </div>
+    </article>
   );
 }
 
@@ -198,7 +216,7 @@ export function ForecastChart({ s, admin }: { s: Series; admin: boolean }) {
         <Legend swatch={<span className="w-4 border-t-2 border-dashed" style={{ borderColor: C.committed }} />} text="Committed only" />
         {supply && <Legend swatch={<span className="h-0.5 w-4" style={{ background: C.supply }} />} text="Supply (reserved + on-demand headroom)" />}
         {admin && <Legend swatch={<span className="h-2.5 w-4 rounded-sm bg-red-50 ring-1 ring-red-200" />} text="Short at P50 (month in red)" />}
-        <button className="ml-auto rounded-md px-2 py-1 text-xs font-medium text-muted hover:bg-slate-100 hover:text-ink" onClick={() => setAsTable(!asTable)}
+        <button className="ml-auto rounded-md border border-line px-2 py-1 text-xs font-medium text-muted hover:bg-subtle hover:text-ink" onClick={() => setAsTable(!asTable)}
           data-testid="forecast-table-toggle">{asTable ? "Show chart" : "Show table"}</button>
       </div>
       {asTable ? <MonthTable rows={rows} admin={admin} /> : (
@@ -234,7 +252,7 @@ export function ForecastChart({ s, admin }: { s: Series; admin: boolean }) {
 }
 
 function Legend({ swatch, text }: { swatch: React.ReactNode; text: string }) {
-  return <span className="inline-flex items-center gap-1.5">{swatch}{text}</span>;
+  return <span className="inline-flex items-center gap-2">{swatch}{text}</span>;
 }
 
 function Tip({ m, admin, left }: { m: MonthRow; admin: boolean; left: string }) {
@@ -253,7 +271,7 @@ const Row = ({ k, v, strong }: { k: string; v: number; strong?: boolean }) =>
 
 function MonthTable({ rows, admin }: { rows: MonthRow[]; admin: boolean }) {
   return (
-    <div className="overflow-x-auto"><table className="w-full text-[13px]" data-testid="forecast-month-table">
+    <div className="overflow-x-auto"><table className="w-full text-sm" data-testid="forecast-month-table">
       <thead><tr className="border-b border-line text-left text-xs text-muted">
         {["Month", "Run rate", "Pipeline", "P50", "P90", "Committed", ...(admin ? ["Reserved", "On demand", "Supply", "Gap (P50)", "Status"] : [])].map((h, i) =>
           <th key={h} className={`px-2 py-2 font-medium ${i ? "text-right" : ""}`}>{h}</th>)}</tr></thead>

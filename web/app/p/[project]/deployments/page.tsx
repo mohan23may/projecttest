@@ -138,8 +138,8 @@ function Wizard() {
           {STEPS.map((s, i) => (
             <li key={s} className="flex-1">
               <button type="button" onClick={() => i <= step && setStep(i)} disabled={i > step} aria-current={i === step ? "step" : undefined}
-                className={`flex w-full items-center gap-2.5 px-5 py-4 text-left text-[13px] ${i === step ? "font-semibold text-ink" : i < step ? "text-ink hover:bg-slate-50" : "text-slate-400"}`}>
-                <span className={`grid h-6 w-6 shrink-0 place-items-center rounded-full text-[11px] font-semibold ${i < step ? "bg-accent text-white" : i === step ? "border-2 border-accent text-accent" : "border border-line"}`}>
+                className={`flex w-full items-center gap-3 px-5 py-4 text-left text-sm ${i === step ? "font-semibold text-ink" : i < step ? "text-ink hover:bg-slate-50" : "text-slate-400"}`}>
+                <span className={`grid h-6 w-6 shrink-0 place-items-center rounded-full text-2xs font-semibold ${i < step ? "bg-accent text-white" : i === step ? "border-2 border-accent text-accent" : "border border-line"}`}>
                   {i < step ? <Icon name="check" size={13} /> : i + 1}</span>
                 <span className="truncate">{s}</span>
               </button>
@@ -151,8 +151,8 @@ function Wizard() {
           <DraftBanner draft={d.draft} committed={false} onDismiss={d.dismiss} commit="Create deployment" />
           {step === 0 && (
             <>
-              <h2 className="text-[15px] font-semibold">What do you want to serve?</h2>
-              <p className="mt-1 text-[13px] text-muted">Start from the catalogue or from your own registry.</p>
+              <h2 className="text-lg font-semibold">What do you want to serve?</h2>
+              <p className="mt-1 text-sm text-muted">Start from the catalogue or from your own registry.</p>
               <div role="radiogroup" aria-label="Source" className="mt-4 grid gap-3 md:grid-cols-3">
                 {KINDS.map((k) => <ChoiceCard key={k.key} icon={k.icon} title={k.title} description={k.description} selected={kind === k.key}
                   onSelect={() => { setKind(k.key); setId(""); setName(""); }} />)}
@@ -171,15 +171,15 @@ function Wizard() {
                 {unregistered && <div className="mt-3" data-testid="deploy-register-first"><Note tone="warn">Not in the model library: register it before you deploy.
                   <span className="ml-2"><LinkButton variant="secondary" href={`/p/${project.id}/registry?tab=onboarding`}>Register this model</LinkButton></span></Note></div>}
                 {kind === "hf" && id && !unregistered && <p className="mt-2 text-xs text-muted" data-testid="deploy-library-version">Deploys the library&apos;s approved registry version.</p>}
-                {kind === "model_version" && !versions.length && !models.loading && <p className="mt-2 text-[13px] text-muted">No versions yet. <Link className="font-medium text-accent hover:underline" href={`/p/${project.id}/journey/fine-tune`}>Fine-tune a model</Link> first.</p>}
+                {kind === "model_version" && !versions.length && !models.loading && <p className="mt-2 text-sm text-muted">No versions yet. <Link className="font-medium text-accent hover:underline" href={`/p/${project.id}/journey/fine-tune`}>Fine-tune a model</Link> first.</p>}
               </div>
             </>
           )}
 
           {step === 1 && (
             <>
-              <h2 className="text-[15px] font-semibold">Where should it run?</h2>
-              <p className="mt-1 text-[13px] text-muted">Four tiers, from fully managed to your own servers. You can move up a tier later.</p>
+              <h2 className="text-lg font-semibold">Where should it run?</h2>
+              <p className="mt-1 text-sm text-muted">Four tiers, from fully managed to your own servers. You can move up a tier later.</p>
               {d.has("tier") && <p className="mt-2"><Suggested text={`Suggested by assistant: ${TIERS.find((t) => t.key === d.draft?.d.tier)?.title ?? String(d.draft?.d.tier)}`} /></p>}
               <div role="radiogroup" aria-label="Tier" className="mt-4 grid gap-3 md:grid-cols-2 2xl:grid-cols-4">
                 {TIERS.map((t) => {
@@ -194,8 +194,8 @@ function Wizard() {
 
           {step === 2 && (
             <>
-              <h2 className="text-[15px] font-semibold">Expected load</h2>
-              <p className="mt-1 text-[13px] text-muted">The plan recommends GPUs, tensor parallelism and replicas, and prices them from the rate card.</p>
+              <h2 className="text-lg font-semibold">Expected load</h2>
+              <p className="mt-1 text-sm text-muted">The plan recommends GPUs, tensor parallelism and replicas, and prices them from the rate card.</p>
               <form className="mt-4 grid gap-4 sm:grid-cols-3 sm:items-end" onSubmit={(e) => { e.preventDefault(); getPlan(); }}>
                 {([["requests_per_minute", "Requests per minute"], ["prompt_tokens", "Prompt tokens"], ["output_tokens", "Output tokens"]] as const).map(([k, l]) => (
                   <Field key={k} label={l} htmlFor={k}>
@@ -228,7 +228,7 @@ function Wizard() {
 
           {step === 3 && (
             <>
-              <h2 className="text-[15px] font-semibold">Review and create</h2>
+              <h2 className="text-lg font-semibold">Review and create</h2>
               <div className="mt-4 grid gap-6 lg:grid-cols-[1fr_1.3fr]">
                 <div>
                   <Field label="Deployment name" htmlFor="dn" suggested={d.has("name")} hint="Lower case, digits and hyphens. Clients call it through the gateway.">
@@ -257,12 +257,12 @@ function Wizard() {
 
       <aside className="hidden space-y-4 2xl:block">
         <Card>
-          <h3 className="text-[13px] font-semibold">Summary</h3>
-          <dl className="mt-3 space-y-3 text-[13px]">
-            <div><dt className="text-xs text-muted">Source</dt><dd className="mt-0.5 break-words font-medium text-ink">{id ? sourceLabel : "Not chosen"}</dd></div>
-            <div><dt className="text-xs text-muted">Tier</dt><dd className="mt-0.5 font-medium text-ink">{step >= 1 ? tierInfo.title : "–"}</dd></div>
-            <div><dt className="text-xs text-muted">Billing</dt><dd className="mt-0.5 text-ink">{step >= 1 ? tierInfo.billing : "–"}</dd></div>
-            <div><dt className="text-xs text-muted">Estimate</dt><dd className="mt-0.5 text-ink">{plan ? (costOf(plan) === null ? "Per token" : `${money(costOf(plan), plan.currency)} / month`) : "After the plan"}</dd></div>
+          <h3 className="text-sm font-semibold">Summary</h3>
+          <dl className="mt-3 space-y-3 text-sm">
+            <div><dt className="text-xs text-muted">Source</dt><dd className="mt-1 break-words font-medium text-ink">{id ? sourceLabel : "Not chosen"}</dd></div>
+            <div><dt className="text-xs text-muted">Tier</dt><dd className="mt-1 font-medium text-ink">{step >= 1 ? tierInfo.title : "–"}</dd></div>
+            <div><dt className="text-xs text-muted">Billing</dt><dd className="mt-1 text-ink">{step >= 1 ? tierInfo.billing : "–"}</dd></div>
+            <div><dt className="text-xs text-muted">Estimate</dt><dd className="mt-1 text-ink">{plan ? (costOf(plan) === null ? "Per token" : `${money(costOf(plan), plan.currency)} / month`) : "After the plan"}</dd></div>
           </dl>
         </Card>
         <p className="px-1 text-xs leading-5 text-muted">Prices come from the billing platform&apos;s rate card. The console does not invent prices.</p>
@@ -283,16 +283,16 @@ function PlanView({ plan }: { plan: Plan }) {
         <StatTile label="Replicas" value={plan.replicas} note={plan.throughput_tokens_per_second ? `about ${plan.throughput_tokens_per_second.toLocaleString("en-AU")} tokens/s each` : undefined} />
         <StatTile label="Monthly estimate" value={costOf(plan) === null ? "Per token" : money(costOf(plan), plan.currency)} note={plan.price_basis} />
       </div>
-      <div className="mt-4 flex flex-wrap items-center gap-2 text-[13px]"><span className="text-muted">Engine</span><Badge value={plan.engine} tone="accent" /></div>
-      {plan.notes.length > 0 && <ul className="mt-3 space-y-1.5 text-[13px] text-body">
-        {plan.notes.map((n) => <li key={n} className="flex gap-2"><Icon name="info" size={15} className="mt-0.5 text-accent" />{n}</li>)}</ul>}
+      <div className="mt-4 flex flex-wrap items-center gap-2 text-sm"><span className="text-muted">Engine</span><Badge value={plan.engine} tone="accent" /></div>
+      {plan.notes.length > 0 && <ul className="mt-3 space-y-2 text-sm text-body">
+        {plan.notes.map((n) => <li key={n} className="flex gap-2"><Icon name="info" size={15} className="mt-1 text-accent" />{n}</li>)}</ul>}
     </div>
   );
 }
 
 function Manifests({ plan }: { plan: Plan | null }) {
   if (!plan?.manifests.length) return (
-    <div className="rounded-xl border border-dashed border-slate-300 p-6 text-center text-[13px] text-muted">
+    <div className="rounded-lg border border-dashed border-slate-300 p-6 text-center text-sm text-muted">
       The Kubernetes objects for this tier appear here once the plan has run.</div>
   );
   return <ServingManifests manifests={plan.manifests} serving={plan.serving} />;
@@ -318,7 +318,7 @@ function DeploymentList() {
       <ErrorBox error={list.error} />
       {items.length > 0 && <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
         {counts.map(([t, n]) => (
-          <div key={t.key} className="flex items-center gap-3 rounded-xl border border-line bg-white px-4 py-3 shadow-[var(--shadow-card)]">
+          <div key={t.key} className="flex items-center gap-3 rounded-lg border border-line bg-white px-4 py-3">
             <span className="grid h-9 w-9 place-items-center rounded-lg bg-accent-soft text-accent"><Icon name={t.icon} size={17} /></span>
             <div><p className="text-xs text-muted">{t.title}</p><p className="text-lg font-semibold text-ink tabular">{n}</p></div>
           </div>))}
@@ -328,7 +328,7 @@ function DeploymentList() {
           action={<LinkButton href={`/p/${project.id}/deployments?tab=new`} icon="plus">New deployment</LinkButton>} />}
         columns={[
           { label: "Deployment", render: (d) => <div className="flex items-center gap-3"><span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-slate-100 text-slate-600"><Icon name={TIERS.find((t) => t.key === d.tier)?.icon ?? "deploy"} size={15} /></span>
-            <div className="min-w-0"><p className="font-medium text-ink">{d.name}</p><p className="truncate font-mono text-[11px] text-muted">{d.model ?? d.source.name ?? d.source.id}</p></div></div> },
+            <div className="min-w-0"><p className="font-medium text-ink">{d.name}</p><p className="truncate font-mono text-2xs text-muted">{d.model ?? d.source.name ?? d.source.id}</p></div></div> },
           { label: "Tier", render: (d) => <Badge value={d.tier} label={tierTitle(d.tier)} tone={TIER_TONE[d.tier] ?? "neutral"} /> },
           { label: "GPUs", render: (d) => <span className="whitespace-nowrap">{gpus(d)}</span> },
           { label: "Requests (7d)", render: (d) => reqs(d) !== undefined ? num(reqs(d)!) : <span className="text-muted">–</span>, align: "right" },

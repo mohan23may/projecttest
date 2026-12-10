@@ -45,7 +45,7 @@ export default function Connect() {
         <div className="mt-4 grid gap-3 sm:grid-cols-3">
           {[["key", "1. Create a key", "Keys and policies", "keys"], ["external", "2. Export it", "export API_KEY=sk-…", null], ["playground", "3. Try it", "Open the playground", "playground"]].map(([icon, t, s, href]) => (
             <div key={t} className="rounded-lg border border-line px-3 py-2.5">
-              <p className="flex items-center gap-1.5 text-[13px] font-medium text-ink"><Icon name={icon as "key"} size={14} className="text-accent" />{t}</p>
+              <p className="flex items-center gap-2 text-sm font-medium text-ink"><Icon name={icon as "key"} size={14} className="text-accent" />{t}</p>
               {href ? <span className="text-xs"><TextLink href={href === "keys" ? `/p/${project.id}/gateway?tab=keys` : `/p/${project.id}/playground?model=${encodeURIComponent(chosen)}`}>{s}</TextLink></span>
                 : <code className="text-xs text-muted">{s}</code>}
             </div>))}
@@ -53,7 +53,7 @@ export default function Connect() {
       </Panel>
       <aside className="space-y-4">
         <Panel title="Base URLs">
-          <dl className="space-y-3 text-[13px]">
+          <dl className="space-y-3 text-sm">
             <div><dt className="text-xs font-medium text-muted">OpenAI clients</dt><dd className="mt-1"><CopyId value={base} chars={52} /></dd></div>
             <div><dt className="text-xs font-medium text-muted">Anthropic clients</dt><dd className="mt-1"><CopyId value={`${base}/anthropic`} chars={52} /></dd></div>
             <div><dt className="text-xs font-medium text-muted">Authentication</dt><dd className="mt-1 text-xs text-body"><code>Authorization: Bearer</code> or <code>x-api-key</code></dd></div>
@@ -63,11 +63,11 @@ export default function Connect() {
           <ul className="divide-y divide-line">
             {formats.map((f) => (
               <li key={f.path} className="flex items-center justify-between gap-3 px-5 py-2.5">
-                <div className="min-w-0"><p className="text-[13px] font-medium text-ink">{f.name}</p><code className="text-[11px] text-muted">POST {f.path}</code></div>
-                {f.stream ? <Badge value="streaming" tone="accent" /> : <span className="text-[11px] text-muted">JSON</span>}
+                <div className="min-w-0"><p className="text-sm font-medium text-ink">{f.name}</p><code className="text-2xs text-muted">POST {f.path}</code></div>
+                {f.stream ? <Badge value="streaming" tone="accent" /> : <span className="text-2xs text-muted">JSON</span>}
               </li>))}
             <li className="flex items-center justify-between gap-3 px-5 py-2.5">
-              <div><p className="text-[13px] font-medium text-ink">List models</p><code className="text-[11px] text-muted">GET /models</code></div><span className="text-[11px] text-muted">JSON</span></li>
+              <div><p className="text-sm font-medium text-ink">List models</p><code className="text-2xs text-muted">GET /models</code></div><span className="text-2xs text-muted">JSON</span></li>
           </ul>
         </Panel>
         <div className="flex gap-2"><LinkButton href={`/p/${project.id}/gateway?tab=keys`} icon="key" variant="secondary">Create a key</LinkButton>

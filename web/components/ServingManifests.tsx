@@ -20,7 +20,7 @@ export function ServingManifests({ manifests, serving }: { manifests: Manifest[]
   const role = ROLE[m.role ?? "apply"] ?? ROLE.apply;
   return (
     <div className="min-w-0">
-      {serving && <p className="mb-3 text-[13px] text-muted">
+      {serving && <p className="mb-3 text-sm text-muted">
         <code>{serving.chart}</code> chart {serving.chart_version} · vLLM {serving.vllm_version} · release <code>{serving.release}</code> in <code>{serving.namespace}</code>
         {serving.pool ? <> · pool <code>{serving.pool}</code></> : null}</p>}
       <Tabs label="Manifests" value={tab} onChange={setTab} tabs={manifests.map((x, i) => ({ key: String(i), label: x.kind }))} />

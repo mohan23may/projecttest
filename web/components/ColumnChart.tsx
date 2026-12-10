@@ -75,7 +75,7 @@ export function ColumnChart({ points, format, title, valueLabel }: {
 export function BarList({ rows, format }: { rows: { key: string; value: number; note?: string }[]; format: (v: number) => string }) {
   const max = Math.max(0, ...rows.map((r) => r.value)) || 1;
   return (
-    <ul className="space-y-2.5">
+    <ul className="space-y-3">
       {rows.map((r) => (
         <li key={r.key} className="grid grid-cols-[minmax(0,14rem)_1fr_auto] items-center gap-3 text-sm" title={r.note}>
           <span className="truncate text-body" title={r.key}>{r.key}</span>
@@ -119,21 +119,21 @@ export function StackedColumns({ points, series, format, title, height = 220, co
   return (
     <figure>
       <div className={`mb-3 flex flex-wrap items-center gap-2 ${bare ? "justify-end" : "justify-between"}`}>
-        <figcaption className={bare ? "sr-only" : "text-[13px] font-semibold text-ink"}>{title}</figcaption>
+        <figcaption className={bare ? "sr-only" : "text-sm font-semibold text-ink"}>{title}</figcaption>
         <div className="flex items-center gap-3">
           {series.length > 1 && <ul className="flex items-center gap-3 text-xs text-muted" aria-label="Legend">
-            {series.map((s) => <li key={s.key} className="flex items-center gap-1.5"><span aria-hidden className="h-2.5 w-2.5 rounded-sm" style={{ background: s.color }} />{s.label}</li>)}
+            {series.map((s) => <li key={s.key} className="flex items-center gap-2"><span aria-hidden className="h-2.5 w-2.5 rounded-sm" style={{ background: s.color }} />{s.label}</li>)}
           </ul>}
           <button className="rounded-md px-2 py-1 text-xs font-medium text-muted hover:bg-slate-100 hover:text-ink" onClick={() => setAsTable(!asTable)}>{asTable ? "Chart" : "Table"}</button>
         </div>
       </div>
       {asTable ? (
-        <div className="max-h-64 overflow-auto"><table className="w-full text-[13px]"><thead><tr className="text-left text-xs text-muted"><th className="py-1 font-medium">Day</th>
+        <div className="max-h-64 overflow-auto"><table className="w-full text-sm"><thead><tr className="text-left text-xs text-muted"><th className="py-1 font-medium">Day</th>
           {series.map((s) => <th key={s.key} className="py-1 text-right font-medium">{s.label}</th>)}</tr></thead>
           <tbody>{points.map((p) => <tr key={p.key} className="border-t border-line"><td className="py-1">{p.label}</td>
             {p.values.map((v, i) => <td key={i} className="py-1 text-right tabular">{format(v)}</td>)}</tr>)}</tbody></table></div>
       ) : !points.length ? (
-        <div className="grid place-items-center rounded-lg bg-slate-50 text-[13px] text-muted" style={{ height: H * 0.8 }}>No traffic in this window yet.</div>
+        <div className="grid place-items-center rounded-lg bg-slate-50 text-sm text-muted" style={{ height: H * 0.8 }}>No traffic in this window yet.</div>
       ) : (
         <div className="relative" ref={box}>
           <svg viewBox={`0 0 ${W} ${H}`} width={W} height={H} className="block w-full" role="img" aria-label={title}>
@@ -172,7 +172,7 @@ export function StackedColumns({ points, series, format, title, height = 220, co
               style={{ left: `${Math.min(88, Math.max(12, ((left + band * hover + band / 2) / W) * 100))}%`, top: 0 }}>
               <div className="mb-1 font-medium text-ink">{points[hover].label}</div>
               {series.map((s, k) => <div key={s.key} className="flex items-center justify-between gap-4 text-body">
-                <span className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-sm" style={{ background: s.color }} />{s.label}</span>
+                <span className="flex items-center gap-2"><span className="h-2 w-2 rounded-sm" style={{ background: s.color }} />{s.label}</span>
                 <span className="tabular">{format(points[hover].values[k])}</span></div>)}
               {series.length > 1 && <div className="mt-1 flex justify-between gap-4 border-t border-line pt-1 font-medium text-ink"><span>Total</span><span className="tabular">{format(totals[hover])}</span></div>}
             </div>
@@ -251,22 +251,22 @@ export function LineChart({ points, series, format, title, height = 200, max: fi
   return (
     <figure>
       <div className={`mb-3 flex flex-wrap items-center gap-2 ${bare ? "justify-end" : "justify-between"}`}>
-        <figcaption className={bare ? "sr-only" : "text-[13px] font-semibold text-ink"}>{title}</figcaption>
+        <figcaption className={bare ? "sr-only" : "text-sm font-semibold text-ink"}>{title}</figcaption>
         <div className="flex items-center gap-3">
           {(series.length > 1 || target) && <ul className="flex items-center gap-3 text-xs text-muted" aria-label="Legend">
-            {series.length > 1 && series.map((s) => <li key={s.key} className="flex items-center gap-1.5"><span aria-hidden className="h-0.5 w-3 rounded" style={{ background: s.color }} />{s.label}</li>)}
-            {target && <li className="flex items-center gap-1.5"><span aria-hidden className="w-3 border-t border-dashed border-slate-400" />{target.label}</li>}
+            {series.length > 1 && series.map((s) => <li key={s.key} className="flex items-center gap-2"><span aria-hidden className="h-0.5 w-3 rounded" style={{ background: s.color }} />{s.label}</li>)}
+            {target && <li className="flex items-center gap-2"><span aria-hidden className="w-3 border-t border-dashed border-slate-400" />{target.label}</li>}
           </ul>}
           <button className="rounded-md px-2 py-1 text-xs font-medium text-muted hover:bg-slate-100 hover:text-ink" onClick={() => setAsTable(!asTable)}>{asTable ? "Chart" : "Table"}</button>
         </div>
       </div>
       {asTable ? (
-        <div className="max-h-64 overflow-auto"><table className="w-full text-[13px]"><thead><tr className="text-left text-xs text-muted"><th className="py-1 font-medium">{xTitle}</th>
+        <div className="max-h-64 overflow-auto"><table className="w-full text-sm"><thead><tr className="text-left text-xs text-muted"><th className="py-1 font-medium">{xTitle}</th>
           {series.map((s) => <th key={s.key} className="py-1 text-right font-medium">{s.label}</th>)}</tr></thead>
           <tbody>{points.map((p) => <tr key={p.key} className="border-t border-line"><td className="py-1">{p.label}</td>
             {p.values.map((v, i) => <td key={i} className="py-1 text-right tabular">{v === null ? "–" : format(v)}</td>)}</tr>)}</tbody></table></div>
       ) : !points.length ? (
-        <div className="grid place-items-center rounded-lg bg-slate-50 text-[13px] text-muted" style={{ height: H * 0.8 }}>No data in this window.</div>
+        <div className="grid place-items-center rounded-lg bg-slate-50 text-sm text-muted" style={{ height: H * 0.8 }}>No data in this window.</div>
       ) : (
         <div className="relative" ref={box}>
           <svg viewBox={`0 0 ${W} ${H}`} width={W} height={H} className="block w-full" role="img" aria-label={title}>
@@ -295,7 +295,7 @@ export function LineChart({ points, series, format, title, height = 200, max: fi
               style={{ left: `${Math.min(88, Math.max(12, (x(hover) / W) * 100))}%`, top: 0 }}>
               <div className="mb-1 font-medium text-ink">{points[hover].label}</div>
               {series.map((s, k) => <div key={s.key} className="flex items-center justify-between gap-4 text-body">
-                <span className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-sm" style={{ background: s.color }} />{s.label}</span>
+                <span className="flex items-center gap-2"><span className="h-2 w-2 rounded-sm" style={{ background: s.color }} />{s.label}</span>
                 <span className="tabular">{points[hover].values[k] === null ? "–" : format(points[hover].values[k]!)}</span></div>)}
             </div>
           )}
