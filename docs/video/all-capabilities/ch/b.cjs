@@ -44,7 +44,7 @@ module.exports = (X) => {
     },
     ingest: async () => {
       await moveTo(page.locator("#dtext")); await sleep(1000);
-      await click(page.getByRole("button", { name: "Ingest" }), 800);
+      await click(page.getByRole("button", { name: "Ingest", exact: true }), 800);
       await moveTo(page.getByRole("table", { name: "Documents" }));
     },
     search: async () => {
@@ -169,9 +169,9 @@ module.exports = (X) => {
       await type(page.locator("#wi-lic"), "apache-2.0");
       await page.locator("#wi-files").setInputFiles(["files/pytorch_model.bin", "files/config.json"]); await moveTo(page.locator("#wi-files")); await sleep(800);
       fact("hashes", await text(page.locator("main")).then((t) => t.slice(t.indexOf("Files"), t.indexOf("Files") + 400)));
-      await click(page.getByRole("button", { name: "Import" }), 1500);
+      await click(page.getByRole("button", { name: "Import", exact: true }), 1500);
       fact("imported", await text(page.locator("main")).then((t) => t.slice(t.indexOf("Weights imports"), t.indexOf("Weights imports") + 500)));
-      await moveTo(page.getByText("vendor-full-model").last());
+      await moveTo(page.getByText("vendor-full-model").filter({ visible: true }).last());
     },
   };
 };
