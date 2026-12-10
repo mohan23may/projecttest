@@ -35,7 +35,7 @@ export default function FineTunes() {
           { label: "Model", render: (f) => <><Link href={`/p/${project.id}/fine-tune/${f.id}`} className="font-medium text-accent hover:underline">
               {f.model_version ? `${f.model_version.model_name} v${f.model_version.version}` : f.output_model_name ?? "registering…"}</Link>
             <p className="text-xs text-muted">{OBJECTIVE_SHORT[f.objective] ?? f.objective} · {METHOD_SHORT[f.method] ?? f.method} · {f.training_job.gpu_count} × {f.training_job.gpu_type} · from {f.base_model}</p></> },
-          { label: "Progress", render: (f) => <ol className="flex gap-1 text-[11px]">{STAGES.map((s) => {
+          { label: "Progress", render: (f) => <ol className="flex gap-1 text-2xs">{STAGES.map((s) => {
             const at = STAGES.indexOf(f.status), i = STAGES.indexOf(s);
             return <li key={s} className={`rounded px-1.5 py-0.5 ${at >= i && at >= 0 ? "bg-emerald-100 text-emerald-900" : "bg-grid text-muted"}`}>{s.replaceAll("_", " ")}</li>; })}</ol> },
           { label: "Status", render: (f) => <Badge value={f.status} /> },
@@ -61,7 +61,7 @@ function Gate({ f }: { f: FineTuneDetail }) {
 function Promote({ f, endpoints, busy, onPromote }: { f: FineTuneDetail; endpoints: Endpoint[]; busy: boolean; onPromote: (body: unknown) => void }) {
   const [target, setTarget] = useState("new");
   return (
-    <div className="flex gap-1.5">
+    <div className="flex gap-2">
       <label className="sr-only" htmlFor={`p-${f.id}`}>Promote to</label>
       <select id={`p-${f.id}`} className="rounded-md border border-line px-2 py-1 text-sm" value={target} onChange={(e) => setTarget(e.target.value)}>
         <option value="new">New endpoint</option>{endpoints.map((e) => <option key={e.id} value={e.id}>{e.name}</option>)}</select>

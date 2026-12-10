@@ -11,7 +11,7 @@ import { DAYS, Days, PctBar } from "@/components/screens/Utilisation";
 import { Badge, ErrorBox, inputCls, Kpi, Loading, Panel, Segmented, Table } from "@/components/ui";
 import { OpApi } from "./opApi";
 
-export const selectCls = inputCls.replace("mt-1.5 ", "").replace("w-full ", "");   // a filter beside others, sized by the caller
+export const selectCls = inputCls.replace("mt-2 ", "").replace("w-full ", "");   // a filter beside others, sized by the caller
 const DECISION = { serve_tokens: { label: "Serve tokens", tone: "ok" }, rent_gpus: { label: "Rent GPUs", tone: "info" } } as const;
 
 export function Decision({ value }: { value: EconomicsRow["decision"] }) {
@@ -41,10 +41,10 @@ export function FleetOps({ op }: { op: OpApi }) {
     <>
       <div className="mb-5 flex flex-wrap items-end gap-3">
         <Segmented label="Window" value={days} onChange={setDays} options={[...DAYS]} />
-        <label className="text-[13px]"><span className="sr-only">Region</span>
+        <label className="text-sm"><span className="sr-only">Region</span>
           <select aria-label="Region" className={`${selectCls} w-44`} value={region} onChange={(e) => setRegion(e.target.value)}>
             <option value="">All regions</option>{regions.map((r) => <option key={r} value={r}>{r}</option>)}</select></label>
-        <label className="text-[13px]"><span className="sr-only">GPU type</span>
+        <label className="text-sm"><span className="sr-only">GPU type</span>
           <select aria-label="GPU type" className={`${selectCls} w-36`} value={gpu} onChange={(e) => setGpu(e.target.value)}>
             <option value="">All GPU types</option>{gpus.map((g) => <option key={g} value={g}>{g}</option>)}</select></label>
       </div>

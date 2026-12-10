@@ -69,7 +69,7 @@ let current = "start";
       text: () => f.locator("body").innerText(),
       click: async (role, name, i = 0) => { const b = f.getByRole(role, { name, exact: typeof name === "string" }).nth(i); await b.waitFor({ timeout: 10000 }); await b.click(); await settle(); },
       alerts: async () => (await f.locator('[role="alert"]').allInnerTexts()).filter((t) => /error|failed|denied|not found/i.test(t)),
-      expect: async (re, what) => { await f.getByText(re).first().waitFor({ timeout: 10000 }).catch(() => { throw new Error(`not shown: ${what ?? re}`); }); },
+      expect: async (re, what) => { await f.getByText(re).filter({ visible: true }).first().waitFor({ timeout: 10000 }).catch(() => { throw new Error(`not shown: ${what ?? re}`); }); },
     };
   };
 
@@ -254,6 +254,8 @@ let current = "start";
       const rec = box.locator('[data-testid="assistant-option"][aria-label$="(recommended)"]');
       if ((await rec.count()) !== 1) throw new Error(`${await rec.count()} recommended capacity options`);
       const title = await rec.getAttribute("aria-label");
+      // The card shows the first sentence; the rest of the why sits behind its Why button.
+      await rec.getByRole("button", { name: "Why", exact: true }).click();
       const text = (await rec.innerText()).replace(/\s+/g, " ");
       // risk-models used little GPU time: on demand wins, and the why gives the rule, the numbers and what is assumed.
       if (!/^On-demand H200/.test(title)) throw new Error(`recommended ${title}`);
@@ -345,7 +347,9 @@ let current = "start";
       await h.f.locator('[data-testid="forecast-chart"] svg').waitFor();
       for (const id of ["raise-quota-h200", "reserve-h200", "release-idle-h200"])
         await h.f.locator(`[data-testid="forecast-rec-${id}"]`).waitFor({ timeout: 10000 });
-      const reserve = (await h.f.locator('[data-testid="forecast-rec-reserve-h200"]').innerText()).replace(/\s+/g, " ");
+      const reserveCard = h.f.locator('[data-testid="forecast-rec-reserve-h200"]');
+      await reserveCard.getByRole("button", { name: "Why", exact: true }).click();
+      const reserve = (await reserveCard.innerText()).replace(/\s+/g, " ");
       if (!/Reserve 8 x H200 from \w{3} \d{4} for \d+ months/.test(reserve) || !/Rule: reserve when the use you expect/.test(reserve) || !/So reserving costs less/.test(reserve))
         throw new Error(`reserve card: ${reserve.slice(0, 300)}`);
       await h.click("button", "Show table");
@@ -558,7 +562,9 @@ let current = "start";
     });
     await step(h, page, "fine-tune: measures and insights", async () => {
       await h.go(`/p/${sa}/fine-tune/${ftId("support-70b-qlora")}`);
-      for (const t of ["Measures", "Training throughput", "Model FLOPs utilisation", "Goodput", "Where the time went", "GPUs (DCGM)", "Per 1M training tokens", /MFU = /]) await h.expect(t);
+      for (const t of ["Measures", "Training throughput", "Model FLOPs utilisation", "Goodput", "Where the time went", "GPUs (DCGM)", "Per 1M training tokens"]) await h.expect(t);
+      await h.click("button", "Formula");
+      await h.expect(/MFU = /);
       const mfu = await kpi(h, "Model FLOPs utilisation"), good = await kpi(h, "Goodput");
       if (!/\d%/.test(mfu) || !/\d%/.test(good)) throw new Error(`MFU ${mfu}, goodput ${good}`);
       const insights = await h.f.locator('ul[aria-label="Insights"] li').count();

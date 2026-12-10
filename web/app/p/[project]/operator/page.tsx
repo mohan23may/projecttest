@@ -48,7 +48,7 @@ function OperatorSignIn() {
   const url = process.env.NEXT_PUBLIC_OPERATOR_CONSOLE_URL;
   return (
     <>
-      <PageHeader title="Operator" subtitle="Platform staff only." />
+      <PageHeader title="Operator" meta={<Badge value="operator" tone="neutral" label="Operator" />} />
       <Card className="max-w-xl">
         <p className="text-sm">Operator views need an operator sign-in (the operator realm, with multi-factor authentication). Customer accounts cannot open them.</p>
         {url && <p className="mt-3 text-sm"><a className="text-accent underline" href={url}>Open the operator console</a></p>}
@@ -76,7 +76,7 @@ function OperatorInner() {
   const op = opApi(key);
   return (
     <>
-      <PageHeader title="Operator" subtitle={`${SUBTITLE[view]} Platform staff only.`}
+      <PageHeader title="Operator" subtitle={SUBTITLE[view]} meta={<Badge value="operator" tone="neutral" label="Operator" />}
         actions={key && <Button variant="secondary" onClick={forget}>Forget operator key</Button>} />
       {!key ? (
         <Card className="max-w-xl">

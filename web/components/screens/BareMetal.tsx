@@ -139,7 +139,7 @@ function AllocationDetail({ id, images, onChange, onClose }: { id: string; image
         {live && canCreate && <div className="mb-4 flex flex-wrap items-end gap-2">
           <Button variant="secondary" disabled={act.busy} onClick={() => act.run(() => api(`/v1/bare-metal/${id}/reboot${q}`, send("POST", {})))}>Reboot all</Button>
           <label className="sr-only" htmlFor="reimg">Reimage with</label>
-          <select id="reimg" className="h-8 rounded-lg border border-line bg-white px-2 text-[13px]" value={reimageTo} onChange={(e) => setReimageTo(e.target.value)}>
+          <select id="reimg" className="h-8 rounded-lg border border-line bg-white px-2 text-sm" value={reimageTo} onChange={(e) => setReimageTo(e.target.value)}>
             <option value="">Reimage with…</option>
             {images.filter((i) => i.scan_status === "passed").map((i) => <option key={i.id} value={i.id}>{i.name}</option>)}</select>
           <Button variant="secondary" disabled={act.busy || !reimageTo}

@@ -18,7 +18,7 @@ export const NAV: NavGroup[] = [
       { key: "datasets", label: "Datasets", services: ["models"], legacy: "/datasets" },
       { key: "retrieval", label: "Retrieval collections", services: ["retrieval"], legacy: "/retrieval" },
     ] },
-    { label: "Fine-tune", href: "/fine-tune", icon: "tune", description: "SFT, DPO, RFT, distillation and pre-training on open models; imported weights; jobs and experiments.", tabs: [
+    { label: "Fine-tune", href: "/fine-tune", icon: "tune", description: "Train and adapt open models on your data.", tabs: [
       { key: "fine-tunes", label: "Fine-tunes", services: ["models"] },
       { key: "compare", label: "Compare runs", services: ["models"] },
       { key: "new", label: "New fine-tune", services: ["models"] },
@@ -27,28 +27,28 @@ export const NAV: NavGroup[] = [
       { key: "templates", label: "Training templates", services: ["jobs"], legacy: "/training" },
       { key: "experiments", label: "Experiments", services: ["models"], legacy: "/experiments" },
     ] },
-    { label: "Evaluate", href: "/evaluate", icon: "evaluate", description: "Scores against the base model, and the train-evaluate-promote pipeline.", tabs: [
+    { label: "Evaluate", href: "/evaluate", icon: "evaluate", description: "Score tuned models against their base and promote them.", tabs: [
       { key: "evaluations", label: "Evaluations", services: ["models"], legacy: "/evaluations" },
       { key: "promote", label: "Fine-tune and promote", services: ["models"], legacy: "/fine-tunes" },
     ] },
-    { label: "Model registry", href: "/registry", icon: "registry", description: "Your models, versions and lineage, LoRA adapters and onboarding runs.", tabs: [
+    { label: "Model registry", href: "/registry", icon: "registry", description: "Your models, versions, adapters and lineage.", tabs: [
       { key: "models", label: "Models and versions", services: ["models"], legacy: "/models" },
       { key: "adapters", label: "LoRA adapters", services: ["inference"], legacy: "/adapters" },
       { key: "onboarding", label: "Onboarding runs", services: ["inference"], legacy: "/onboarding" },
     ] },
   ] },
   { group: "Deploy", entries: [
-    { label: "Model library", href: "/model-catalogue", icon: "catalogue", description: "Serverless models, NVIDIA NIM microservices, open models and your own: try one in the playground or deploy it.", tabs: [
+    { label: "Model library", href: "/model-catalogue", icon: "catalogue", description: "Models you can try or deploy.", tabs: [
       { key: "library", label: "All models", services: INFERENCE, aliases: ["nim", "open", "yours", "serverless"] },
     ] },
-    { label: "Deployments", href: "/deployments", icon: "deploy", description: "Serve a model on the tier that fits: serverless, dedicated, shared fleet or bare metal.", tabs: [
+    { label: "Deployments", href: "/deployments", icon: "deploy", description: "Serve a model on the tier that fits.", tabs: [
       { key: "list", label: "Deployments", services: INFERENCE },
       { key: "new", label: "New deployment", services: INFERENCE },
       { key: "endpoints", label: "Endpoints", services: INFERENCE, legacy: "/endpoints" },
       { key: "serverless", label: "Serverless", services: INFERENCE, legacy: "/serverless" },
       { key: "batch", label: "Batch", services: INFERENCE, legacy: "/batch" },
     ] },
-    { label: "AI gateway", href: "/gateway", icon: "gateway", description: "One OpenAI- and Anthropic-compatible endpoint in front of every deployment: keys and policies, service tiers, routing with fallback, prompt caching and guardrails.", tabs: [
+    { label: "AI gateway", href: "/gateway", icon: "gateway", description: "One compatible endpoint for every deployment.", tabs: [
       { key: "overview", label: "Overview", services: INFERENCE },
       { key: "keys", label: "Keys and policies", services: INFERENCE, legacy: "/keys" },
       { key: "tiers", label: "Service tiers", services: INFERENCE },
@@ -57,13 +57,13 @@ export const NAV: NavGroup[] = [
       { key: "guardrails", label: "Guardrails", services: INFERENCE },
       { key: "connect", label: "Connect", services: INFERENCE },
     ] },
-    { label: "Playground", href: "/playground", icon: "playground", description: "Chat with any model through the gateway, see tokens and latency, compare two models and copy the code.", tabs: [
+    { label: "Playground", href: "/playground", icon: "playground", description: "Chat with a model, compare two and copy the code.", tabs: [
       { key: "chat", label: "Chat", services: INFERENCE },
       { key: "compare", label: "Compare", services: INFERENCE },
     ] },
   ] },
   { group: "Compute", entries: [
-    { label: "Bare metal", href: "/bare-metal", icon: "server", description: "Order servers, pick hardened images and follow acceptance and break-fix.", tabs: [
+    { label: "Bare metal", href: "/bare-metal", icon: "server", description: "Order servers and follow acceptance and break-fix.", tabs: [
       { key: "servers", label: "Servers and images", services: ["bare_metal"] },
       { key: "operator", label: "Operator view", admin: true, legacy: "/operator" },
     ] },
@@ -78,22 +78,22 @@ export const NAV: NavGroup[] = [
     ] },
   ] },
   { group: "Operate", entries: [
-    { label: "Usage and billing", href: "/usage", icon: "billing", description: "Usage, invoices and reconciliation, and the SKUs behind the prices.", tabs: [
+    { label: "Usage and billing", href: "/usage", icon: "billing", description: "Usage, invoices, reconciliation and SKUs.", tabs: [
       { key: "usage", label: "Usage" },
       { key: "invoices", label: "Invoices and reconciliation", admin: true, legacy: "/billing" },
       { key: "skus", label: "Catalogue and SKUs", legacy: "/catalogue" },
     ] },
-    { label: "GPU utilisation", href: "/utilisation", icon: "gpu", description: "How busy the GPUs you hold are, what idle time costs, what to change, and tokens per GPU-hour.", tabs: [
+    { label: "GPU utilisation", href: "/utilisation", icon: "gpu", description: "How busy your GPUs are and what idle time costs.", tabs: [
       { key: "overview", label: "Overview" },
       { key: "tokens", label: "Token economics" },
     ] },
-    { label: "Capacity", href: "/capacity", icon: "capacity", description: "GPU quotas, reservations, the demand forecast and pipeline, regions and sovereignty.", tabs: [
+    { label: "Capacity", href: "/capacity", icon: "capacity", description: "Quotas, reservations, forecast and regions.", tabs: [
       { key: "quotas", label: "Quotas and reservations", admin: true },
       { key: "forecast", label: "Forecast" },
       { key: "pipeline", label: "Pipeline" },
       { key: "regions", label: "Regions and sovereignty", legacy: "/regions" },
     ] },
-    { label: "Settings", href: "/settings", icon: "settings", description: "Project services, members and roles, marketplace and confidential AI.", tabs: [
+    { label: "Settings", href: "/settings", icon: "settings", description: "Services, members, marketplace and confidential AI.", tabs: [
       { key: "project", label: "Project and members" },
       { key: "marketplace", label: "Marketplace", legacy: "/marketplace" },
       { key: "confidential", label: "Confidential AI", services: ["confidential_ai"], legacy: "/confidential" },

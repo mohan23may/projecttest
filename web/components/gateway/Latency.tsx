@@ -60,11 +60,11 @@ export function LatencyCharts({ a }: { a: Analytics }) {
 export function ModelMeasures({ a }: { a: Analytics }) {
   const rows = a.by_model.filter((m) => m.requests > 0).sort((x, y) => (y.requests + y.errors) - (x.requests + x.errors)).slice(0, 8);
   const basis: Record<string, string> = { token_prices: "token prices", gpu_time: "GPU time", mixed: "tokens and GPU time" };
-  if (!rows.length) return <p className="px-5 py-8 text-center text-[13px] text-muted">No traffic in this window.</p>;
+  if (!rows.length) return <p className="px-5 py-8 text-center text-sm text-muted">No traffic in this window.</p>;
   return (
     <div className="overflow-x-auto">
-      <table className="w-full min-w-[720px] text-left text-[13px]">
-        <thead className="text-[11px] uppercase tracking-wider text-muted"><tr className="border-b border-line">
+      <table className="w-full min-w-[720px] text-left text-sm">
+        <thead className="text-xs text-muted"><tr className="border-b border-line">
           <th className="px-5 py-2 font-medium">Model</th>
           <th className="px-3 py-2 text-right font-medium">TTFT p95</th>
           <th className="px-3 py-2 text-right font-medium">ITL p95</th>
@@ -125,14 +125,14 @@ export function SloEditor({ slo, onSaved }: { slo: Slos | undefined; onSaved: ()
   return (
     <Panel title="Service-level objectives" description="Goodput counts a request as good when its time to first token and its mean inter-token time (TPOT) are both within the objective that applies: the key's, else the tier's, else the project's, else the default.">
       <ErrorBox error={err} />
-      <table className="w-full text-left text-[13px]">
-        <thead className="text-[11px] uppercase tracking-wider text-muted"><tr className="border-b border-line">
+      <table className="w-full text-left text-sm">
+        <thead className="text-xs text-muted"><tr className="border-b border-line">
           <th className="py-2 font-medium">Applies to</th><th className="w-24 py-2 text-right font-medium">TTFT</th><th className="w-24 py-2 text-right font-medium">ITL</th><th className="w-20" />
         </tr></thead>
         <tbody>
           {rows.map((r) => (
             <tr key={`${r.scope}:${r.ref}`} className="border-b border-line last:border-0">
-              <td className="py-2"><p className="text-ink">{r.name}</p>{r.by && <p className="text-[11px] text-muted">{r.scope === "default" ? slo.default.source : `set by ${r.by}`}</p>}</td>
+              <td className="py-2"><p className="text-ink">{r.name}</p>{r.by && <p className="text-2xs text-muted">{r.scope === "default" ? slo.default.source : `set by ${r.by}`}</p>}</td>
               <td className="whitespace-nowrap py-2 pl-3 text-right tabular">{ms(r.ttft_ms)}</td>
               <td className="whitespace-nowrap py-2 pl-3 text-right tabular">{ms(r.itl_ms)}</td>
               <td className="py-2 text-right">{canEdit && r.scope !== "default" && <button type="button" disabled={busy} onClick={() => remove(r.scope, r.ref)}

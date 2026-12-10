@@ -36,12 +36,12 @@ export default function CapacityPage() {
 
   return (
     <>
-      <PageHeader title="Quotas and reservations" subtitle="Your organisation's GPU quota and what it holds in each region. Other tenants' holdings are never shown." />
+      <PageHeader title="Quotas and reservations" subtitle="GPU quota and holdings by region. Other tenants' holdings are never shown." />
       <ErrorBox error={cap.error || res.error || act.error} />
       {cap.loading ? <Loading /> : cap.data && <div className="mb-6 grid grid-cols-2 gap-4 lg:grid-cols-4">
         <StatTile label="GPU quota" value={cap.data.gpu_quota_total} note="Across all projects" />
-        <StatTile label="GPUs held" value={cap.data.held_total} note="Reserved, in use and preemptible" />
-        <StatTile label="Quota by GPU type" value={quotas.length ? quotas.map(([k, v]) => `${k} ${v}`).join(" · ") : "none set"} note="Set by the platform at order time" />
+        <StatTile label="GPUs held" value={cap.data.held_total} note="Reserved, in use, preemptible" />
+        <StatTile label="Quota by GPU type" value={<span className="text-lg">{quotas.length ? quotas.map(([k, v]) => `${k} ${v}`).join(" / ") : "none set"}</span>} note="Set at order time" />
         <StatTile label="Reservations" value={(res.data?.items ?? []).filter((x) => x.status === "active").length} note="Active" />
       </div>}
       <Section title="Holdings by region">

@@ -51,29 +51,31 @@ export default function PlanOrganisation() {
   const [done, setDone] = useState<boolean[]>(() => PLAN_CHECKLIST.map(() => false));
   const count = done.filter(Boolean).length;
   return (
-    <main className="mx-auto max-w-4xl px-6 py-12">
-      <div className="flex items-center justify-between gap-4">
-        <p className="flex items-center gap-2 text-sm font-medium text-accent"><Logo size={22} />AI Cloud</p>
+    <main className="mx-auto max-w-4xl px-8 py-10">
+      <div className="flex items-center justify-between gap-4 border-b border-line pb-4">
+        <p className="flex items-center gap-2 text-sm font-semibold text-ink"><Logo size={24} />AI Cloud</p>
         <LinkButton href="/" variant="secondary">Sign in</LinkButton>
       </div>
-      <h1 className="mt-4 text-3xl font-semibold" data-testid="plan-title">Plan your organisation</h1>
+      <h1 className="mt-8 text-xl font-semibold" data-testid="plan-title">Plan your organisation</h1>
       <p className="mt-1 text-sm text-muted">Eight decisions to make before the first sign-in.</p>
 
-      <ol className="mt-8 space-y-3" data-testid="plan-steps">
+      <ol className="mt-6 overflow-hidden rounded-lg border border-line bg-white" data-testid="plan-steps">
         {PLAN_STEPS.map((s, i) => (
-          <li key={s.title} data-testid={`plan-step-${i + 1}`} className="rounded-xl border border-line bg-white p-4 shadow-sm">
-            <div className="flex items-start gap-3">
-              <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-accent/10 text-sm font-semibold text-accent">{i + 1}</span>
+          <li key={s.title} data-testid={`plan-step-${i + 1}`} className="border-b border-line px-4 py-4 last:border-0">
+            <div className="flex items-start gap-4">
+              <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-line text-xs font-semibold text-muted tabular">{i + 1}</span>
               <div className="min-w-0 flex-1">
-                <h2 className="text-[15px] font-semibold text-ink">{s.title}</h2>
-                <p className="text-sm text-muted">{s.line}</p>
-                <ul className="mt-2 flex flex-wrap gap-1.5" aria-label="What to decide">
-                  {s.decide.map((d) => <li key={d} className="rounded-md bg-slate-100 px-2 py-0.5 text-xs text-slate-700">{d}</li>)}
+                <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                  <h2 className="text-base font-semibold text-ink">{s.title}</h2>
+                  <p className="text-sm text-muted">{s.line}</p>
+                </div>
+                <ul className="mt-2 flex flex-wrap gap-1" aria-label="What to decide">
+                  {s.decide.map((d) => <li key={d} className="rounded bg-slate-100 px-1.5 py-0.5 text-2xs font-medium text-slate-700">{d}</li>)}
                 </ul>
-                <dl className="mt-3 grid gap-x-6 gap-y-1 text-xs sm:grid-cols-3">
-                  <div><dt className="inline text-muted">Owner </dt><dd className="inline font-medium text-ink">{s.owner}</dd></div>
-                  <div><dt className="inline text-muted">Have ready </dt><dd className="inline font-medium text-ink">{s.ready}</dd></div>
-                  <div><dt className="inline text-muted">Where </dt><dd className="inline font-medium text-ink">{s.where}</dd></div>
+                <dl className="mt-3 grid gap-x-6 gap-y-2 text-xs sm:grid-cols-[1fr_1.2fr_1.4fr]">
+                  <div><dt className="text-2xs text-muted">Owner</dt><dd className="text-ink">{s.owner}</dd></div>
+                  <div><dt className="text-2xs text-muted">Have ready</dt><dd className="text-ink">{s.ready}</dd></div>
+                  <div><dt className="text-2xs text-muted">Where</dt><dd className="text-ink">{s.where}</dd></div>
                 </dl>
               </div>
             </div>
@@ -81,16 +83,16 @@ export default function PlanOrganisation() {
         ))}
       </ol>
 
-      <section className="mt-8 rounded-xl border border-line bg-white p-4 shadow-sm" data-testid="plan-checklist">
+      <section className="mt-6 rounded-lg border border-line bg-white p-4" data-testid="plan-checklist">
         <div className="flex items-center justify-between gap-4">
-          <h2 className="text-[15px] font-semibold text-ink">Ready to start</h2>
+          <h2 className="text-base font-semibold text-ink">Ready to start</h2>
           <span className="text-xs text-muted" data-testid="plan-checklist-count">{count} of {PLAN_CHECKLIST.length}</span>
         </div>
         <ul className="mt-3 grid gap-2 sm:grid-cols-2">
           {PLAN_CHECKLIST.map((c, i) => (
             <li key={c}>
               <label className="flex items-center gap-2 text-sm text-ink">
-                <input type="checkbox" checked={done[i]} data-testid={`plan-check-${i + 1}`}
+                <input type="checkbox" className="h-4 w-4 accent-[var(--color-accent)]" checked={done[i]} data-testid={`plan-check-${i + 1}`}
                   onChange={(e) => setDone((d) => d.map((x, j) => (j === i ? e.target.checked : x)))} />
                 {c}
               </label>

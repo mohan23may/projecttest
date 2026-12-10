@@ -30,7 +30,7 @@ export default function CataloguePage() {
         <label htmlFor="prod">Product</label>
         <select id="prod" className="rounded-md border border-line bg-white px-2 py-1.5" value={product} onChange={(e) => setProduct(e.target.value)}>
           {PRODUCTS.map((p) => <option key={p} value={p}>{p ? p.replaceAll("_", " ") : "All products"}</option>)}</select>
-        <label className="flex items-center gap-1.5"><input type="checkbox" checked={retired} onChange={(e) => setRetired(e.target.checked)} /> Include retired</label>
+        <label className="flex items-center gap-2"><input type="checkbox" checked={retired} onChange={(e) => setRetired(e.target.checked)} /> Include retired</label>
       </div>
       <Section title="SKUs">
         {cat.loading ? <Loading /> : <Table rows={c?.skus ?? []} caption="SKUs" empty="No SKUs match." columns={[

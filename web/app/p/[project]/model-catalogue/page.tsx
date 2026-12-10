@@ -112,22 +112,22 @@ function Library() {
           </select>
         </div>
       </div>
-      <div className="mb-5 flex flex-wrap items-center gap-1.5">
+      <div className="mb-5 flex flex-wrap items-center gap-2">
         <span className="mr-1 text-xs font-medium text-muted">Task</span>
         {["all", ...tasks].map((t) => (
           <button key={t} type="button" onClick={() => setTask(t)} aria-pressed={task === t}
-            className={`h-7 rounded-md px-2.5 text-xs font-medium transition-colors ${task === t ? "bg-ink text-white" : "bg-white text-muted ring-1 ring-line hover:text-ink"}`}>
+            className={`h-7 rounded-md px-3 text-xs font-medium transition-colors ${task === t ? "bg-ink text-white" : "bg-white text-muted ring-1 ring-line hover:text-ink"}`}>
             {t === "all" ? "All" : TASKS[t] ?? t}</button>
         ))}
       </div>
       <ErrorBox error={serverless.error} />
       {loading && !cards.length ? <Loading rows={4} /> : !shown.length ? (
-        source === "yours" && !q ? <EmptyState icon="registry" title="No models of your own yet" text="Fine-tune a catalogue model on your data, or register weights you trained elsewhere."
+        source === "yours" && !q ? <EmptyState icon="registry" title="No models of your own yet" text="Fine-tune a model, or register your own weights."
           action={<LinkButton href={`/p/${project.id}/journey/fine-tune`}>Fine-tune on my data</LinkButton>}
-          secondary={<LinkButton variant="secondary" href={`/p/${project.id}/journey/trained-model`}>I have a trained model</LinkButton>} />
+          secondary={<LinkButton variant="ghost" href={`/p/${project.id}/journey/trained-model`}>I have a trained model</LinkButton>} />
           : <EmptyState icon="search" title="No models match" text="Try another source or task, or a shorter search." />
       ) : (
-        <div className="grid gap-4 [grid-template-columns:repeat(auto-fill,minmax(290px,1fr))]">
+        <div className="grid gap-4 [grid-template-columns:repeat(auto-fill,minmax(260px,1fr))]">
           {shown.map((c) => <ModelCard key={c.key} c={c} onOpen={() => setOpen(c)} />)}
         </div>
       )}
@@ -138,38 +138,37 @@ function Library() {
 
 function Logo({ publisher, size = 40 }: { publisher: string; size?: number }) {
   const p = pub(publisher);
-  return <span className="grid shrink-0 place-items-center rounded-xl text-[12px] font-bold uppercase tracking-tight text-white" style={{ background: p.bg, width: size, height: size }}>
+  return <span className="grid shrink-0 place-items-center rounded-md bg-slate-100 text-xs font-semibold uppercase text-slate-700" style={{ width: size, height: size }}>
     {p.label.replace(/[^A-Za-z]/g, "").slice(0, 2)}</span>;
 }
 
 function ModelCard({ c, onOpen }: { c: Card; onOpen: () => void }) {
   const { project } = useProject();
-  const badges = [c.serverless && ["Serverless", "bg-emerald-50 text-emerald-800 ring-emerald-600/15"], c.nim && ["NVIDIA NIM", "bg-lime-50 text-lime-800 ring-lime-600/20"],
-    c.dedicated && ["Dedicated", "bg-slate-50 text-slate-700 ring-slate-500/15"], c.llmd && ["llm-d", "bg-sky-50 text-sky-800 ring-sky-600/15"],
-    c.fineTunable && ["Fine-tunable", "bg-violet-50 text-violet-800 ring-violet-600/15"]].filter(Boolean) as [string, string][];
+  const badges = [c.serverless && "Serverless", c.nim && "NVIDIA NIM", c.dedicated && "Dedicated", c.llmd && "llm-d", c.fineTunable && "Fine-tunable"].filter(Boolean) as string[];
   const specs = [TASKS[c.task] ?? c.task, c.size, c.contextK ? `${c.contextK}K context` : null].filter(Boolean);
   return (
-    <article className="group flex flex-col rounded-xl border border-line bg-white shadow-[var(--shadow-card)] transition-all hover:border-slate-300 hover:shadow-[var(--shadow-pop)]">
+    <article className="group flex flex-col rounded-lg border border-line bg-white transition-colors hover:border-slate-300">
       <button type="button" onClick={onOpen} className="flex flex-1 flex-col p-4 text-left">
         <div className="flex items-start gap-3">
-          <Logo publisher={c.publisher} />
+          <Logo publisher={c.publisher} size={32} />
           <div className="min-w-0 flex-1">
-            <h3 className="truncate text-[14px] font-semibold text-ink" title={c.name}>{c.name}</h3>
+            <h3 className="truncate text-base font-semibold text-ink" title={c.name}>{c.name}</h3>
             <p className="truncate text-xs text-muted">{pub(c.publisher).label}{c.stage ? ` · ${c.stage}` : ""}</p>
           </div>
         </div>
-        <p className="mt-2.5 text-xs text-body">{specs.join(" · ")}</p>
-        <p className="mt-1.5 line-clamp-2 min-h-10 text-xs leading-5 text-muted">{c.description}</p>
-        <div className="mt-3 flex flex-wrap gap-1">
-          {badges.map(([l, cls]) => <span key={l} className={`rounded-md px-1.5 py-0.5 text-[11px] font-medium ring-1 ring-inset ${cls}`}>{l}</span>)}
+        <p className="mt-3 truncate text-xs text-body">{specs.join(" · ")}</p>
+        <p className="mt-1 truncate text-xs text-muted" title={c.description}>{c.description}</p>
+        <div className="mt-3 flex flex-wrap items-center gap-1">
+          {badges.slice(0, 3).map((l) => <Tag key={l}>{l}</Tag>)}
+          {badges.length > 3 && <span className="text-2xs text-muted" title={badges.slice(3).join(", ")}>+{badges.length - 3}</span>}
         </div>
       </button>
-      <div className="flex items-center justify-between gap-2 border-t border-line px-4 py-2.5">
+      <div className="flex items-center justify-between gap-2 border-t border-line px-4 py-2">
         {c.price ? <div className="min-w-0 text-xs leading-4"><span className="font-semibold text-ink tabular">{perM(c.price.input)}</span>
           {c.price.output > 0 ? <><span className="text-muted"> in · </span><span className="font-semibold text-ink tabular">{perM(c.price.output)}</span><span className="text-muted"> out /1M</span></>
             : <span className="text-muted"> per 1M tokens</span>}</div>
           : <span className="text-xs text-muted">{c.yours ? (c.tryModel ? "Deployed" : "Not deployed") : "Dedicated GPUs, per GPU-hour"}</span>}
-        <div className="flex shrink-0 gap-1.5">
+        <div className="flex shrink-0 gap-2">
           {c.tryModel && <LinkButton href={`/p/${project.id}/playground?model=${encodeURIComponent(c.tryModel)}`} variant="secondary">Try</LinkButton>}
           {c.deploySource && <LinkButton href={deployHref(project.id, c.deploySource)} variant={c.tryModel ? "ghost" : "secondary"}>Deploy</LinkButton>}
         </div>
@@ -186,11 +185,11 @@ function Detail({ c, onClose }: { c: Card; onClose: () => void }) {
       footer={<div className="flex justify-end gap-2">
         {c.tryModel && <LinkButton variant="secondary" icon="playground" href={`/p/${project.id}/playground?model=${encodeURIComponent(c.tryModel)}`}>Try in playground</LinkButton>}
         {c.deploySource ? <LinkButton icon="deploy" href={deployHref(project.id, c.deploySource)}>Deploy</LinkButton>
-          : !c.tryModel && <span className="text-[13px] text-muted">A model without an approved licence is neither deployed nor served.</span>}</div>}>
-      <p className="mb-4 text-[13px] leading-6 text-body">{c.description}</p>
+          : !c.tryModel && <span className="text-sm text-muted">A model without an approved licence is neither deployed nor served.</span>}</div>}>
+      <p className="mb-4 text-sm leading-6 text-body">{c.description}</p>
       {c.price && <div className="mb-5 grid grid-cols-3 gap-2">
         {[["Input", c.price.input], ["Cached input", c.price.cached], ["Output", c.price.output]].map(([l, v]) => (
-          <div key={l as string} className="rounded-lg border border-line px-3 py-2"><p className="text-[11px] text-muted">{l} /1M</p><p className="text-[15px] font-semibold text-ink tabular">{perM(v as number)}</p></div>))}
+          <div key={l as string} className="rounded-lg border border-line px-3 py-2"><p className="text-2xs text-muted">{l} /1M</p><p className="text-lg font-semibold text-ink tabular">{perM(v as number)}</p></div>))}
       </div>}
       <KeyValue items={[
         ["Task", TASKS[c.task] ?? c.task],
@@ -200,15 +199,15 @@ function Detail({ c, onClose }: { c: Card; onClose: () => void }) {
         ...(c.repo ? [["Source", <CopyId key="r" value={c.repo} chars={40} />] as [string, React.ReactNode]] : []),
         ...(c.nim ? [["Container image", <CopyId key="i" value={c.nim.image} chars={36} />] as [string, React.ReactNode]] : []),
         ...(c.baseModel ? [["Base model", c.baseModel] as [string, string]] : []),
-        ["Serve it as", <div key="t" className="flex flex-wrap gap-1.5">{c.serverless && <Badge value="serverless" label="Serverless" tone="ok" />}
+        ["Serve it as", <div key="t" className="flex flex-wrap gap-2">{c.serverless && <Badge value="serverless" label="Serverless" tone="ok" />}
           {(c.nim?.tiers ?? (c.dedicated ? ["dedicated", ...(c.llmd ? ["shared"] : []), "bare_metal"] : [])).filter((t) => t !== "serverless").map((t) => <Tag key={t}>{tierLabel(t)}</Tag>)}</div>],
         ["Fine-tuning", c.fineTunable ? "LoRA fine-tuning available" : "–"],
       ]} />
       {c.nim && c.nim.gpus.length > 0 && <>
-        <h3 className="mb-2 mt-6 text-[13px] font-semibold">GPU profiles{c.nim.profiles_source === "estimated" && <span className="ml-2 font-normal text-muted">estimated</span>}</h3>
+        <h3 className="mb-2 mt-6 text-sm font-semibold">GPU profiles{c.nim.profiles_source === "estimated" && <span className="ml-2 font-normal text-muted">estimated</span>}</h3>
         <div className="overflow-hidden rounded-lg border border-line">
-          <table className="w-full text-left text-[13px]">
-            <thead className="bg-slate-50 text-[11px] uppercase tracking-wider text-muted"><tr>
+          <table className="w-full text-left text-sm">
+            <thead className="bg-subtle text-xs text-muted"><tr>
               <th className="px-3 py-2 font-medium">GPUs</th><th className="px-3 py-2 font-medium">Precision</th><th className="px-3 py-2 font-medium">Engine</th></tr></thead>
             <tbody>{c.nim.gpus.map((g, i) => <tr key={i} className="border-t border-line">
               <td className="px-3 py-2">{g.count} × {g.gpu_type}</td><td className="px-3 py-2">{g.precision}</td><td className="px-3 py-2">{g.engine}</td></tr>)}</tbody>

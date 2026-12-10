@@ -9,7 +9,7 @@ module.exports = (X) => {
     bm: async () => {
       fact("bm", await text(page.locator("main")));
       await moveTo(page.getByRole("table", { name: "Images" })); await sleep(1500);
-      await scrollTo(page.getByText("Network overlay"), 300);
+      await scrollTo(page.getByText("Network overlay", { exact: true }), 300);
       await moveTo(page.getByText("VXLAN VNI")); await top();
     },
     order: async () => {

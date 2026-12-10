@@ -12,7 +12,7 @@ import { useProject } from "@/lib/project";
 import { useLoad } from "@/lib/useLoad";
 import { FORMAT_KIND, Grader, Hyperparameters, KIND_LABEL, Methods, OBJECTIVE_DATA, OBJECTIVE_SHORT, Plan, strategyLabel } from "@/lib/finetune";
 import type { IconName } from "@/components/icons";
-import { Button, Card, ChoiceCard, Empty, ErrorBox, Field, inputCls, Loading, Note, Section, Segmented, Suggested, Table, Toggle } from "@/components/ui";
+import { Button, Card, ChoiceCard, Empty, ErrorBox, Field, InfoTip, inputCls, Loading, Note, Section, Segmented, Suggested, Table, Toggle } from "@/components/ui";
 import { DraftBanner } from "@/components/Assistant";
 import { useDraft } from "@/lib/assistant";
 
@@ -165,8 +165,8 @@ export default function LaunchForm() {
               <select id="ft-ds" className={inputCls} value={dsId} onChange={(e) => setDs(e.target.value)}>{ready.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</select>
             </Field>
             <div className="min-w-0">
-              <p className="text-[13px] font-medium text-ink">Validation</p>
-              <div className="mt-1.5"><Segmented label="Validation" value={validation} onChange={setValidation}
+              <p className="text-sm font-medium text-ink">Validation</p>
+              <div className="mt-2"><Segmented label="Validation" value={validation} onChange={setValidation}
                 options={[{ key: "split", label: "Split" }, { key: "dataset", label: "Dataset" }, { key: "none", label: "None" }]} /></div>
             </div>
             {validation === "split" && <Field label="Held-out share" htmlFor="ft-split" hint="Up to 0.3 of the rows, kept out of training.">
@@ -191,8 +191,8 @@ export default function LaunchForm() {
             <Segmented label="Preset" value={preset} onChange={setPreset} options={[{ key: "recommended", label: "Recommended" }, { key: "quick", label: "Quick test" }]} />
             <Button variant="secondary" onClick={() => setAdvanced(!advanced)}>{advanced ? "Hide advanced" : "Advanced"}</Button>
           </div>
-          {hp.data && !hp.data.supported && <p className="mt-3 text-[13px] text-red-700">{hp.data.reason}</p>}
-          <dl className="mt-4 grid gap-x-6 gap-y-2 text-[13px] sm:grid-cols-2 lg:grid-cols-4">
+          {hp.data && !hp.data.supported && <p className="mt-3 text-sm text-red-700">{hp.data.reason}</p>}
+          <dl className="mt-4 grid gap-x-6 gap-y-2 text-sm sm:grid-cols-2 lg:grid-cols-4">
             {fields.filter((f) => !advanced).slice(0, 8).map((f) => <div key={f.key} className="flex justify-between gap-2 border-b border-line py-1">
               <dt className="text-muted">{f.label}</dt><dd className="tabular text-ink">{fmt(hyperparams[f.key] ?? presetValues[f.key])}</dd></div>)}
           </dl>
@@ -236,7 +236,7 @@ export default function LaunchForm() {
         <ErrorBox error={act.error} />
         <div className="mt-4 flex items-center gap-3">
           <Button size="md" onClick={launch} disabled={!canCreate || act.busy || !body || !plan || out.length < 2}>Launch fine-tune</Button>
-          {!canCreate && <span className="text-[13px] text-muted">Your role cannot start fine-tunes in this project.</span>}
+          {!canCreate && <span className="text-sm text-muted">Your role cannot start fine-tunes in this project.</span>}
         </div>
       </Section>
     </div>
@@ -248,16 +248,16 @@ const fmt = (v: unknown) => v === undefined || v === null ? "–" : Array.isArra
 
 export function EstimateCard({ plan, error }: { plan: Plan | null; error: unknown }) {
   if (error) return <ErrorBox error={error} />;
-  if (!plan) return <Card><p className="text-[13px] text-muted">The estimate appears once the form is complete.</p></Card>;
+  if (!plan) return <Card><p className="text-sm text-muted">The estimate appears once the form is complete.</p></Card>;
   const e = plan.estimate, s = plan.sizing;
   return (
     <Card>
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)]">
         <div>
           <p className="text-xs font-medium text-muted">Estimated cost</p>
-          <p className="mt-1 text-3xl font-semibold tabular text-ink">{money(e.total, e.currency)}</p>
-          <p className="mt-1 text-[13px] text-muted">{money(e.per_million_training_tokens, e.currency)} per million training tokens · {num(e.training_tokens / 1e6, 1)} M tokens · about {num(e.hours, 1)} h</p>
-          <dl className="mt-4 space-y-1 text-[13px]">
+          <p className="mt-1 text-kpi font-semibold tabular text-ink">{money(e.total, e.currency)}</p>
+          <p className="mt-1 text-sm text-muted">{money(e.per_million_training_tokens, e.currency)} per million training tokens · {num(e.training_tokens / 1e6, 1)} M tokens · about {num(e.hours, 1)} h</p>
+          <dl className="mt-4 space-y-1 text-sm">
             {([["GPUs", `${s.gpu_count} × ${s.gpu_type} on ${s.num_nodes} node${s.num_nodes > 1 ? "s" : ""}`], ["Strategy", `${strategyLabel(s.strategy)} · ${s.precision}`],
               ["Memory", `${num(s.memory_gb.total)} GB needed (${s.gpu_memory_gb} GB per GPU)`], ["Steps", `${num(plan.total_steps)} over ${num(plan.train_rows)} training rows`]] as const)
               .map(([k, v]) => <div key={k} className="grid grid-cols-[6rem_1fr] gap-2"><dt className="text-muted">{k}</dt><dd className="text-ink">{v}</dd></div>)}
@@ -270,7 +270,8 @@ export function EstimateCard({ plan, error }: { plan: Plan | null; error: unknow
             { label: "Price", render: (l) => money(l.unit_price, e.currency) },
             { label: "Amount", render: (l) => <span className="tabular">{money(l.amount, e.currency)}</span> },
           ]} />
-          <p className="mt-2 text-xs text-muted">Prices come from the billing rate card. You are billed for the GPU-seconds actually used.</p>
+          <div className="mt-2 flex items-center gap-2 text-xs text-muted"><span>Rate card prices</span>
+            <InfoTip label="About estimated cost">Prices come from the billing rate card. You are billed for the GPU-seconds actually used.</InfoTip></div>
         </div>
       </div>
     </Card>
@@ -290,7 +291,7 @@ function Rewards({ graders, onChange, judges }: { graders: Grader[]; onChange: (
           <Field label="Weight" htmlFor={`gr-w-${i}`}><input id={`gr-w-${i}`} className={inputCls} inputMode="decimal" value={String(g.weight)}
             onChange={(e) => set(i, { weight: Number(e.target.value) || 0 })} /></Field>
           <div className="grid min-w-0 gap-3 sm:grid-cols-2">
-            {g.type === "exact_match" && <p className="self-end pb-2 text-[13px] text-muted">1 when the completion equals the reference, after trimming; otherwise 0.</p>}
+            {g.type === "exact_match" && <p className="self-end pb-2 text-sm text-muted">1 when the completion equals the reference, after trimming; otherwise 0.</p>}
             {g.type === "regex" && <Field label="Pattern" htmlFor={`gr-p-${i}`}><input id={`gr-p-${i}`} className={`${inputCls} font-mono`} value={String(g.pattern ?? "")}
               onChange={(e) => set(i, { pattern: e.target.value })} /></Field>}
             {g.type === "numeric" && <Field label="Tolerance" htmlFor={`gr-n-${i}`}><input id={`gr-n-${i}`} className={inputCls} inputMode="decimal" value={String(g.tolerance ?? 0)}

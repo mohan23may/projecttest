@@ -78,10 +78,10 @@ export default function WeightsImport() {
           </div>
           {source === "s3" ? <div className="mt-4">
             <Field label="Files" htmlFor="wi-files" hint="Safetensors weights plus config.json (adapter_config.json for an adapter). Pickle files (.bin, .pt, .pkl) are refused.">
-              <input id="wi-files" type="file" multiple className="block w-full text-[13px] file:mr-3 file:rounded-md file:border-0 file:bg-slate-100 file:px-3 file:py-1.5 file:text-[13px] file:font-medium"
+              <input id="wi-files" type="file" multiple className="block w-full text-sm file:mr-3 file:rounded-md file:border-0 file:bg-slate-100 file:px-3 file:py-1.5 file:text-sm file:font-medium"
                 onChange={(e) => pick(e.target.files)} /></Field>
-            {hashing && <p className="mt-2 text-[13px] text-muted">Computing sha256…</p>}
-            {!!files.length && <ul className="mt-3 divide-y divide-line rounded-lg border border-line text-[13px]">
+            {hashing && <p className="mt-2 text-sm text-muted">Computing sha256…</p>}
+            {!!files.length && <ul className="mt-3 divide-y divide-line rounded-lg border border-line text-sm">
               {files.map((f) => <li key={f.path} className="grid grid-cols-[minmax(0,1fr)_5rem_minmax(0,14rem)] gap-3 px-3 py-1.5">
                 <span className="truncate font-medium text-ink">{f.path}</span><span className="tabular text-muted">{bytes(f.file.size)}</span>
                 <code className="truncate text-xs text-muted" title={f.sha256}>sha256 {f.sha256.slice(0, 16)}…</code></li>)}
@@ -114,13 +114,13 @@ export default function WeightsImport() {
 function Checks({ w, compact }: { w: Import; compact?: boolean }) {
   if (compact) {
     const failed = w.checks.filter((c) => !c.passed);
-    return failed.length ? <span className="text-[13px] text-red-700">{failed.map((c) => c.check).join(", ")} failed</span>
-      : <span className="text-[13px] text-muted">{w.checks.length} passed</span>;
+    return failed.length ? <span className="text-sm text-red-700">{failed.map((c) => c.check).join(", ")} failed</span>
+      : <span className="text-sm text-muted">{w.checks.length} passed</span>;
   }
   return (
-    <ul className="space-y-1.5 text-[13px]">
+    <ul className="space-y-2 text-sm">
       {w.checks.map((c) => <li key={c.check} className="flex gap-2">
-        <Icon name={c.passed ? "check" : "warning"} size={15} className={`mt-0.5 shrink-0 ${c.passed ? "text-emerald-600" : "text-red-600"}`} />
+        <Icon name={c.passed ? "check" : "warning"} size={15} className={`mt-1 shrink-0 ${c.passed ? "text-emerald-600" : "text-red-600"}`} />
         <span><strong className="font-medium text-ink">{c.check.replaceAll("_", " ")}</strong> <span className="text-muted">{c.detail}</span></span></li>)}
     </ul>
   );
@@ -129,7 +129,7 @@ function Checks({ w, compact }: { w: Import; compact?: boolean }) {
 export function ImportReport({ w }: { w: Import }) {
   return (
     <Card>
-      <div className="mb-3 flex items-center gap-3"><h3 className="text-[14px] font-semibold text-ink">{w.name}</h3>
+      <div className="mb-3 flex items-center gap-3"><h3 className="text-base font-semibold text-ink">{w.name}</h3>
         <Badge value={w.status} tone={w.status === "imported" ? "ok" : "bad"} /></div>
       {w.status === "refused" && <Note tone="warn">Nothing was registered. Fix the failed checks and import again.</Note>}
       <Checks w={w} />

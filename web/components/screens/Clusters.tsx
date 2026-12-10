@@ -103,7 +103,7 @@ export default function Clusters() {
           <ErrorBox error={act.error} />
           <KeyValue items={[["Status", <ClusterStatus key="s" c={c} />], ["Size", `${c.nodes} ${c.nodes === 1 ? "node" : "nodes"} · ${c.gpus} × ${c.gpu_type}`],
             ["Version", `${c.version}${c.previous_version ? ` (previous ${c.previous_version})` : ""}`], ["Region", `${c.region} · control plane ${c.control_plane_region}`], ["Created by", c.created_by]]} />
-          {canFor(c.type) && c.status !== "deleted" && <div className="mt-6"><h3 className="mb-3 text-[13px] font-semibold">Change</h3>
+          {canFor(c.type) && c.status !== "deleted" && <div className="mt-6"><h3 className="mb-3 text-sm font-semibold">Change</h3>
             <ClusterActions c={c} busy={act.busy} newer={newer(c.version)}
             regions={(regions.data?.regions ?? []).filter((r) => r.id !== c.region && r.gpu_types.includes(c.gpu_type)).map((r) => r.id)}
             onScale={(n) => change(c, "/scale", { nodes: n })} onUpgrade={(v) => change(c, "/upgrade", { version: v })}
@@ -126,7 +126,7 @@ export function readyIn(seconds: number | null | undefined): string {
 function ClusterStatus({ c }: { c: PlatformCluster }) {
   const g = STATUS_GROUP[c.status];
   return <span data-testid={`cluster-status-${c.name}`}><Badge value={c.status} tone={g?.tone} label={g?.label} />
-    {c.ready_in_seconds != null && <span className="mt-0.5 block text-xs text-muted">{readyIn(c.ready_in_seconds)}</span>}</span>;
+    {c.ready_in_seconds != null && <span className="mt-1 block text-xs text-muted">{readyIn(c.ready_in_seconds)}</span>}</span>;
 }
 
 function ClusterActions({ c, busy, newer, regions, onScale, onUpgrade, onRollback, onFailover, onDelete }: {
@@ -141,19 +141,19 @@ function ClusterActions({ c, busy, newer, regions, onScale, onUpgrade, onRollbac
   const movable = ["ready", "degraded", "unavailable", "upgrade_failed"].includes(c.status);
   return (
     <div className="flex flex-col gap-2">
-      <div className="flex gap-1.5">
+      <div className="flex gap-2">
         <label className="sr-only" htmlFor={`n-${c.id}`}>Nodes</label>
-        <input id={`n-${c.id}`} type="number" min={1} className="h-8 w-20 rounded-lg border border-line px-2 text-[13px]" value={n} onChange={(e) => setN(Number(e.target.value))} />
+        <input id={`n-${c.id}`} type="number" min={1} className="h-8 w-20 rounded-lg border border-line px-2 text-sm" value={n} onChange={(e) => setN(Number(e.target.value))} />
         <Button variant="secondary" disabled={busy || !ready || n === c.nodes} onClick={() => onScale(n)}>Scale</Button>
         <label className="sr-only" htmlFor={`v-${c.id}`}>Version</label>
-        <select id={`v-${c.id}`} className="h-8 min-w-0 flex-1 rounded-lg border border-line bg-white px-2 text-[13px]" value={v} onChange={(e) => setV(e.target.value)}>
+        <select id={`v-${c.id}`} className="h-8 min-w-0 flex-1 rounded-lg border border-line bg-white px-2 text-sm" value={v} onChange={(e) => setV(e.target.value)}>
           <option value="">Upgrade to…</option>{newer.map((x) => <option key={x}>{x}</option>)}</select>
         <Button variant="secondary" disabled={busy || !v || !upgradable} onClick={() => { onUpgrade(v); setV(""); }}>Upgrade</Button>
       </div>
-      <div className="flex gap-1.5">
+      <div className="flex gap-2">
         <Button variant="secondary" disabled={busy || !upgradable || !(c.previous_version || c.status === "upgrade_failed")} onClick={onRollback}>Roll back</Button>
         <label className="sr-only" htmlFor={`r-${c.id}`}>Fail over to</label>
-        <select id={`r-${c.id}`} className="h-8 min-w-0 flex-1 rounded-lg border border-line bg-white px-2 text-[13px]" value={r} onChange={(e) => setR(e.target.value)}>
+        <select id={`r-${c.id}`} className="h-8 min-w-0 flex-1 rounded-lg border border-line bg-white px-2 text-sm" value={r} onChange={(e) => setR(e.target.value)}>
           <option value="">Fail over to…</option>{regions.map((x) => <option key={x}>{x}</option>)}</select>
         <Button variant="secondary" disabled={busy || !r || !movable} onClick={() => { onFailover(r); setR(""); }}>Fail over</Button>
         <Button variant="danger" disabled={busy} onClick={onDelete}>Delete</Button>

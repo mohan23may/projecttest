@@ -76,7 +76,7 @@ export default function Training() {
           { label: "Priority", render: (j) => j.priority_class },
           { label: "Status", render: (j) => <><Badge value={j.status} />{j.message && <p className="text-xs text-muted">{j.message}</p>}</> },
           { label: "Submitted", render: (j) => `${when(j.created_at)} by ${j.created_by}` },
-          { label: "", render: (j) => <div className="flex gap-1.5">
+          { label: "", render: (j) => <div className="flex gap-2">
             <Button variant="secondary" onClick={() => manifest(j)}>Manifest</Button>
             {canCreate && ["queued", "running"].includes(j.status) && <Button variant="danger" disabled={act.busy}
               onClick={() => act.run(() => api(`/v1/workloads/jobs/${j.id}/cancel${q}`, send("POST")))}>Cancel</Button>}</div> },

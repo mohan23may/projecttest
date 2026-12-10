@@ -57,7 +57,7 @@ function Resource() {
         </Panel>
         <Panel title="GPUs now" description="Per GPU, from the DCGM exporter." padded={false}>
             <Table rows={data.gpus} caption="GPUs now" maxColumns={9} empty="Not holding GPUs now." columns={[
-              { label: "GPU", render: (g) => <><span className="whitespace-nowrap font-medium text-ink">{g.host} #{g.index}</span><p className="font-mono text-[11px] text-muted">{g.uuid.slice(0, 13)}…</p></> },
+              { label: "GPU", render: (g) => <><span className="whitespace-nowrap font-medium text-ink">{g.host} #{g.index}</span><p className="font-mono text-2xs text-muted">{g.uuid.slice(0, 13)}…</p></> },
               { label: "SM active", render: (g) => <PctBar value={g.sm_active_pct} /> },
               { label: "GPU util", align: "right", render: (g) => pct(g.util_pct) },
               { label: "Tensor", align: "right", render: (g) => pct(g.tensor_active_pct) },

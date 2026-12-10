@@ -81,7 +81,7 @@ function Batches({ apiKey, onForget }: { apiKey: string; onForget: () => void })
           { label: "Status", render: (b) => <Badge value={b.status} /> },
           { label: "Progress", render: (b) => <div className="min-w-40"><Progress value={b.request_counts.total ? 100 * (b.request_counts.completed + b.request_counts.failed) / b.request_counts.total : 0}
             label={`${b.request_counts.completed} done, ${b.request_counts.failed} failed of ${b.request_counts.total}`} /></div> },
-          { label: "", render: (b) => <div className="flex gap-1.5">
+          { label: "", render: (b) => <div className="flex gap-2">
             {b.output_file_id && <Button variant="secondary" onClick={() => show(b.output_file_id!)}>Output</Button>}
             {b.error_file_id && <Button variant="secondary" onClick={() => show(b.error_file_id!)}>Errors</Button>}
             {["validating", "in_progress"].includes(b.status) && <Button variant="danger" disabled={act.busy}

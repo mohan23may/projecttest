@@ -88,7 +88,7 @@ function transform(file, src) {
     imports.push(`import { SimNote as __SimNote } from ${JSON.stringify(simNoteModule)};`);
   }
   if (rel === "app/p/[project]/layout.tsx") {
-    out = must(out, `text-slate-500">Prototype · mock sign-in</div>`, `text-slate-500"><__SimNote dark /></div>`, rel);
+    out = must(out, `text-slate-500">Prototype · mock sign-in</div>`, `text-slate-500"><__SimNote dark compact /></div>`, rel);
     imports.push(`import { SimNote as __SimNote } from ${JSON.stringify(simNoteModule)};`);
   }
   return imports.length ? addImports(out, imports) : out;

@@ -48,7 +48,7 @@ function NewJob({ onCreated, onClose }: { onCreated: (j: Job) => void; onClose: 
         <div className="flex gap-2"><Button variant="secondary" onClick={onClose}>Cancel</Button>
           <Button onClick={submit} disabled={busy || !chosenBase || !chosenData || output.length < 2}>{busy ? "Starting…" : "Start fine-tuning"}</Button></div></div>}>
       <ErrorBox error={err || bases.error || datasets.error} />
-      <h3 className="mb-3 text-[13px] font-semibold">Model and data</h3>
+      <h3 className="mb-3 text-sm font-semibold">Model and data</h3>
       <div className="grid gap-4 sm:grid-cols-2">
         <Field label="Base model" htmlFor="base" hint="Qwen 0.5B trains on a laptop CPU; 1.5B and up want a GPU.">
           <select id="base" className={inputCls} value={chosenBase} onChange={(e) => setBase(e.target.value)}>
@@ -69,7 +69,7 @@ function NewJob({ onCreated, onClose }: { onCreated: (j: Job) => void; onClose: 
           </select>
         </Field>
       </div>
-      <h3 className="mb-3 mt-6 text-[13px] font-semibold">Hyperparameters</h3>
+      <h3 className="mb-3 mt-6 text-sm font-semibold">Hyperparameters</h3>
       <div className="grid gap-4 sm:grid-cols-3">
         {num_("epochs", "Epochs", "Passes over the data.")}
         {num_("learning_rate", "Learning rate", "2e-4 is a good start.", 0.00005)}
@@ -135,18 +135,18 @@ function JobDetail({ id, onChange, onClose }: { id: string; onChange: () => void
       footer={job && !done ? <div className="flex justify-end"><Button variant="danger" onClick={cancel}>Cancel job</Button></div> : undefined}>
       <ErrorBox error={err} />
       {job && <>
-        <div className="flex flex-wrap gap-1.5">{Object.entries(job.hyperparams).map(([k, v]) => <span key={k} className="rounded-md bg-slate-100 px-1.5 py-0.5 text-[11px] text-slate-700">{k.replace(/_/g, " ")} <b className="font-semibold">{v}</b></span>)}</div>
+        <div className="flex flex-wrap gap-2">{Object.entries(job.hyperparams).map(([k, v]) => <span key={k} className="rounded-md bg-slate-100 px-1.5 py-0.5 text-2xs text-slate-700">{k.replace(/_/g, " ")} <b className="font-semibold">{v}</b></span>)}</div>
         <div className="mt-4">
           <Progress value={pct} label={job.status === "queued" ? "Waiting to start (the first run downloads the model)…" :
             job.status === "succeeded" ? `Done: ${[p.steps != null && `${p.steps} steps`, p.final_loss != null && `final loss ${p.final_loss}`, p.device && `on ${p.device}`].filter(Boolean).join(", ") || "finished"}` :
             p.total_steps ? `Step ${p.step} of ${p.total_steps} · epoch ${p.epoch} · loss ${p.loss?.toFixed(3)}` : "Loading the model…"} />
         </div>
         {job.message && <p className="mt-2 text-sm text-red-800">{job.message}</p>}
-        {job.status === "succeeded" && <p className="mt-3 text-[13px]">
+        {job.status === "succeeded" && <p className="mt-3 text-sm">
           A new candidate version was registered. Next: <TextLink href={`/p/${project.id}/registry`}>evaluate and approve it</TextLink>,
           then <TextLink href={`/p/${project.id}/deployments?tab=new&source=model_version`}>deploy it</TextLink> and chat with it in the <TextLink href={`/p/${project.id}/playground`}>playground</TextLink>.</p>}
       </>}
-      <h3 className="mb-2 mt-6 text-[13px] font-semibold">Trainer log</h3>
+      <h3 className="mb-2 mt-6 text-sm font-semibold">Trainer log</h3>
       <pre ref={logRef} className="h-80 overflow-y-auto whitespace-pre-wrap rounded-lg bg-[#0d1424] px-4 py-3 text-xs leading-relaxed text-slate-100" aria-live="off">
         {lines.length ? lines.join("\n") : "Waiting for output…"}</pre>
     </SideSheet>

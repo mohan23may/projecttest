@@ -65,15 +65,15 @@ export default function ProjectLayout({ children }: { children: React.ReactNode 
 
   return (
     <div className="min-h-screen">
-      <nav aria-label="Console" className="fixed inset-y-0 left-0 z-30 flex w-60 flex-col bg-side text-[13px] text-slate-300">
-        <Link href="/projects" className="flex h-14 items-center gap-2.5 border-b border-white/5 px-5">
-          <Logo size={26} /><span className="text-[15px] font-semibold tracking-tight text-white">AI Cloud</span>
+      <nav aria-label="Console" className="fixed inset-y-0 left-0 z-30 flex w-60 flex-col bg-side text-sm text-slate-300">
+        <Link href="/projects" className="flex h-14 items-center gap-3 border-b border-white/5 px-5">
+          <Logo size={26} /><span className="text-lg font-semibold tracking-tight text-white">AI Cloud</span>
         </Link>
         <div className="flex-1 overflow-y-auto px-3 pb-6 pt-3">
           {NAV.filter((g) => g.entries.some((e) => !entryAccess(access.data, e).hidden)).map((g) => (
             <div key={g.group || "top"} className={g.group ? "mt-5" : ""}>
-              {g.group && <p className="px-3 pb-1.5 text-[10.5px] font-semibold uppercase tracking-[0.08em] text-slate-500">{g.group}</p>}
-              <ul className="space-y-0.5">
+              {g.group && <p className="px-3 pb-2 text-xs font-medium text-slate-500">{g.group}</p>}
+              <ul className="space-y-1">
                 {g.entries.map((entry) => {
                   const st = entryAccess(access.data, entry);
                   const href = base + entry.href;
@@ -82,7 +82,7 @@ export default function ProjectLayout({ children }: { children: React.ReactNode 
                   if (!st.allowed) return (
                     <li key={entry.label} title={st.reason} className="flex items-center gap-3 rounded-lg px-3 py-2 text-slate-600">
                       <Icon name={entry.icon} size={17} /><span className="flex-1 truncate">{entry.label}</span>
-                      <span className="rounded bg-white/5 px-1.5 py-0.5 text-[10px] text-slate-500">{st.short}</span>
+                      <span className="rounded bg-white/5 px-1.5 py-0.5 text-2xs text-slate-500">{st.short}</span>
                     </li>);
                   return (
                     <li key={entry.label}>
@@ -99,25 +99,25 @@ export default function ProjectLayout({ children }: { children: React.ReactNode 
           ))}
         </div>
         {AUTH_MODE === "mock"
-          ? <div className="border-t border-white/5 px-5 py-3 text-[11px] text-slate-500">Prototype · mock sign-in</div>
-          : <div className="border-t border-white/5 px-5 py-3 text-[11px] text-slate-500">Signed in with single sign-on</div>}
+          ? <div className="border-t border-white/5 px-5 py-3 text-2xs text-slate-500">Prototype · mock sign-in</div>
+          : <div className="border-t border-white/5 px-5 py-3 text-2xs text-slate-500">Signed in with single sign-on</div>}
       </nav>
 
       <div className="pl-60">
         <header className="sticky top-0 z-20 flex h-14 items-center justify-between gap-4 border-b border-line bg-white/95 px-6 backdrop-blur">
-          <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-1.5 text-[13px] text-muted">
+          <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-2 text-sm text-muted">
             <Link href="/projects" className="hover:text-ink">Projects</Link>
             <Icon name="chevronRight" size={14} className="text-slate-300" />
             <label htmlFor="switcher" className="sr-only">Project</label>
             <span className="relative inline-flex items-center">
               <select id="switcher" value={pid} onChange={(e) => router.push(`/p/${e.target.value}${rel}`)}
-                className="h-8 appearance-none rounded-lg border border-line bg-white pl-3 pr-8 text-[13px] font-medium text-ink shadow-sm hover:border-slate-300">
+                className="h-8 appearance-none rounded-lg border border-line bg-white pl-3 pr-8 text-sm font-medium text-ink shadow-sm hover:border-slate-300">
                 {(projects.data ?? []).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
               </select>
               <Icon name="chevronDown" size={14} className="pointer-events-none absolute right-2.5 text-muted" />
             </span>
             {crumbs.map((c, i) => (
-              <span key={i} className="flex min-w-0 items-center gap-1.5">
+              <span key={i} className="flex min-w-0 items-center gap-2">
                 <Icon name="chevronRight" size={14} className="text-slate-300" />
                 {i === 0 && c === "Home" ? <Link href={base} className="hover:text-ink">Home</Link>
                   : <span className={`truncate ${i === crumbs.length - 1 ? "font-medium text-ink" : ""}`} aria-current={i === crumbs.length - 1 ? "page" : undefined}>{c}</span>}
@@ -125,16 +125,16 @@ export default function ProjectLayout({ children }: { children: React.ReactNode 
             ))}
           </nav>
           <div className="flex shrink-0 items-center gap-2">
-            {project && <span className="hidden items-center gap-1.5 rounded-full bg-slate-100 px-2.5 py-1 text-[11px] font-medium text-slate-600 lg:inline-flex">
+            {project && <span className="hidden items-center gap-2 rounded-full bg-slate-100 px-3 py-1 text-2xs font-medium text-slate-600 lg:inline-flex">
               <span className={`h-1.5 w-1.5 rounded-full ${project.environment === "production" ? "bg-ok" : "bg-warn"}`} />{project.environment}</span>}
             <button type="button" ref={assistantButton} onClick={() => toggleAssistant(!assistant)} aria-pressed={assistant} aria-keyshortcuts="Alt+Shift+A"
               title="Assistant (Alt+Shift+A)"
-              className={`inline-flex h-8 items-center gap-1.5 rounded-lg border px-3 text-[13px] font-medium transition-colors ${assistant ? "border-violet-300 bg-violet-50 text-violet-800" : "border-line bg-white text-ink hover:bg-slate-50"}`}>
+              className={`inline-flex h-8 items-center gap-2 rounded-md border px-3 text-sm font-medium transition-colors ${assistant ? "border-accent/30 bg-accent-soft text-accent-strong" : "border-line bg-white text-ink hover:bg-subtle"}`}>
               <Icon name="sparkles" size={16} />Assistant
-              {position && !assistant && <span className="rounded bg-violet-100 px-1 text-[11px] tabular text-violet-800" aria-label={`${position} steps done`}>{position}</span>}
+              {position && !assistant && <span className="rounded bg-accent-soft px-1 text-2xs tabular text-accent-strong" aria-label={`${position} steps done`}>{position}</span>}
             </button>
             <button type="button" onClick={() => toggleGuide(!(guide && !assistant))} aria-pressed={side === "guide"}
-              className={`inline-flex h-8 items-center gap-1.5 rounded-lg border px-3 text-[13px] font-medium transition-colors ${side === "guide" ? "border-accent/30 bg-accent-soft text-accent-strong" : "border-line bg-white text-ink hover:bg-slate-50"}`}>
+              className={`inline-flex h-8 items-center gap-2 rounded-md border px-3 text-sm font-medium transition-colors ${side === "guide" ? "border-accent/30 bg-accent-soft text-accent-strong" : "border-line bg-white text-ink hover:bg-subtle"}`}>
               <Icon name="guide" size={16} />Guide
             </button>
             <UserMenu user={user} onSignOut={() => { void signOut().then(() => router.push("/")); }} />
@@ -145,7 +145,7 @@ export default function ProjectLayout({ children }: { children: React.ReactNode 
             instead of covering it, as the page itself does (docs/ASSISTANT.md, "Layout"). */}
         <div className={`transition-[padding] ${!project || !access.data ? "" : side === "assistant" ? "xl:pr-[400px]" : side === "guide" ? "xl:pr-[340px]" : ""}`}
           style={{ "--side-panel": !project || !access.data ? "0px" : side === "assistant" ? "400px" : side === "guide" ? "340px" : "0px" } as React.CSSProperties}>
-          <main className="mx-auto max-w-[1240px] px-8 py-8">
+          <main className="mx-auto max-w-[1240px] px-8 py-6">
             <ErrorBox error={projects.error || access.error} />
             {project && access.data ? (
               <ProjectCtx.Provider value={{ project, access: access.data, can }}>
@@ -180,19 +180,19 @@ function UserMenu({ user, onSignOut }: { user: string | null; onSignOut: () => v
   return (
     <div ref={ref} className="relative">
       <button type="button" onClick={() => setOpen(!open)} aria-haspopup="menu" aria-expanded={open} aria-label="Account"
-        className="grid h-8 w-8 place-items-center rounded-full bg-gradient-to-br from-indigo-500 to-violet-600 text-[13px] font-semibold text-white">
+        className="grid h-8 w-8 place-items-center rounded-full bg-accent text-sm font-semibold text-white">
         {initial}
       </button>
       {open && (
-        <div role="menu" className="absolute right-0 mt-2 w-64 rounded-xl border border-line bg-white p-1.5 shadow-[var(--shadow-pop)]">
+        <div role="menu" className="absolute right-0 mt-2 w-64 rounded-lg border border-line bg-white p-1.5 shadow-[var(--shadow-pop)]">
           <div className="px-3 py-2">
-            <p className="text-[11px] text-muted">Signed in as</p>
-            <p className="truncate text-[13px] font-medium text-ink">{user}</p>
+            <p className="text-2xs text-muted">Signed in as</p>
+            <p className="truncate text-sm font-medium text-ink">{user}</p>
           </div>
           <div className="my-1 border-t border-line" />
-          <Link role="menuitem" href="/projects" className="flex items-center gap-2 rounded-lg px-3 py-2 text-[13px] text-ink hover:bg-slate-50">
+          <Link role="menuitem" href="/projects" className="flex items-center gap-2 rounded-lg px-3 py-2 text-sm text-ink hover:bg-slate-50">
             <Icon name="catalogue" size={15} className="text-muted" />All projects</Link>
-          <button role="menuitem" onClick={onSignOut} className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-[13px] text-ink hover:bg-slate-50">
+          <button role="menuitem" onClick={onSignOut} className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm text-ink hover:bg-slate-50">
             <Icon name="logout" size={15} className="text-muted" />Sign out</button>
         </div>
       )}

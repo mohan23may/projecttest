@@ -14,7 +14,7 @@ import { useProject } from "@/lib/project";
 import { useLoad } from "@/lib/useLoad";
 import { LinePoint, LineChart, SERIES } from "@/components/ColumnChart";
 import { FT_DONE } from "@/components/finetune/FineTuneList";
-import { Badge, Button, Card, CodeBlock, Empty, ErrorBox, Field, inputCls, Kpi, LinkButton, Loading, Note, PageHeader, Panel, Progress, Section,
+import { Badge, Button, Card, CodeBlock, Empty, ErrorBox, Field, InfoTip, inputCls, Kpi, LinkButton, Loading, Note, PageHeader, Panel, Progress, Section,
   Table, Tabs } from "@/components/ui";
 
 export default function FineTunePage() {
@@ -66,17 +66,17 @@ function FineTuneView() {
       <ErrorBox error={act.error || metrics.error || cps.error || measures.error} />
       {job.message && ["failed", "cancelled"].includes(job.status) && <Note tone="warn">{job.message}</Note>}
 
-      <div className="mb-8 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <Kpi label="Status" value={<Badge value={f.status} />} note={`Training job ${job.status}`} />
         <Kpi label="Progress" value={f.progress.percent === null ? "–" : `${num(f.progress.percent, 0)}%`} note={`${num(f.progress.step)} of ${num(f.progress.total_steps)} steps`}>
           {f.progress.percent !== null && <div className="mt-2"><Progress value={f.progress.percent} label="Training progress" /></div>}
         </Kpi>
         <Kpi label="GPU cost so far" value={money(f.cost.amount, f.cost.currency)}
-          note={`${num(f.cost.gpu_hours, 2)} GPU-hours`}>{spec && <p className="mt-0.5 text-xs text-muted">Estimate {money(spec.estimate.total, spec.estimate.currency)}</p>}</Kpi>
+          note={`${num(f.cost.gpu_hours, 2)} GPU-hours`}>{spec && <p className="mt-1 text-xs text-muted">Estimate {money(spec.estimate.total, spec.estimate.currency)}</p>}</Kpi>
         <Kpi label="Compute" value={`${job.gpu_count} × ${job.gpu_type}`} note={spec ? `${spec.sizing.num_nodes} node${spec.sizing.num_nodes > 1 ? "s" : ""} · ${strategyLabel(spec.sizing.strategy)}` : undefined} />
       </div>
 
-      <Section title="Measures" description="Throughput, model FLOPs utilisation, goodput, GPU readings and cost for this run, with the findings they trigger. Formulas in docs/MEASUREMENTS.md.">
+      <Section title="Measures" description="Throughput, model FLOPs utilisation, goodput, GPU readings and cost for this run. Formulas: docs/MEASUREMENTS.md.">
         <MeasuresView m={measures.data} method={f.method} objective={f.objective} />
       </Section>
 
@@ -117,8 +117,8 @@ function Curves({ m }: { m: Metrics | null }) {
   if (!m) return <Loading rows={2} />;
   if (!charts.length) return <Empty>No metrics yet. The first points arrive once the trainer has logged a few steps.</Empty>;
   return (
-    <div className="grid gap-4 lg:grid-cols-2">
-      {charts.map((c) => <Card key={c.key}><LineChart title={c.title} points={c.points} series={c.series} format={c.format} auto connect xTitle="Step" height={180} /></Card>)}
+    <div className="grid gap-4 lg:grid-cols-2 xl:grid-cols-3">
+      {charts.map((c) => <Card key={c.key}><LineChart title={c.title} points={c.points} series={c.series} format={c.format} auto connect xTitle="Step" height={160} /></Card>)}
     </div>
   );
 }
@@ -161,17 +161,18 @@ function Checkpoints({ f, items, canCreate, onDone }: { f: FineTuneDetail; items
         { label: "Size", render: (c) => <span className="tabular">{bytes(c.size_bytes)}</span> },
         { label: "Registered", render: (c) => c.model_version_id ? <Badge value="registered" tone="ok" /> : <span className="text-muted">–</span> },
         { label: "Saved", render: (c) => when(c.created_at) },
-        { label: "", render: (c) => canCreate && <div className="flex justify-end gap-1.5">
+        { label: "", render: (c) => canCreate && <div className="flex justify-end gap-2">
           {!c.model_version_id && <Button variant="secondary" disabled={act.busy} onClick={() => act.run(() => api(`${B}/checkpoints/${c.id}/register${q}`, send("POST")))}>Register</Button>}
           {can("inference", "create") && <Button variant="secondary" disabled={act.busy} onClick={() => { setDeploying(c); setTarget(""); setDone(null); }}>Deploy</Button>}
           {resumable && <Button variant="secondary" disabled={act.busy} onClick={() => act.run(() => api(`${B}/resume${q}`, send("POST", { checkpoint_id: c.id })))}>Resume</Button>}
         </div> },
       ]} />
       {deploying && <Card className="mt-3">
-        <h3 className="text-[14px] font-semibold text-ink">Deploy step {num(deploying.step)}</h3>
-        <p className="mt-1 text-[13px] text-muted">{lora
-          ? "The adapter is loaded at runtime onto a running deployment of the base model, without a restart. A deployment holds a limited number of adapters at once (max_loras)."
-          : "Full weights (and merged QLoRA) need their own deployment."} Deploying registers the checkpoint first; if the project requires an evaluation gate, it must pass.</p>
+        <h3 className="text-base font-semibold text-ink">Deploy step {num(deploying.step)}</h3>
+        <div className="mt-1 flex items-center gap-2 text-sm text-muted"><p>{lora ? "Loads onto a running deployment of the base, without a restart." : "Full weights need their own deployment."}</p>
+          <InfoTip label="About deploying a checkpoint">{lora
+            ? "The adapter is loaded at runtime onto a running deployment of the base model, without a restart. A deployment holds a limited number of adapters at once (max_loras)."
+            : "Full weights (and merged QLoRA) need their own deployment."} Deploying registers the checkpoint first; if the project requires an evaluation gate, it must pass.</InfoTip></div>
         <div className="mt-3 grid gap-4 md:grid-cols-3">
           <Field label={lora ? "Deployment of the base" : "Deployment"} htmlFor="cp-target" hint={lora && !forBase.length ? `No deployment runs ${f.base_model}; start one first.` : undefined}>
             <select id="cp-target" className={inputCls} value={target || (lora ? choices[0]?.id ?? "" : "new")} onChange={(e) => setTarget(e.target.value)}>
@@ -209,7 +210,7 @@ function Evaluation({ f, B, q, canCreate, onDone }: { f: FineTuneDetail; B: stri
       </div>
       <div className="mt-4 grid gap-4 lg:grid-cols-2">
         <Panel title="Judge against the base" description={judge ? `${judge.judge_model}${r?.position_swapped ? ", each pair judged in both orders" : ""}` : "An LLM judge compares the tuned and base models' answers."}>
-          {r ? <WinBar wins={r.wins} ties={r.ties} losses={r.losses} min={min} /> : <p className="text-[13px] text-muted">{judge ? `The judge is ${judge.status}.` : "No judge run yet."}</p>}
+          {r ? <WinBar wins={r.wins} ties={r.ties} losses={r.losses} min={min} /> : <p className="text-sm text-muted">{judge ? `The judge is ${judge.status}.` : "No judge run yet."}</p>}
           {canCreate && methods.data && f.model_version && <div className="mt-4 flex flex-wrap items-end gap-2 border-t border-line pt-3">
             <Field label="Judge model" htmlFor="ev-jm"><select id="ev-jm" className={inputCls} value={judgeModel} onChange={(e) => setJm(e.target.value)}>
               {methods.data.judge_models.map((j) => <option key={j}>{j}</option>)}</select></Field>
@@ -219,7 +220,7 @@ function Evaluation({ f, B, q, canCreate, onDone }: { f: FineTuneDetail; B: stri
           <ErrorBox error={act.error} />
         </Panel>
         <Panel title="Benchmark tasks" description={ev ? `Suite ${ev.suite}; a task fails when it regresses past the allowed margin.` : undefined} padded={!tasks.length}>
-          {!tasks.length ? <p className="text-[13px] text-muted">{ev ? `The evaluation is ${ev.status}.` : "Not evaluated yet."}</p> :
+          {!tasks.length ? <p className="text-sm text-muted">{ev ? `The evaluation is ${ev.status}.` : "Not evaluated yet."}</p> :
             <Table rows={tasks} caption="Benchmark tasks" maxColumns={5} columns={[
               { label: "Task", render: ([k]) => <span className="font-medium text-ink">{k}</span> },
               { label: "Tuned", render: ([, t]) => <span className="tabular">{num(t.candidate, 3)}</span> },
@@ -243,8 +244,8 @@ function WinBar({ wins, ties, losses, min }: { wins: number; ties: number; losse
         {min !== null && <span aria-hidden className="absolute inset-y-[-2px] w-px bg-ink" style={{ left: `${min * 100}%` }} />}
       </div>
       <figcaption className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted">
-        {parts.map((p) => <span key={p.k} className="flex items-center gap-1.5"><span aria-hidden className="h-2 w-2 rounded-sm" style={{ background: p.c }} />{p.k} <span className="tabular text-ink">{p.v}</span></span>)}
-        {min !== null && <span className="flex items-center gap-1.5"><span aria-hidden className="h-3 w-px bg-ink" />Minimum win rate {pct(min)}</span>}
+        {parts.map((p) => <span key={p.k} className="flex items-center gap-2"><span aria-hidden className="h-2 w-2 rounded-sm" style={{ background: p.c }} />{p.k} <span className="tabular text-ink">{p.v}</span></span>)}
+        {min !== null && <span className="flex items-center gap-2"><span aria-hidden className="h-3 w-px bg-ink" />Minimum win rate {pct(min)}</span>}
       </figcaption>
     </figure>
   );
@@ -258,9 +259,9 @@ function Details({ f, B, q }: { f: FineTuneDetail; B: string; q: string }) {
   return (
     <Card>
       <Tabs label="Run details" value={tab} onChange={setTab} tabs={[{ key: "config", label: "Configuration" }, { key: "logs", label: "Logs" }, { key: "manifest", label: "TrainJob manifest" }]} />
-      {tab === "config" && (!s ? <p className="text-[13px] text-muted">This fine-tune predates recorded configuration.</p> :
+      {tab === "config" && (!s ? <p className="text-sm text-muted">This fine-tune predates recorded configuration.</p> :
         <div className="grid gap-6 md:grid-cols-2">
-          <dl className="space-y-1 text-[13px]">
+          <dl className="space-y-1 text-sm">
             {([["Objective", OBJECTIVE_SHORT[s.objective]], ["Method", METHOD_SHORT[s.method]], ["Preset", s.preset],
               ["Validation", s.validation_dataset_id ? "separate dataset" : s.validation_split ? `${pct(s.validation_split)} split` : "none"],
               ["Teacher", s.teacher_model ?? "–"], ["Judge", s.judge_model ?? "–"], ["Precision", s.sizing.precision], ["Memory needed", `${num(s.sizing.memory_gb.total)} GB`],
@@ -269,7 +270,7 @@ function Details({ f, B, q }: { f: FineTuneDetail; B: string; q: string }) {
             {s.reward && <div className="grid grid-cols-[8rem_1fr] gap-2"><dt className="text-muted">Reward</dt><dd className="text-ink">
               {s.reward.graders.map((g) => `${g.name ?? g.type} × ${g.weight}`).join(", ")}</dd></div>}
           </dl>
-          <dl className="space-y-1 text-[13px]">
+          <dl className="space-y-1 text-sm">
             {Object.entries(s.hyperparams).map(([k, v]) => <div key={k} className="grid grid-cols-[11rem_1fr] gap-2"><dt className="text-muted">{k}</dt>
               <dd className="tabular text-ink">{Array.isArray(v) ? v.join(", ") : typeof v === "number" ? sci(v) : String(v)}</dd></div>)}
           </dl>

@@ -48,7 +48,7 @@ export default function Confidential() {
           { label: "Region", render: (e) => e.region },
           { label: "Status", render: (e) => <Badge value={e.status} /> },
           { label: "Created", render: (e) => when(e.created_at) },
-          { label: "", render: (e) => e.status === "running" && <div className="flex gap-1.5">
+          { label: "", render: (e) => e.status === "running" && <div className="flex gap-2">
             <Button variant="secondary" disabled={act.busy} onClick={() => attest(e)}>Attest</Button>
             {canCreate && <Button variant="danger" disabled={act.busy} onClick={() => act.run(() => api(`/v1/platform/enclaves/${e.id}${q}`, send("DELETE")))}>Delete</Button>}</div> },
         ]} />}

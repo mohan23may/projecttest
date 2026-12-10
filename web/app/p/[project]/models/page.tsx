@@ -39,7 +39,7 @@ export default function Models() {
   };
   return (
     <>
-      <PageHeader title="Models" subtitle="Catalogue models are shared by every organisation; your models belong to this project. A fine-tuned version is evaluated against its base, then approved before it can be deployed." />
+      <PageHeader title="Models" subtitle="Catalogue models are shared; your models belong to this project. A tuned version is evaluated, then approved." />
       <ErrorBox error={error || err} />
       {loading ? <Loading /> : (
         <Table rows={data?.items ?? []} caption="Models" columns={[
@@ -63,7 +63,7 @@ export default function Models() {
               {e.gate_passed !== null && <span className="ml-1 text-xs">{e.gate_passed ? "gate passed" : "gate failed"}</span>}
               <Link className="ml-1 text-xs font-medium text-accent hover:underline" href={`/p/${project.id}/evaluations`}>scores</Link></> : "–"; } },
             { label: "", render: (v) => can("models", "create") && (
-              <div className="flex gap-1.5">
+              <div className="flex gap-2">
                 {v.stage === "candidate" && <Button variant="secondary" onClick={() => evaluate(v.id)}>Evaluate</Button>}
                 {v.stage === "candidate" && <Button variant="secondary" onClick={() => stage(v.id, "approve")}>Approve</Button>}
                 {["candidate", "approved"].includes(v.stage) && <Button variant="secondary" onClick={() => stage(v.id, "reject")}>Reject</Button>}

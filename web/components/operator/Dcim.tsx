@@ -100,7 +100,7 @@ function RacksView({ op, sites }: { op: OpApi; sites: Sites }) {
   return (
     <>
       <div className="mb-4 flex flex-wrap items-center gap-3">
-        <label className="text-[13px] font-medium text-ink" htmlFor="dcim-site">Site</label>
+        <label className="text-sm font-medium text-ink" htmlFor="dcim-site">Site</label>
         <select id="dcim-site" className={`${selectCls} w-56`} value={site} onChange={(e) => { setSite(e.target.value); setRackId(null); }}>
           {sites.items.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select>
       </div>
@@ -135,11 +135,11 @@ function Elevation({ d, selected, onSelect }: { d: RackDetail; selected: string 
     const height = (dev ? dev.u_height : 1) * ROW;
     cells.push(
       <div key={unit.u} className="flex" style={{ height }}>
-        <span className="w-7 shrink-0 pr-1.5 text-right font-mono text-[10px] leading-[15px] text-slate-400">{unit.u}</span>
+        <span className="w-7 shrink-0 pr-1.5 text-right font-mono text-2xs leading-[15px] text-slate-400">{unit.u}</span>
         {dev ? (
           <button type="button" onClick={() => onSelect(dev.id)} aria-pressed={selected === dev.id}
             title={`${dev.name} · U${dev.position}${dev.u_height > 1 ? `-${dev.top_u}` : ""} · ${dev.health}${dev.health_reasons.length ? `: ${dev.health_reasons.join("; ")}` : ""}`}
-            className={`flex min-w-0 flex-1 items-center justify-between gap-2 overflow-hidden rounded-sm border px-2 text-left text-[11px] leading-none ${HEALTH_FILL[dev.health]} ${selected === dev.id ? "ring-2 ring-accent" : ""}`}>
+            className={`flex min-w-0 flex-1 items-center justify-between gap-2 overflow-hidden rounded-sm border px-2 text-left text-2xs leading-none ${HEALTH_FILL[dev.health]} ${selected === dev.id ? "ring-2 ring-accent" : ""}`}>
             <span className="truncate font-medium">{dev.name}</span>
             {dev.u_height > 1 && <span className="shrink-0 tabular opacity-80">{dev.gpu_count ? `${dev.gpu_count} × ${dev.gpu_type}` : dev.role}</span>}
           </button>
@@ -164,15 +164,15 @@ function RackView({ op, rackId }: { op: OpApi; rackId: string }) {
   return (
     <div className="grid gap-5 lg:grid-cols-[22rem_1fr]">
       <Panel title={`Elevation: ${d.rack.name}`} description={`${d.rack.u_used} of ${d.rack.u_height} U used. Colour is health.`}>
-        <div className="mb-3 flex flex-wrap gap-3 text-[11px] text-muted">
-          {(["ok", "warning", "critical"] as const).map((h) => <span key={h} className="inline-flex items-center gap-1.5">
+        <div className="mb-3 flex flex-wrap gap-3 text-2xs text-muted">
+          {(["ok", "warning", "critical"] as const).map((h) => <span key={h} className="inline-flex items-center gap-2">
             <span className={`h-2.5 w-2.5 rounded-sm border ${HEALTH_FILL[h]}`} aria-hidden />{h === "ok" ? "Healthy" : h === "warning" ? "Warning" : "Critical"}</span>)}
         </div>
         <Elevation d={d} selected={dev?.id ?? null} onSelect={setDevId} />
       </Panel>
       <div className="min-w-0 space-y-5">
         {d.alerts.length > 0 && <Panel title="Rack alerts" padded={false}>
-          <ul className="divide-y divide-line">{d.alerts.map((a) => <li key={a.id} className="flex items-start gap-3 px-5 py-3 text-[13px]"><AlertBadge a={a} /><span>{a.message}</span></li>)}</ul>
+          <ul className="divide-y divide-line">{d.alerts.map((a) => <li key={a.id} className="flex items-start gap-3 px-5 py-3 text-sm"><AlertBadge a={a} /><span>{a.message}</span></li>)}</ul>
         </Panel>}
         {dev && <Panel title={dev.name} actions={<Badge value={dev.health} tone={HEALTH_TONE[dev.health]} label={dev.health === "ok" ? "Healthy" : dev.health} />}>
           <KeyValue columns={2} items={[
