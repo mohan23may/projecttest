@@ -819,7 +819,7 @@ let current = "start";
       await frame.getByTestId("pg-effort").selectOption("high");
       await frame.locator("#pg-msg").fill("Explain the card fee in one line.");
       await frame.locator("#pg-msg").press("Enter");
-      await frame.waitForFunction(() => /temperature=1\.3, top_p=0\.85/.test(document.body.innerText), null, { timeout: 10000 })
+      await frame.waitForFunction(() => /temperature=1\.3,\s+top_p=0\.85/.test(document.body.innerText), null, { timeout: 10000 })
         .catch(() => { throw new Error("the reply does not carry the slider values the engine received"); });
       await h.settle();
       await frame.getByTestId("pg-logprob-tokens").last().waitFor({ timeout: 10000 }).catch(() => { throw new Error("no token log probabilities"); });

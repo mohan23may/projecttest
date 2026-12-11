@@ -25,8 +25,8 @@
    "area": "routes",
    "name": "POST /v1/completions (legacy text completions)",
    "vllm_source": "vllm/entrypoints/openai/completion/api_router.py:37-38",
-   "platform_status": "absent",
-   "platform_evidence": "api/app/products/inference/dataplane.py:68-127 (no /completions route); api/app/products/inference/batch.py:21",
+   "platform_status": "exposed",
+   "platform_evidence": "api/app/products/inference/dataplane.py:83-95 (POST /v1/inference/completions, non-streaming); formats.from_completions",
    "note": "Baseten and Fireworks both serve /v1/completions for raw-prompt and FIM use (unverified)."
   },
   {
@@ -209,8 +209,8 @@
    "area": "request",
    "name": "Structured outputs: structured_outputs param (json, regex, choice, grammar, structural_tag)",
    "vllm_source": "vllm/entrypoints/openai/chat_completion/protocol.py:424; vllm/sampling_params.py:104-113",
-   "platform_status": "blocked",
-   "platform_evidence": "api/app/products/inference/formats.py:71-93 (from_chat keeps only model, messages, max_tokens, tools, tool_choice, response_format, service_tier, metadata.task); api/app/adapters/gateway_dataplane.py:74-88 (InferenceRequest has no field for it)",
+   "platform_status": "exposed",
+   "platform_evidence": "api/app/products/inference/sampling.py:188-254 (json, regex, choice, grammar, json_object, structural_tag; guided_* refused)",
    "note": "Legacy guided_json/guided_regex/guided_choice/guided_grammar were removed and are silently ignored (vllm/entrypoints/serve/engine/protocol.py:24-33). Fireworks offers grammar mode (unverified)."
   },
   {
@@ -225,40 +225,40 @@
    "area": "request",
    "name": "Tool calling: --enable-auto-tool-choice / --tool-call-parser",
    "vllm_source": "vllm/entrypoints/common/cli_args.py:124,130 (tool_parser_plugin :135)",
-   "platform_status": "blocked",
-   "platform_evidence": "not passed by deploy/charts/vllm-endpoint/templates/_helpers.tpl:89-170; platform parses tool calls itself: api/app/products/inference/toolcalls.py:14, api/app/adapters/gateway_dataplane.py:160-167",
+   "platform_status": "exposed",
+   "platform_evidence": "deploy/charts/vllm-endpoint/templates/_helpers.tpl:171-180 (tools.autoToolChoice, tools.parser checked against vLLM v0.35.0); catalogue SERVING_DEFAULTS",
    "note": "Platform emulates 3 parsers in the gateway instead of enabling vLLM's. Works only for hermes/llama3_json/mistral families."
   },
   {
    "area": "request",
    "name": "Tool-call parser list (61)",
    "vllm_source": "vllm/tool_parsers/__init__.py:24-",
-   "platform_status": "absent",
-   "platform_evidence": "api/app/products/inference/toolcalls.py:14 (hermes, llama3_json, mistral only)",
+   "platform_status": "exposed",
+   "platform_evidence": "api/app/products/optimiser/facts/vllm_parsers.json (tool_parsers, checked by the chart and the deploy route)",
    "note": "vLLM: dots,deepseek_v3,deepseek_v31,deepseek_v32,deepseek_v4,deepseek_v41,cohere_command3,cohere_command4,ernie45,glm45,glm47,ling3,granite-20b-fc,granite,granite4,granite_toolcall_parser,hermes,hf,beam,poolside_v1,hunyuan_a13b,hy_v3,hy_v4,internlm,lfm2,kimi_k2,kimi_k3,k2_horizon,llama3_json,llama4_json,llama4_pythonic,longcat,mimo,minimax_m2,minimax_m3,minicpm5,mistral,olmo3,plamo3,muse,muse_glimmer,musespark,openai,phi4_mini_json,pythonic,qwen3_coder,qwen3_json,qwen3_xml,ripple,seed_oss,step3,step3p5,step5,inkling,xlam,gigachat3,functiongemma,gemma4,apertus,zaya,zaya_xml. gpt-oss (openai), Qwen3-Coder, DeepSeek, Kimi K2 need their own; Baseten and Fireworks support tool calling on these (unverified)."
   },
   {
    "area": "request",
    "name": "Reasoning: --reasoning-parser (44 parsers); reasoning_content in replies; include_reasoning, reasoning_effort, thinking_token_budget",
    "vllm_source": "vllm/engine/arg_utils.py:1155; vllm/reasoning/__init__.py:22-; vllm/entrypoints/openai/chat_completion/protocol.py:294-306",
-   "platform_status": "absent",
-   "platform_evidence": "not passed by deploy/charts/vllm-endpoint/templates/_helpers.tpl:89-170; api/app/products/inference/formats.py:71-93 drops reasoning_effort; api/app/products/deploy/manifests.py:31 has a 'reasoning' task but no parser",
+   "platform_status": "exposed",
+   "platform_evidence": "deploy/charts/vllm-endpoint/templates/_helpers.tpl:164-169; api/app/products/inference/sampling.py:163-174 (reasoning_effort, include_reasoning); reply field reasoning",
    "note": "vLLM list: deepseek_r1,deepseek_v3,deepseek_v4,deepseek_v41,poolside_v1,cohere_command3,cohere_command4,ernie45,gemma4,glm45,glm47,ling3,openai_gptoss,granite,granite_thinking_parser,hf,beam,holo2,hunyuan_a13b,hy_v3,hy_v4,kimi_k2,kimi_k3,k2_horizon,mimo,minicpmv,minimax_m2,minimax_m2_append_think,minimax_m3,mistral,nemotron_v3,olmo3,plamo3,muse,muse_glimmer,musespark,qwen3,ripple,seed_oss,step3,step3p5,step5,inkling,zaya. Catalogue lists gpt-oss and Nemotron reasoning models; both competitors return separated reasoning (unverified)."
   },
   {
    "area": "request",
    "name": "Sampling params: temperature, top_p, top_k, min_p, seed, stop, presence/frequency/repetition penalty, logit_bias",
    "vllm_source": "vllm/entrypoints/openai/chat_completion/protocol.py:268-316",
-   "platform_status": "blocked",
-   "platform_evidence": "api/app/products/inference/formats.py:71-93 (from_chat keeps only model, messages, max_tokens, tools, tool_choice, response_format, service_tier, metadata.task); api/app/adapters/gateway_dataplane.py:74-88 (InferenceRequest has no field for it); api/app/adapters/gateway.py:163 forces temperature=0.0; playground sends temperature/top_p that are dropped: web/app/p/[project]/playground/page.tsx:172",
+   "platform_status": "exposed",
+   "platform_evidence": "api/app/products/inference/sampling.py:83-155 (vLLM bounds, passed to the engine; gateway no longer forces temperature)",
    "note": "Core gap: every competitor honours sampling params (unverified)."
   },
   {
    "area": "request",
    "name": "logprobs / top_logprobs (--max-logprobs default 20)",
    "vllm_source": "vllm/entrypoints/openai/chat_completion/protocol.py:269-270; vllm/config/model.py:308",
-   "platform_status": "blocked",
-   "platform_evidence": "api/app/products/inference/formats.py:71-93 (from_chat keeps only model, messages, max_tokens, tools, tool_choice, response_format, service_tier, metadata.task); api/app/adapters/gateway_dataplane.py:74-88 (InferenceRequest has no field for it); api/app/products/inference/formats.py:140 always returns logprobs: null",
+   "platform_status": "exposed",
+   "platform_evidence": "api/app/products/inference/sampling.py:39,83-155 (max 20, top_logprobs needs logprobs)",
    "note": "Fireworks and Baseten return logprobs (unverified)."
   },
   {
@@ -273,8 +273,8 @@
    "area": "request",
    "name": "n (multiple choices)",
    "vllm_source": "vllm/entrypoints/openai/chat_completion/protocol.py:277",
-   "platform_status": "blocked",
-   "platform_evidence": "api/app/products/inference/formats.py:71-93 (from_chat keeps only model, messages, max_tokens, tools, tool_choice, response_format, service_tier, metadata.task); api/app/adapters/gateway_dataplane.py:74-88 (InferenceRequest has no field for it); api/app/products/inference/formats.py:140 always one choice",
+   "platform_status": "exposed",
+   "platform_evidence": "api/app/products/inference/sampling.py:40,83-155 (platform cap 8; n must be 1 when greedy)",
    "note": ""
   },
   {
@@ -289,8 +289,8 @@
    "area": "request",
    "name": "priority (per-request, needs --scheduling-policy priority)",
    "vllm_source": "vllm/entrypoints/openai/chat_completion/protocol.py:428; vllm/config/scheduler.py:20; vllm/engine/arg_utils.py:1807",
-   "platform_status": "absent",
-   "platform_evidence": "api/app/adapters/gateway_dataplane.py:27-28 (gateway service tiers shed load instead); no --scheduling-policy in deploy/charts/vllm-endpoint/templates/_helpers.tpl",
+   "platform_status": "exposed",
+   "platform_evidence": "deploy/charts/vllm-endpoint/templates/_helpers.tpl:162 (--scheduling-policy); api/app/products/deploy/routes.py scheduling_policy; per-request priority passed through",
    "note": "Platform's service_tier is gateway admission, not engine scheduling."
   },
   {
@@ -305,8 +305,8 @@
    "area": "request",
    "name": "Multimodal input (image_url / input_audio content parts)",
    "vllm_source": "vllm/engine/arg_utils.py:1509 (--limit-mm-per-prompt)",
-   "platform_status": "blocked",
-   "platform_evidence": "api/app/products/inference/formats.py:31-50 (_text keeps only text parts)",
+   "platform_status": "exposed",
+   "platform_evidence": "api/app/products/inference/sampling.py:48-49,255- (image_url parts, vision models only; input_audio refused)",
    "note": "Catalogue has 'vision' task (api/app/products/deploy/manifests.py:31) but images are stripped. Both competitors serve VLMs (unverified)."
   },
   {
@@ -314,7 +314,7 @@
    "name": "chat_template_kwargs, cache_salt, kv_transfer_params, vllm_xargs",
    "vllm_source": "vllm/entrypoints/openai/chat_completion/protocol.py:406,537,551,563",
    "platform_status": "blocked",
-   "platform_evidence": "api/app/products/inference/formats.py:71-93 (from_chat keeps only model, messages, max_tokens, tools, tool_choice, response_format, service_tier, metadata.task); api/app/adapters/gateway_dataplane.py:74-88 (InferenceRequest has no field for it)",
+   "platform_evidence": "api/app/products/inference/sampling.py:175-183 (cache_salt is set per organisation by the platform; caller values refused); api/app/products/inference/formats.py:71-93 (from_chat keeps only model, messages, max_tokens, tools, tool_choice, response_format, service_tier, metadata.task); api/app/adapters/gateway_dataplane.py:74-88 (InferenceRequest has no field for it)",
    "note": "cache_salt matters for multi-tenant prefix-cache isolation."
   },
   {
@@ -337,8 +337,8 @@
    "area": "serving",
    "name": "Multimodal limits (--limit-mm-per-prompt)",
    "vllm_source": "vllm/engine/arg_utils.py:1509,637",
-   "platform_status": "absent",
-   "platform_evidence": "no value in deploy/charts/vllm-endpoint/values.yaml; extraArgs only (operator)",
+   "platform_status": "exposed",
+   "platform_evidence": "deploy/charts/vllm-endpoint/templates/_helpers.tpl (--limit-mm-per-prompt image limit for vision models)",
    "note": "Needed once images pass through."
   },
   {

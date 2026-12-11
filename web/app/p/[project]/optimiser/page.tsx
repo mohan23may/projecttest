@@ -113,7 +113,7 @@ export default function Optimiser() {
           ) : (
             <form data-testid="opt-apply-form" className="grid items-end gap-4 sm:grid-cols-[1fr_1fr_auto]" onSubmit={(e) => { e.preventDefault(); apply(); }}>
               <Field label="Deployment name" htmlFor="opt-name" hint="Lower case, digits and dashes."><input id="opt-name" data-testid="opt-apply-name" className={inputCls}
-                value={name} onChange={(e) => setName(e.target.value)} placeholder={`${rec.workload.replace("_", "-")}-optimised`} pattern="[a-z0-9][a-z0-9-]*" /></Field>
+                value={name} onChange={(e) => setName(e.target.value)} placeholder={`${rec.workload.replace("_", "-")}-optimised`} pattern="[a-z0-9][a-z0-9\-]*" /></Field>
               <Field label="Tier" htmlFor="opt-tier"><select id="opt-tier" data-testid="opt-apply-tier" className={inputCls} value={tier} onChange={(e) => setTier(e.target.value as "dedicated" | "shared")}>
                 <option value="dedicated">Dedicated</option><option value="shared">Shared (llm-d)</option></select></Field>
               <span data-testid="opt-apply"><Button type="submit" disabled={act.busy || name.trim().length < 2}>Apply</Button></span>
