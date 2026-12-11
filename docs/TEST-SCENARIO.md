@@ -196,6 +196,13 @@ With the demo and the D2 set-up loaded, signed in as `admin@harbourbank.test` on
 | 16 | **Connect** | Base URL, the OpenAI and Anthropic formats, and curl, Python and JavaScript snippets for the chosen model. Old links `/gateway?tab=routes` and `/gateway?tab=keys` still open Routing and fallback and Keys and policies. |
 | 17 | **Playground** › Chat: **Or create a playground key**, pick a model, send "Hello" | The reply streams in, then time to first token, total latency and token counts. **View code** shows the same request with the settings used. Reload: the conversation is gone (nothing is stored), and so is the key. |
 | 18 | **Playground** › Compare: two models, one prompt, **Run both** | Both replies side by side with latency and tokens; the faster one is marked. |
+| 18a | **Playground** › Chat with `gpt-oss-20b`: Temperature 1.3, Top P 0.85, tick **Show token log probabilities**, **Reasoning effort** High, send a message | The reply ends with the sampling the engine received ("[temperature=1.3, top_p=0.85]": the mock echoes it, as vLLM would apply it), the reply's tokens tinted by probability (hover for the alternatives), and a collapsed **Reasoning** block ("Thinking at high effort …"). Top P cannot go below 0.05: vLLM needs it above 0. Temperature 2.5 through the API is refused with 422 `invalid_request` on `temperature`. |
+| 18b | **Model registry** › **Inference optimiser** (also `/optimiser`) | Six steps: Workload, Objectives and load, Recommendation, Quantise and gate, Apply, Measure. Seven workload cards (`opt-workload-<key>`); **Where the values come from** shows each preset value's basis (engine default, engine source, paper, benchmark or platform choice). |
+| 18c | Pick **Code assistants**, set Requests per minute 90, **Recommend** | A recommendation card (`opt-recommendation`): engine `vllm v0.35.0`, model, GPUs and precision; the flags table (`opt-flags`) with value, whether the chart passes it, and its basis and citation; sizing (`opt-sizing`: replicas, KV budget, sequences at once, throughput as an estimate); cost (`opt-cost`) per 1M output tokens and per month from the billing adapter, or the reason there is none; gateway lane and llm-d scorers (`opt-lane`); lower-latency and lower-cost alternatives (`opt-alternatives`); model candidates (`opt-candidates`); the llm-compressor recipe (`opt-recipe`) and lm-eval commands (`opt-eval-plan`) as code; the TensorRT-LLM settings labelled **Export only** (`opt-trtllm`). A viewer or inference user sees the presets and a note; no Recommend or Apply. |
+| 18d | Name it `code-optimised`, **Apply** | "code-optimised created on the dedicated tier" and **Open the deployment** (`opt-apply-link`); the Measure step links to its metrics (`opt-measure-link`). A recommendation that needs a quantised checkpoint first (W4A16 at very low load) is refused with `quantise_first`. |
+| 18e | On that deployment's page | A **Speculative acceptance** tile (`deployment-spec-acceptance`): acceptance rate and tokens per step from vLLM's `spec_decode` counters (mock values). Only deployments with speculative decoding show it. |
+| 18f | **AI gateway** › Caching | A **Saved by caching** tile (`cache-saved`) and a Saved column: cached input tokens × (input price − cached input price), both from the billing adapter. A resource billed by GPU time shows "Not priced" with the reason. |
+| 18g | **Settings** › Project and members, as an organisation admin or a project admin | The members table and an **Add** form (group and role) with **Remove** per row (`settings-members`, `settings-members-form`). A developer or viewer sees "Organisation admins and project admins manage members." |
 | 19 | **Usage and billing** | Spend, GPU-hours and token tiles; spend by day; GPU-hours by day (serving and training); tokens by model (input, cached, output); spend by SKU, service, resource, project or meter. |
 
 Screenshots: `docs/screenshots/redesign-*.png` and `docs/screenshots/pro-*.png`.
@@ -286,11 +293,13 @@ Screenshots of this run are in `docs/screenshots/local-*.png`.
 cd api && pytest
 ```
 
-635 tests pass (11 December 2026). Five are skipped, among them:
+677 tests pass (11 December 2026). Five are skipped, among them:
 - three MLflow live tests, unless `MLFLOW_LIVE_URI` is set;
 - the real-model test in `tests/test_local.py`, unless `LOCAL_MODEL_TEST=1` is set and torch is installed.
 
 Inference optimiser tests are in `tests/test_optimiser.py` (40: facts provenance, KV-cache formula, sizing goldens, presets, recipes, routes, roles, tenant isolation); `perf/tests` has 26 (`python -m pytest -q perf/tests` from the repository root).
+
+The vLLM v0.35.0 request surface is tested in `tests/test_inference_vllm_surface.py` (42: sampling bounds and the mock's echo, logprobs, `n`, structured outputs, reasoning, engine tool calls, the customer-only HTTPRoute, parser and scheduling chart values, `cache_salt` isolation across organisations, images for vision models only, `/v1/inference/completions` metering and tenant isolation, the InferenceObjective apiVersion, and what `OpenAIGateway` sends to the engine).
 
 Phase 5a tests are in `tests/test_ledger.py`. Runtime tests are in `tests/test_runtimes.py`, and local-mode tests in
 `tests/test_local.py`. Phase 5 tests are in

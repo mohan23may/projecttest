@@ -179,10 +179,21 @@ its source.
 | 2501.01005 | FlashInfer | attention backends |
 | 2407.08608 | FlashAttention-3 | attention backends |
 
+## Console
+
+**Build › Model registry › Inference optimiser** (`/p/<project>/registry?tab=optimiser`, also `/optimiser`). The nav
+keeps its 16 entries (docs/REDESIGN.md), so the optimiser is a tab beside onboarding runs, which run its quantisation
+recipe. Six steps: workload preset, objectives and load, recommendation, quantise and gate, apply (developers and
+project admins only, as the API requires), measure on the deployment page (speculative acceptance, TTFT, ITL, cache
+hit rate). Test ids: `opt-workload-<key>`, `opt-recommend`, `opt-recommendation`, `opt-engine`, `opt-flags`,
+`opt-sizing`, `opt-cost`, `opt-lane`, `opt-alternatives`, `opt-candidates`, `opt-recipe`, `opt-eval-plan`,
+`opt-trtllm`, `opt-apply-name`, `opt-apply`, `opt-apply-link`, `opt-measure-link`. Walked in
+docs/TEST-SCENARIO.md D3 18b-18e.
+
+The InferenceObjective the llm-d pool renders is `inference.networking.x-k8s.io/v1alpha2`, GIE v1.0.0's own
+(apix/v1alpha2/zz_generated.register.go:31,34).
+
 ## Not yet
 
-- Console screens for the optimiser.
 - Real throughput: replicas and cost per million tokens are estimates until a GuideLLM run on the hardware.
 - SGLang and TensorRT-LLM deployments through apply (SGLang is a chart values option; TensorRT-LLM is export only).
-- The InferenceObjective apiVersion that `manifests.llmd_objects` renders (`llm-d.ai/v1alpha2`) differs from GIE
-  v1.0.0's (`inference.networking.x-k8s.io/v1alpha2`); noted, not changed in this stage.
