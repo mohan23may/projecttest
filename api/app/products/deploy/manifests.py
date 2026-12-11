@@ -10,7 +10,9 @@ renders), `pool` (the llm-d pool's own objects) or `apply` (NIM, bare-metal and 
 
 Field names follow the published APIs as of December 2026: NIM Operator `apps.nvidia.com/v1alpha1` NIMCache and
 NIMService; Gateway API Inference Extension `InferencePool` (`inference.networking.k8s.io/v1`) with the llm-d Router's
-endpoint picker and llm-d's `InferenceObjective` (`llm-d.ai/v1alpha2`); Argo CD `Application` with `helm.valuesObject`.
+endpoint picker and `InferenceObjective` (`inference.networking.x-k8s.io/v1alpha2`: at GIE v1.0.0, the platform's pin,
+it is GIE's own experimental API, apix/v1alpha2/zz_generated.register.go:31,34; it moved to llm-d's `llm-d.ai` group
+only at GIE v1.6.2, facts/gateway.json); Argo CD `Application` with `helm.valuesObject`.
 No secret value is rendered: secrets are referenced by name.
 """
 import re
@@ -40,6 +42,25 @@ def gpu_memory_utilization(tp: int) -> float:
 
 # KV cache dtype every chart deployment renders (engine.kvCacheDtype); the KV maths use it too.
 KV_CACHE_DTYPE = "fp8"
+
+
+MAX_IMAGES_PER_PROMPT = 4      # --limit-mm-per-prompt for vision models; the gateway's own cap (inference/sampling.py)
+
+
+def model_serving_defaults(source: dict) -> dict | None:
+    """{"tool_parser", "reasoning_parser", "vision"} for what a deployment serves: the catalogue's entry for the model
+    (by name, NIM id or Hugging Face repository, also inside a model URI), else the model family's parsers, else None
+    (an unknown family gets no parser rather than a wrong one)."""
+    from ..inference.catalogue import serving_defaults
+    from ...adapters.gateway_dataplane import reasoning_parser_for, tool_parser_for
+    refs = [str(source.get(k) or "") for k in ("library_model", "base_model", "model_ref", "id", "name")]
+    for ref in refs:
+        if ref and (d := serving_defaults(ref)):
+            return d
+    text = " ".join(refs).lower()
+    if not any(f in text for f in ("llama", "mistral", "qwen", "gpt-oss", "nemotron-3")):
+        return None
+    return {"tool_parser": tool_parser_for(text), "reasoning_parser": reasoning_parser_for(text), "vision": "-vl" in text}
 
 
 def _slug(text: str) -> str:
@@ -84,9 +105,20 @@ def endpoint_values(*, tier: str, release: str, tenant: str, source: dict, plan:
     # pinned vLLM release's choices before they get here.
     eng = plan.get("engine_settings") or {}
     for key, chart_key in (("max_num_seqs", "maxNumSeqs"), ("max_num_batched_tokens", "maxNumBatchedTokens"),
-                           ("kv_cache_dtype", "kvCacheDtype"), ("max_model_len", "maxModelLen")):
+                           ("kv_cache_dtype", "kvCacheDtype"), ("max_model_len", "maxModelLen"),
+                           ("scheduling_policy", "schedulingPolicy")):
         if eng.get(key) is not None:
             v["engine"][chart_key] = eng[key]
+    # The model family's tool-call and reasoning parsers (catalogue SERVING_DEFAULTS, else the family), so the engine
+    # returns parsed tool calls and reasoning; image limits for vision models.
+    sd = model_serving_defaults(source)
+    if sd:
+        if sd.get("tool_parser"):
+            v["tools"] = {"autoToolChoice": True, "parser": sd["tool_parser"]}
+        if sd.get("reasoning_parser"):
+            v["reasoning"] = {"parser": sd["reasoning_parser"]}
+    if (sd or {}).get("vision") or source.get("task") == "vision":
+        v["multimodal"] = {"limitMmPerPrompt": {"image": MAX_IMAGES_PER_PROMPT}}
     # Every vLLM deployment serves the project's adapters on the same GPUs; the platform loads them at run time.
     v["lora"] |= {"enabled": True, "maxLoras": config.VLLM_MAX_LORAS, "maxLoraRank": config.VLLM_MAX_LORA_RANK,
                   "adapters": adapters, "runtimeUpdates": True}
@@ -293,7 +325,7 @@ spec:
       number: 9002
     failureMode: FailOpen
 """
-    objective = f"""apiVersion: llm-d.ai/v1alpha2
+    objective = f"""apiVersion: inference.networking.x-k8s.io/v1alpha2
 kind: InferenceObjective
 metadata:
   name: {name}
@@ -313,7 +345,12 @@ spec:
     - name: inference-gateway
   rules:
     - matches:
-        - path: {{type: PathPrefix, value: /v1}}
+        - path: {{type: Exact, value: /v1/chat/completions}}
+        - path: {{type: Exact, value: /v1/completions}}
+        - path: {{type: Exact, value: /v1/embeddings}}
+        - path: {{type: Exact, value: /v1/rerank}}
+        - path: {{type: Exact, value: /v1/models}}
+        - path: {{type: Exact, value: /v1/responses}}
       backendRefs:
         - group: inference.networking.k8s.io
           kind: InferencePool

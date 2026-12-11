@@ -18,6 +18,9 @@ engine:
   gpuMemoryUtilization: 0.92
   maxNumSeqs: 128
   kvCacheDtype: fp8
+tools:
+  autoToolChoice: true
+  parser: llama3_json
 lora:
   enabled: true
   maxLoras: 8

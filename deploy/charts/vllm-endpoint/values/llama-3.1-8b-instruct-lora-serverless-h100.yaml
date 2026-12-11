@@ -1,5 +1,7 @@
 # A1.16 / A1.21 template: a shared serverless base model with many tenant LoRA adapters, idle at zero replicas.
-# Adapters are loaded at run time by the platform (/v1/load_lora_adapter) and metered per adapter.
+# Adapters are loaded at run time by the platform (/v1/load_lora_adapter, never reachable through the HTTPRoute:
+# gateway.paths) and metered per adapter. Tenants share the engine, so the gateway salts every request's prefix cache
+# per organisation (cache_salt) and sends each request's priority from its service tier (schedulingPolicy priority).
 model:
   servedName: llama-3.1-8b-instruct
   uri: s3://models/meta-llama/Llama-3.1-8B-Instruct
@@ -9,6 +11,10 @@ gpu:
 engine:
   maxModelLen: 16384
   kvCacheDtype: fp8
+  schedulingPolicy: priority
+tools:
+  autoToolChoice: true
+  parser: llama3_json
 lora:
   enabled: true
   maxLoras: 8

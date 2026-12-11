@@ -49,6 +49,10 @@ engine:
   maxNumSeqs: 256
   # --max-num-batched-tokens; null leaves vLLM's own default (get_batch_defaults, arg_utils.py:3006-3105).
   maxNumBatchedTokens: null
+  # --scheduling-policy: "" leaves vLLM's fcfs; priority makes the engine order requests by their `priority` field
+  # (lower first; vllm/config/scheduler.py:20,200-206). The gateway then sends each request's priority from its
+  # service tier; vLLM refuses a non-zero priority without this policy (chat_completion/protocol.py:428-436).
+  schedulingPolicy: ""
   dtype: auto
   quantization: ""          # e.g. fp8 for an FP8 checkpoint made with LLM Compressor (A1.12)
   kvCacheDtype: auto        # fp8 halves KV memory on H100/H200
@@ -90,6 +94,25 @@ sglang:
   memFractionStatic: null     # --mem-fraction-static
   maxRunningRequests: null    # --max-running-requests
   contextLength: null         # --context-length (default: the model's config.json)
+
+# Reasoning models: --reasoning-parser splits the model's thinking into the reply's `reasoning` field
+# (chat_completion/protocol.py:112-113). One of vLLM v0.35.0's registered parsers (vllm/reasoning/__init__.py:22-200),
+# e.g. openai_gptoss for gpt-oss, nemotron_v3 for Nemotron 3. "" is off.
+reasoning:
+  parser: ""
+
+# Tool calling: --enable-auto-tool-choice with --tool-call-parser, so the engine returns parsed tool_calls
+# (vllm/entrypoints/common/cli_args.py:124-134). One of vLLM v0.35.0's registered parsers
+# (vllm/tool_parsers/__init__.py:24-274), e.g. llama3_json, hermes, mistral, openai (gpt-oss), qwen3_coder.
+tools:
+  autoToolChoice: false
+  parser: ""
+
+# Multimodal input: --limit-mm-per-prompt as JSON, modality -> count or {count, width, height, num_frames}
+# (vllm/engine/arg_utils.py:1509-1510; vllm/config/multimodal.py:333-356). {} passes nothing (vLLM's default is 999
+# per modality unless the processor sets less). The gateway accepts at most 4 images per request.
+multimodal:
+  limitMmPerPrompt: {}
 
 # Request tracing to the OpenTelemetry Collector (--otlp-traces-endpoint), off by default. vLLM's spans carry
 # timings, token counts, sampling parameters and the request id; never prompt or output text (vLLM v0.35.0
@@ -170,6 +193,17 @@ gateway:
   backend: service
   inferencePoolName: ""
   requestTimeout: 600s
+  # The only paths the route forwards (Exact matches): the customer API. vLLM's admin routes stay unreachable from the
+  # gateway, notably /v1/load_lora_adapter and /v1/unload_lora_adapter, live whenever lora.runtimeUpdates is on
+  # (vllm/entrypoints/serve/lora/api_router.py:63,81-82), and the dev routes (/sleep, /reset_prefix_cache, ...). The
+  # chart refuses any other path.
+  paths:
+    - /v1/chat/completions
+    - /v1/completions
+    - /v1/embeddings
+    - /v1/rerank
+    - /v1/models
+    - /v1/responses
 
 monitoring:
   podMonitor: true

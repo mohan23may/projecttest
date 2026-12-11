@@ -19,8 +19,17 @@ spec:
   hostnames:
     - {{ include "vllm.hostname" . | quote }}
   rules:
+    # Exact customer paths only (gateway.paths): vLLM's LoRA admin routes (/v1/load_lora_adapter,
+    # /v1/unload_lora_adapter) and its dev routes are never forwarded.
     - matches:
-        - path: {type: PathPrefix, value: /v1}
+      {{- range .Values.gateway.paths }}
+      {{- if not (has (toString .) (list "/v1/chat/completions" "/v1/completions" "/v1/embeddings" "/v1/rerank" "/v1/models" "/v1/responses")) }}
+      {{- fail "gateway.paths takes only the customer API paths: /v1/chat/completions, /v1/completions, /v1/embeddings, /v1/rerank, /v1/models, /v1/responses" }}
+      {{- end }}
+        - path: {type: Exact, value: {{ . }}}
+      {{- else }}
+      {{- fail "gateway.paths must list at least one path" }}
+      {{- end }}
       timeouts:
         request: {{ .Values.gateway.requestTimeout }}
       backendRefs:

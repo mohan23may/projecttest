@@ -44,8 +44,8 @@ vllm/v1/metrics/loggers.py; SGLang v1.0.0 sglang/srt/observability/metrics_colle
 {{- $e := .Values.engine -}}
 {{- $d := .Values.disaggregation -}}
 {{- if eq (include "vllm.runtime" .) "sglang" }}
-{{- if or .Values.lora.enabled .Values.streamer.enabled .Values.multiNode.enabled $e.speculative.method $e.expertParallel.enabled $d.enabled .Values.tracing.enabled }}
-{{- fail "engine.runtime sglang maps only the core engine settings: LoRA, the model streamer, multi-node, speculative decoding, expert parallel, P/D disaggregation and tracing need engine.runtime vllm" }}
+{{- if or .Values.lora.enabled .Values.streamer.enabled .Values.multiNode.enabled $e.speculative.method $e.expertParallel.enabled $d.enabled .Values.tracing.enabled .Values.reasoning.parser .Values.tools.autoToolChoice .Values.tools.parser .Values.multimodal.limitMmPerPrompt $e.schedulingPolicy }}
+{{- fail "engine.runtime sglang maps only the core engine settings: LoRA, the model streamer, multi-node, speculative decoding, expert parallel, P/D disaggregation, tracing, the reasoning and tool parsers, multimodal limits and the scheduling policy need engine.runtime vllm" }}
 {{- end }}
 {{- end }}
 {{- if $e.speculative.method }}
@@ -156,6 +156,34 @@ supported (arg_utils.py:3120-3129) and keeps the model's own default when the fl
 - {{ . }}
 {{- end }}
 {{- end }}
+{{- end }}
+{{- with $e.schedulingPolicy }}
+{{- if not (has (toString .) (list "fcfs" "priority")) }}{{ fail "engine.schedulingPolicy must be fcfs or priority (vllm/config/scheduler.py:20)" }}{{ end }}
+- --scheduling-policy={{ . }}
+{{- end }}
+{{- with .Values.reasoning.parser }}
+{{- /* vllm/reasoning/__init__.py:22-200 at v0.35.0 */}}
+{{- if not (has (toString .) (list "deepseek_r1" "deepseek_v3" "deepseek_v4" "deepseek_v41" "poolside_v1" "cohere_command3" "cohere_command4" "ernie45" "gemma4" "glm45" "glm47" "ling3" "openai_gptoss" "granite" "granite_thinking_parser" "hf" "beam" "holo2" "hunyuan_a13b" "hy_v3" "hy_v4" "kimi_k2" "kimi_k3" "k2_horizon" "mimo" "minicpmv" "minimax_m2" "minimax_m2_append_think" "minimax_m3" "mistral" "nemotron_v3" "olmo3" "plamo3" "muse" "muse_glimmer" "musespark" "qwen3" "ripple" "seed_oss" "step3" "step3p5" "step5" "inkling" "zaya")) }}
+{{- fail "reasoning.parser is not a vLLM v0.35.0 --reasoning-parser" }}
+{{- end }}
+- --reasoning-parser={{ . }}
+{{- end }}
+{{- if .Values.tools.autoToolChoice }}
+{{- if not .Values.tools.parser }}{{ fail "tools.autoToolChoice needs tools.parser (--tool-call-parser)" }}{{ end }}
+- --enable-auto-tool-choice
+{{- end }}
+{{- with .Values.tools.parser }}
+{{- /* vllm/tool_parsers/__init__.py:24-274 at v0.35.0 */}}
+{{- if not (has (toString .) (list "dots" "deepseek_v3" "deepseek_v31" "deepseek_v32" "deepseek_v4" "deepseek_v41" "cohere_command3" "cohere_command4" "ernie45" "glm45" "glm47" "ling3" "granite" "granite4" "granite_toolcall_parser" "hermes" "hf" "beam" "poolside_v1" "hunyuan_a13b" "hy_v3" "hy_v4" "internlm" "lfm2" "kimi_k2" "kimi_k3" "k2_horizon" "llama3_json" "llama4_json" "llama4_pythonic" "longcat" "mimo" "minimax_m2" "minimax_m3" "minicpm5" "mistral" "olmo3" "plamo3" "muse" "muse_glimmer" "musespark" "openai" "phi4_mini_json" "pythonic" "qwen3_coder" "qwen3_json" "qwen3_xml" "ripple" "seed_oss" "step3" "step3p5" "step5" "inkling" "xlam" "gigachat3" "functiongemma" "gemma4" "apertus" "zaya" "zaya_xml")) }}
+{{- fail "tools.parser is not a vLLM v0.35.0 --tool-call-parser" }}
+{{- end }}
+- --tool-call-parser={{ . }}
+{{- end }}
+{{- with .Values.multimodal.limitMmPerPrompt }}
+{{- range $k, $v := . }}
+{{- if not (has $k (list "image" "video" "audio")) }}{{ fail "multimodal.limitMmPerPrompt takes image, video and audio" }}{{ end }}
+{{- end }}
+- {{ printf "--limit-mm-per-prompt=%s" (toJson .) | quote }}
 {{- end }}
 {{- /* argparse accepts abbreviations and underscores: --enable-log- already means --enable-log-requests. */}}
 {{- range $e.extraArgs }}

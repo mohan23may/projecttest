@@ -1216,6 +1216,18 @@
               }
             ],
             "title": "Max Num Seqs"
+          },
+          "scheduling_policy": {
+            "anyOf": [
+              {
+                "pattern": "^(fcfs|priority)$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scheduling Policy"
           }
         },
         "title": "EngineSettingsIn",
@@ -8687,6 +8699,86 @@
           }
         },
         "summary": "Chat Completions",
+        "tags": [
+          "inference data plane"
+        ]
+      }
+    },
+    "/v1/inference/completions": {
+      "post": {
+        "description": "OpenAI legacy Completions: a raw prompt, with `suffix` for fill-in-the-middle code completion (vLLM\nentrypoints/openai/completion/api_router.py:37-38). Same gateway, policy, tiers and metering as chat; no streaming.",
+        "operationId": "completions_v1_inference_completions_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Authorization",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-api-key",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "X-Api-Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-task",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Task"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": true,
+                "title": "Body",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Completions",
         "tags": [
           "inference data plane"
         ]

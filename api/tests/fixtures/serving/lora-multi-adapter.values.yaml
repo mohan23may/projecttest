@@ -7,6 +7,9 @@ gpu:
 engine:
   maxModelLen: 32768
   kvCacheDtype: fp8
+tools:
+  autoToolChoice: true
+  parser: llama3_json
 lora:
   enabled: true
   maxLoras: 8

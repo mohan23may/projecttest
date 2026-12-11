@@ -75,6 +75,8 @@ class EngineSettingsIn(BaseModel):
     max_num_batched_tokens: int | None = Field(default=None, ge=1, le=524_288)
     kv_cache_dtype: str | None = Field(default=None, max_length=32)
     max_model_len: int | None = Field(default=None, ge=1, le=524_288)
+    # --scheduling-policy (vllm/config/scheduler.py:20): priority lets the gateway's per-request priority order the queue.
+    scheduling_policy: str | None = Field(default=None, pattern="^(fcfs|priority)$")
 
     @field_validator("kv_cache_dtype")
     @classmethod

@@ -8,6 +8,9 @@ engine:
   speculative:
     method: eagle3
     draftModel: s3://models/drafts/llama-3.1-8b-instruct-eagle3
+tools:
+  autoToolChoice: true
+  parser: llama3_json
 lora:
   enabled: true
   maxLoras: 8

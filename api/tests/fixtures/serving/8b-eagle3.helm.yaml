@@ -89,6 +89,8 @@ spec:
             - --load-format=runai_streamer
             - '--model-loader-extra-config={"concurrency":16}'
             - "--speculative-config={\"method\":\"eagle3\",\"model\":\"s3://models/drafts/llama-3.1-8b-instruct-eagle3\",\"num_speculative_tokens\":3}"
+            - --enable-auto-tool-choice
+            - --tool-call-parser=llama3_json
           env:
             - name: HF_HUB_OFFLINE
               value: "1"
@@ -164,8 +166,15 @@ spec:
   hostnames:
     - "fast-8b.inference.platform.example"
   rules:
+    # Exact customer paths only (gateway.paths): vLLM's LoRA admin routes (/v1/load_lora_adapter,
+    # /v1/unload_lora_adapter) and its dev routes are never forwarded.
     - matches:
-        - path: {type: PathPrefix, value: /v1}
+        - path: {type: Exact, value: /v1/chat/completions}
+        - path: {type: Exact, value: /v1/completions}
+        - path: {type: Exact, value: /v1/embeddings}
+        - path: {type: Exact, value: /v1/rerank}
+        - path: {type: Exact, value: /v1/models}
+        - path: {type: Exact, value: /v1/responses}
       timeouts:
         request: 600s
       backendRefs:

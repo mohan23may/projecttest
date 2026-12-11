@@ -27,12 +27,15 @@ DEFAULTS: dict = {
     "resources": {"limits": {"memory": "64Gi"}, "requests": {"cpu": "8", "memory": "48Gi"}},
     "shmSize": "16Gi",
     "engine": {"runtime": "vllm", "port": 8000, "tensorParallelSize": 1, "pipelineParallelSize": 1, "maxModelLen": 8192,
-               "gpuMemoryUtilization": 0.90, "maxNumSeqs": 256, "maxNumBatchedTokens": None, "dtype": "auto", "quantization": "",
+               "gpuMemoryUtilization": 0.90, "maxNumSeqs": 256, "maxNumBatchedTokens": None, "schedulingPolicy": "", "dtype": "auto", "quantization": "",
                "kvCacheDtype": "auto", "prefixCaching": True, "chunkedPrefill": True, "extraArgs": [],
                "speculative": {"method": "", "numSpeculativeTokens": 3, "draftModel": "", "promptLookupMin": 2, "promptLookupMax": 5},
                "expertParallel": {"enabled": False, "dataParallelSize": 1}},
     "sglang": {"image": {"repository": config.SGLANG_IMAGE_REPOSITORY, "tag": config.SGLANG_VERSION},
                "memFractionStatic": None, "maxRunningRequests": None, "contextLength": None},
+    "reasoning": {"parser": ""},
+    "tools": {"autoToolChoice": False, "parser": ""},
+    "multimodal": {"limitMmPerPrompt": {}},
     "tracing": {"enabled": False, "otlpEndpoint": "http://$(HOST_IP):4317", "detailedTraces": []},
     "disaggregation": {"enabled": False, "role": "prefill", "kvConnector": "NixlConnector", "sideChannelPort": 5600,
                        "lwsVersion": "v1.1.0", "rdma": {"enabled": False, "resourceName": "rdma/rdma_shared_device_a"}},
@@ -46,7 +49,8 @@ DEFAULTS: dict = {
                     "cooldownPeriod": 300, "prometheusAddress": "http://kube-prometheus-stack-prometheus.monitoring.svc:9090",
                     "waitingRequestsPerReplica": 8, "ttftP95Seconds": 1.5},
     "gateway": {"enabled": True, "parentRef": {"name": "platform-gateway", "namespace": "platform-system", "sectionName": "https-inference"},
-                "hostname": "", "backend": "service", "inferencePoolName": "", "requestTimeout": "600s"},
+                "hostname": "", "backend": "service", "inferencePoolName": "", "requestTimeout": "600s",
+                "paths": ["/v1/chat/completions", "/v1/completions", "/v1/embeddings", "/v1/rerank", "/v1/models", "/v1/responses"]},
     "monitoring": {"podMonitor": True, "interval": "15s"},
     "rollout": {
         "enabled": False,
@@ -84,6 +88,24 @@ def vllm_quantization_methods() -> list[str]:
 
 def vllm_lora_ranks() -> list[int]:
     return list(_facts("vllm")["args"]["max_lora_rank"]["choices"])
+
+
+def vllm_tool_parsers() -> list[str]:
+    return list(_facts("vllm_parsers")["tool_call_parsers"]["names"])
+
+
+def vllm_reasoning_parsers() -> list[str]:
+    return list(_facts("vllm_parsers")["reasoning_parsers"]["names"])
+
+
+def vllm_scheduling_policies() -> list[str]:
+    return list(_facts("vllm")["args"]["scheduling_policy"]["choices"])
+
+
+# The customer API the HTTPRoute forwards (gateway.paths may list only these). vLLM's admin routes, notably
+# /v1/load_lora_adapter and /v1/unload_lora_adapter (vllm/entrypoints/serve/lora/api_router.py:63,81-82), are never
+# forwarded.
+CUSTOMER_PATHS = ("/v1/chat/completions", "/v1/completions", "/v1/embeddings", "/v1/rerank", "/v1/models", "/v1/responses")
 
 
 def sglang_quantization_methods() -> list[str]:
@@ -216,9 +238,12 @@ class _Ctx:
         v, e, d = self.v, self.v["engine"], self.v["disaggregation"]
         if self.runtime() == "sglang" and (v["lora"]["enabled"] or v["streamer"]["enabled"] or v["multiNode"]["enabled"]
                                            or e["speculative"]["method"] or e["expertParallel"]["enabled"] or d["enabled"]
-                                           or v["tracing"]["enabled"]):
+                                           or v["tracing"]["enabled"] or v["reasoning"]["parser"] or v["tools"]["autoToolChoice"]
+                                           or v["tools"]["parser"] or v["multimodal"]["limitMmPerPrompt"]
+                                           or e.get("schedulingPolicy")):
             raise ChartError("engine.runtime sglang maps only the core engine settings: LoRA, the model streamer, multi-node, "
-                             "speculative decoding, expert parallel, P/D disaggregation and tracing need engine.runtime vllm")
+                             "speculative decoding, expert parallel, P/D disaggregation, tracing, the reasoning and tool "
+                             "parsers, multimodal limits and the scheduling policy need engine.runtime vllm")
         sp = e["speculative"]
         if sp["method"]:
             if sp["method"] not in ("ngram", "eagle3", "mtp"):
@@ -331,6 +356,28 @@ class _Ctx:
             a.append(f"--otlp-traces-endpoint={go(t['otlpEndpoint'])}")
             if t["detailedTraces"]:
                 a += ["--collect-detailed-traces", *[go(x) for x in t["detailedTraces"]]]
+        if e.get("schedulingPolicy"):
+            if go(e["schedulingPolicy"]) not in vllm_scheduling_policies():
+                raise ChartError("engine.schedulingPolicy must be fcfs or priority (vllm/config/scheduler.py:20)")
+            a.append(f"--scheduling-policy={go(e['schedulingPolicy'])}")
+        if v["reasoning"]["parser"]:
+            if go(v["reasoning"]["parser"]) not in vllm_reasoning_parsers():
+                raise ChartError("reasoning.parser is not a vLLM v0.35.0 --reasoning-parser")
+            a.append(f"--reasoning-parser={go(v['reasoning']['parser'])}")
+        tl = v["tools"]
+        if tl["autoToolChoice"]:
+            if not tl["parser"]:
+                raise ChartError("tools.autoToolChoice needs tools.parser (--tool-call-parser)")
+            a.append("--enable-auto-tool-choice")
+        if tl["parser"]:
+            if go(tl["parser"]) not in vllm_tool_parsers():
+                raise ChartError("tools.parser is not a vLLM v0.35.0 --tool-call-parser")
+            a.append(f"--tool-call-parser={go(tl['parser'])}")
+        mm = v["multimodal"]["limitMmPerPrompt"]
+        if mm:
+            if any(k not in ("image", "video", "audio") for k in mm):
+                raise ChartError("multimodal.limitMmPerPrompt takes image, video and audio")
+            a.append("--limit-mm-per-prompt=" + _gojson(mm))
         # argparse (FlexibleArgumentParser) accepts abbreviations and underscores: --enable-log- already means
         # --enable-log-requests, the only vLLM option that starts so.
         if any(_flag(x).startswith("--enable-log-") for x in e["extraArgs"] or []):
@@ -553,10 +600,16 @@ def _http_route(c: _Ctx) -> dict | None:
         backends = [{"name": c.fullname, "port": 80}]
     else:
         raise ChartError("gateway.backend must be service or inferencePool")
+    paths = g.get("paths") or []
+    for path in paths:
+        if go(path) not in CUSTOMER_PATHS:
+            raise ChartError("gateway.paths takes only the customer API paths: " + ", ".join(CUSTOMER_PATHS))
+    if not paths:
+        raise ChartError("gateway.paths must list at least one path")
     return {"apiVersion": "gateway.networking.k8s.io/v1", "kind": "HTTPRoute", "metadata": {"name": c.fullname, "labels": c.labels()},
             "spec": {"parentRefs": [parent], "hostnames": [c.hostname()], "rules": [{
-                "matches": [{"path": {"type": "PathPrefix", "value": "/v1"}}], "timeouts": {"request": g["requestTimeout"]},
-                "backendRefs": backends}]}}
+                "matches": [{"path": {"type": "Exact", "value": go(p)}} for p in paths],
+                "timeouts": {"request": g["requestTimeout"]}, "backendRefs": backends}]}}
 
 
 def _pod_monitor(c: _Ctx) -> dict | None:
