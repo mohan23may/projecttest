@@ -94,9 +94,16 @@ vllm/config/kv_transfer.py, vllm/config/observability.py and vllm/entrypoints/co
 - --max-model-len={{ $e.maxModelLen }}
 - --gpu-memory-utilization={{ $e.gpuMemoryUtilization }}
 - --max-num-seqs={{ $e.maxNumSeqs }}
+{{- if $e.maxNumBatchedTokens }}
+- --max-num-batched-tokens={{ $e.maxNumBatchedTokens }}
+{{- end }}
 - --dtype={{ $e.dtype }}
 - --kv-cache-dtype={{ $e.kvCacheDtype }}
 {{- if $e.quantization }}
+{{- /* vllm/model_executor/layers/quantization/__init__.py:15-55 at v0.35.0. A compressed-tensors checkpoint needs no flag: vLLM reads it from the checkpoint. */}}
+{{- if not (has (toString $e.quantization) (list "awq" "auto_awq" "fp8" "w4afp8" "fbgemm_fp8" "modelopt" "modelopt_fp4" "modelopt_mxfp8" "modelopt_int8" "modelopt_mixed" "auto_gptq" "gptq" "gptq_marlin" "awq_marlin" "humming" "compressed-tensors" "experts_int8" "quark" "moe_wna16" "torchao" "inc" "mxfp4" "gpt_oss_mxfp4" "deepseek_v4_fp8" "inkling2" "online" "fp8_per_tensor" "fp8_per_block" "fp8_per_channel" "int8_per_channel_weight_only" "nvfp4_per_token" "nvfp4_weight_only" "mxfp8" "lut_b_moe" "mxfp4_hadamard32")) }}
+{{- fail "engine.quantization is not a vLLM v0.35.0 --quantization method (a compressed-tensors checkpoint needs none: vLLM reads it from the checkpoint)" }}
+{{- end }}
 - --quantization={{ $e.quantization }}
 {{- end }}
 {{- if $e.prefixCaching }}
@@ -104,12 +111,16 @@ vllm/config/kv_transfer.py, vllm/config/observability.py and vllm/entrypoints/co
 {{- else }}
 - --no-enable-prefix-caching
 {{- end }}
+{{- /* Only ever turned on explicitly: v0.35.0 warns that disabling chunked prefill on a model that supports it is not
+supported (arg_utils.py:3120-3129) and keeps the model's own default when the flag is absent. */}}
 {{- if $e.chunkedPrefill }}
 - --enable-chunked-prefill
-{{- else }}
-- --no-enable-chunked-prefill
 {{- end }}
 {{- if .Values.lora.enabled }}
+{{- $r := .Values.lora.maxLoraRank }}
+{{- if or (ne (toString $r) (toString (int $r))) (not (has (int $r) (list 1 8 16 32 64 128 256 320 512))) }}
+{{- fail "lora.maxLoraRank must be one of vLLM's --max-lora-rank choices: 1, 8, 16, 32, 64, 128, 256, 320, 512" }}
+{{- end }}
 - --enable-lora
 - --max-loras={{ .Values.lora.maxLoras }}
 - --max-lora-rank={{ .Values.lora.maxLoraRank }}
@@ -146,8 +157,11 @@ vllm/config/kv_transfer.py, vllm/config/observability.py and vllm/entrypoints/co
 {{- end }}
 {{- end }}
 {{- end }}
-{{- if has "--enable-log-requests" $e.extraArgs }}
+{{- /* argparse accepts abbreviations and underscores: --enable-log- already means --enable-log-requests. */}}
+{{- range $e.extraArgs }}
+{{- if hasPrefix "--enable-log-" (replace "_" "-" (first (splitList "=" (toString .)))) }}
 {{- fail "engine.extraArgs must not turn on --enable-log-requests: prompts are never logged" }}
+{{- end }}
 {{- end }}
 {{- range $e.extraArgs }}
 - {{ . | quote }}
@@ -155,22 +169,38 @@ vllm/config/kv_transfer.py, vllm/config/observability.py and vllm/entrypoints/co
 {{- end -}}
 
 {{/* `sglang serve` (SGLang v1.0.0, OpenAI-compatible server). Flags checked against sglang/srt/arg_groups/fields/
-(parallel, schedule, memory, model, serving, observability) of the pinned release: tensor and pipeline parallel,
-running-request limit, RadixAttention prefix cache, chunked prefill, Prometheus metrics. */}}
+(parallel, schedule, memory, model, serving, observability) and arg_groups/choices.py of the pinned release.
+--context-length, --mem-fraction-static and --max-running-requests are passed only when the SGLang-specific value
+(sglang.contextLength, sglang.memFractionStatic, sglang.maxRunningRequests) is set; otherwise SGLang computes them.
+engine.gpuMemoryUtilization is not mapped: SGLang's fraction covers weights and KV pool only. */}}
 {{- define "vllm.sglangArgs" -}}
 {{- $e := .Values.engine -}}
+{{- $s := .Values.sglang -}}
+{{- $kv := ternary "fp8_e4m3" (toString $e.kvCacheDtype) (eq (toString $e.kvCacheDtype) "fp8") -}}
+{{- if not (has $kv (list "auto" "fp8_e5m2" "fp8_e4m3" "mxfp8" "bf16" "bfloat16" "nvfp4" "fp4_mx_block16")) }}
+{{- fail "engine.kvCacheDtype is not an SGLang v1.0.0 --kv-cache-dtype choice" }}
+{{- end -}}
 - {{ printf "--model-path=%s" (required "model.uri is required" .Values.model.uri) | quote }}
 - --served-model-name={{ include "vllm.servedName" . }}
 - --host=0.0.0.0
 - --port={{ $e.port }}
 - --tp-size={{ $e.tensorParallelSize }}
 - --pp-size={{ $e.pipelineParallelSize }}
-- --context-length={{ $e.maxModelLen }}
-- --mem-fraction-static={{ $e.gpuMemoryUtilization }}
-- --max-running-requests={{ $e.maxNumSeqs }}
+{{- with $s.contextLength }}
+- --context-length={{ . }}
+{{- end }}
+{{- with $s.memFractionStatic }}
+- --mem-fraction-static={{ . }}
+{{- end }}
+{{- with $s.maxRunningRequests }}
+- --max-running-requests={{ . }}
+{{- end }}
 - --dtype={{ $e.dtype }}
-- --kv-cache-dtype={{ ternary "fp8_e4m3" $e.kvCacheDtype (eq $e.kvCacheDtype "fp8") }}
+- --kv-cache-dtype={{ $kv }}
 {{- if $e.quantization }}
+{{- if not (has (toString $e.quantization) (list "awq" "fp8" "mxfp8" "gptq" "gptq_marlin" "awq_marlin" "bitsandbytes" "gguf" "modelopt" "modelopt_fp8" "modelopt_fp4" "nvfp4_online" "modelopt_mixed" "petit_nvfp4" "w8a8_int8" "w8a8_fp8" "moe_wna16" "w4afp8" "mxfp4" "auto-round" "auto-round-int8" "compressed-tensors" "modelslim" "mxfp_w4a8" "quark" "quark_int4fp8_moe" "quark_mxfp4" "mlx_q4" "mlx_q8" "unquant" "humming")) }}
+{{- fail "engine.quantization is not an SGLang v1.0.0 --quantization choice" }}
+{{- end }}
 - --quantization={{ $e.quantization }}
 {{- end }}
 {{- if not $e.prefixCaching }}
@@ -180,8 +210,12 @@ running-request limit, RadixAttention prefix cache, chunked prefill, Prometheus 
 - --chunked-prefill-size=-1
 {{- end }}
 - --enable-metrics
-{{- if or (has "--log-requests" $e.extraArgs) (has "--enable-log-requests" $e.extraArgs) }}
+{{- /* --log-requests logs inputs and outputs; argparse accepts any unambiguous abbreviation of it. */}}
+{{- range $e.extraArgs }}
+{{- $f := replace "_" "-" (first (splitList "=" (toString .))) }}
+{{- if or (hasPrefix "--log-req" $f) (hasPrefix "--enable-log-req" $f) }}
 {{- fail "engine.extraArgs must not turn on request logging: prompts are never logged" }}
+{{- end }}
 {{- end }}
 {{- range $e.extraArgs }}
 - {{ . | quote }}

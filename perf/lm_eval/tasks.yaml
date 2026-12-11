@@ -2,14 +2,20 @@
 # one (FP8, new engine settings, new engine), with the tolerance each metric may drop by before the optimised model
 # is refused. Tolerances are absolute score points (0.01 = one percentage point) and are agreed with product.
 #
-# `endpoint`: completions (log-likelihood tasks, need /v1/completions with logprobs) or chat (generative tasks).
+# `endpoint`: completions (log-likelihood tasks, need /v1/completions with logprobs) or chat (generative tasks;
+# lm-eval's local-chat-completions cannot run log-likelihood tasks).
+# `output_type`: the task's own output type at lm-eval v0.4.9 (lm_eval/tasks/*/*.yaml): multiple_choice tasks are
+# scored by log-likelihood and their samples hold per-choice floats; generate_until tasks hold an extracted answer.
+# truthfulqa_mc2 sets num_fewshot 0 in its own YAML, so a --num_fewshot is ignored for it (evaluator.py:301-312).
 lm_eval_version: "0.4.9"
 tasks:
-  - {name: mmlu, metric: "acc,none", tolerance: 0.010, endpoint: completions, num_fewshot: 5}
-  - {name: arc_challenge, metric: "acc_norm,none", tolerance: 0.015, endpoint: completions, num_fewshot: 25}
-  - {name: hellaswag, metric: "acc_norm,none", tolerance: 0.010, endpoint: completions, num_fewshot: 10}
-  - {name: truthfulqa_mc2, metric: "acc,none", tolerance: 0.015, endpoint: completions, num_fewshot: 0}
-  - {name: gsm8k, metric: "exact_match,strict-match", tolerance: 0.020, endpoint: completions, num_fewshot: 5}
-  - {name: ifeval, metric: "prompt_level_strict_acc,none", tolerance: 0.020, endpoint: chat, num_fewshot: 0}
-# Output divergence on the generative tasks: share of documents whose extracted answer differs from the baseline's.
+  - {name: mmlu, metric: "acc,none", tolerance: 0.010, endpoint: completions, num_fewshot: 5, output_type: multiple_choice}
+  - {name: arc_challenge, metric: "acc_norm,none", tolerance: 0.015, endpoint: completions, num_fewshot: 25, output_type: multiple_choice}
+  - {name: hellaswag, metric: "acc_norm,none", tolerance: 0.010, endpoint: completions, num_fewshot: 10, output_type: multiple_choice}
+  - {name: truthfulqa_mc2, metric: "acc,none", tolerance: 0.015, endpoint: completions, num_fewshot: 0, output_type: multiple_choice}
+  - {name: gsm8k, metric: "exact_match,strict-match", tolerance: 0.020, endpoint: completions, num_fewshot: 5, output_type: generate_until}
+  - {name: ifeval, metric: "prompt_level_strict_acc,none", tolerance: 0.020, endpoint: chat, num_fewshot: 0, output_type: generate_until}
+# Output divergence on the generative tasks only (output_type generate_until: gsm8k, ifeval): share of documents whose
+# extracted answer differs from the baseline's. Multiple-choice samples log log-likelihood floats
+# (lm_eval/evaluator.py:627-629), which move with any numeric change and say nothing about the chosen answer.
 max_divergence: 0.05

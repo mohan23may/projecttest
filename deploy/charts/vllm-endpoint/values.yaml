@@ -32,21 +32,31 @@ resources:
 shmSize: 16Gi
 
 engine:
-  # vllm (default) or sglang. SGLang maps the core settings only (tensor and pipeline parallel, context length,
-  # memory fraction, max running requests, dtype, FP8, RadixAttention prefix cache, chunked prefill, metrics);
+  # vllm (default) or sglang. SGLang maps the core settings only (tensor and pipeline parallel, dtype, FP8,
+  # RadixAttention prefix cache, chunked prefill, metrics; context length, memory fraction and running requests from
+  # the sglang section below);
   # the chart refuses the vLLM-only features below with it.
   runtime: vllm
   port: 8000
   tensorParallelSize: 1
   pipelineParallelSize: 1
   maxModelLen: 8192
+  # Share of each GPU's memory vLLM may use for weights, activations and KV cache. Set explicitly so the KV budget is
+  # predictable: vLLM v0.35.0's own default (unset) is 1.0 with the extensible KV cache on CUDA, else 0.92
+  # (vllm/config/cache.py:186,391,493-499). 0.90 (0.92 at 4 GPUs or more, manifests.py) leaves headroom for other
+  # processes on the GPU; the optimiser's KV maths uses the same value (docs/SERVING.md).
   gpuMemoryUtilization: 0.90
   maxNumSeqs: 256
+  # --max-num-batched-tokens; null leaves vLLM's own default (get_batch_defaults, arg_utils.py:3006-3105).
+  maxNumBatchedTokens: null
   dtype: auto
   quantization: ""          # e.g. fp8 for an FP8 checkpoint made with LLM Compressor (A1.12)
   kvCacheDtype: auto        # fp8 halves KV memory on H100/H200
   # A1.14 prompt caching: reuse KV blocks across requests sharing a prefix. Both are on by default in vLLM v0.35 for
-  # generative models; the chart passes them explicitly either way so a default change upstream does not change us.
+  # generative models. prefixCaching is passed explicitly either way (--enable-prefix-caching / --no-...).
+  # chunkedPrefill: true passes --enable-chunked-prefill; false passes nothing and leaves vLLM's model default
+  # (vLLM warns that turning it off on a model that supports it is unsupported, arg_utils.py:3120-3129). With
+  # SGLang, false passes --chunked-prefill-size=-1.
   prefixCaching: true
   chunkedPrefill: true
   # Prompts and outputs are never logged (CLAUDE.md rule 7): vLLM v0.35 logs no requests unless --enable-log-requests
@@ -55,12 +65,14 @@ engine:
   # Speculative decoding (--speculative-config, vLLM v0.35 vllm/config/speculative.py). method "" is off; ngram
   # drafts from the prompt (prompt_lookup_min/max), eagle3 needs a draft head (draftModel), mtp uses the model's own
   # multi-token-prediction layers (draftModel optional, e.g. a separate assistant checkpoint).
+  # promptLookupMin 2 / promptLookupMax 5: vLLM v0.35.0's own n-gram example (docs/features/speculative_decoding/
+  # README.md:221-229); max 5 is also the engine's value when both are unset (vllm/config/speculative.py:546-551).
   speculative:
     method: ""
     numSpeculativeTokens: 3
     draftModel: ""
     promptLookupMin: 2
-    promptLookupMax: 4
+    promptLookupMax: 5
   # Expert parallel for mixture-of-experts models: --enable-expert-parallel with --data-parallel-size. tensor parallel
   # x pipeline parallel x data parallel must equal the GPUs of the replica (gpu.count, x multiNode.size).
   expertParallel:
@@ -72,6 +84,12 @@ sglang:
   image:
     repository: harbor.platform.example/inference/sglang
     tag: v1.0.0
+  # SGLang-only sizing, passed only when set; null lets SGLang v1.0.0 compute it (python/sglang/srt/arg_groups/
+  # memory_hook.py, kv_cache_configurator.py). --mem-fraction-static covers weights and the KV pool only, so
+  # engine.gpuMemoryUtilization (vLLM's meaning) is not mapped to it.
+  memFractionStatic: null     # --mem-fraction-static
+  maxRunningRequests: null    # --max-running-requests
+  contextLength: null         # --context-length (default: the model's config.json)
 
 # Request tracing to the OpenTelemetry Collector (--otlp-traces-endpoint), off by default. vLLM's spans carry
 # timings, token counts, sampling parameters and the request id; never prompt or output text (vLLM v0.35.0

@@ -19,7 +19,9 @@ spec:
       number: 9002
     failureMode: FailClose
 ---
-# Priority for the A1.17 tiers: requests for this objective are shed after lower-priority ones under overload.
+# Priority for the A1.17 tiers. At GIE v1.0.0 (the EPP's API) a higher priority is served first and only requests
+# with priority < 0 can be shed under saturation; priority 0 (also the value when unset) is never shed
+# (pkg/epp/requestcontrol/director.go:168-172). Sheddable lanes (background, batch) use negative priorities.
 apiVersion: inference.networking.x-k8s.io/v1alpha2
 kind: InferenceObjective
 metadata:

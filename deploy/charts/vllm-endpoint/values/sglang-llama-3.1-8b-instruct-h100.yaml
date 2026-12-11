@@ -12,10 +12,11 @@ gpu:
 engine:
   runtime: sglang
   tensorParallelSize: 1
-  maxModelLen: 32768
-  gpuMemoryUtilization: 0.88
-  maxNumSeqs: 256
   kvCacheDtype: fp8
+# SGLang's own settings; --mem-fraction-static is left to SGLang, which works it out from the GPU's memory.
+sglang:
+  contextLength: 32768
+  maxRunningRequests: 256
 autoscaling:
   minReplicas: 1
   maxReplicas: 8

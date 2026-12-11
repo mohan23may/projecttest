@@ -43,7 +43,7 @@ def test_sglang_is_pinned_once():
 
 @pytest.mark.parametrize("spec, want", [
     ({"method": "ngram", "numSpeculativeTokens": 4},
-     {"method": "ngram", "num_speculative_tokens": 4, "prompt_lookup_min": 2, "prompt_lookup_max": 4}),
+     {"method": "ngram", "num_speculative_tokens": 4, "prompt_lookup_min": 2, "prompt_lookup_max": 5}),
     ({"method": "eagle3", "draftModel": "s3://drafts/eagle3"},
      {"method": "eagle3", "model": "s3://drafts/eagle3", "num_speculative_tokens": 3}),
     ({"method": "mtp", "numSpeculativeTokens": 1}, {"method": "mtp", "num_speculative_tokens": 1}),
@@ -101,6 +101,7 @@ def test_sglang_flag_mapping():
     assert c["image"] == f"{config.SGLANG_IMAGE_REPOSITORY}:{config.SGLANG_VERSION}"
     a = c["args"]
     assert a[0].startswith("--model-path=") and "--tp-size=1" in a and "--max-running-requests=256" in a
+    assert "--context-length=32768" in a and not any(x.startswith("--mem-fraction-static") for x in a)
     assert "--enable-metrics" in a and "--disable-radix-cache" not in a       # radix (prefix) cache on by default
     assert not any(x.startswith(("--tensor-parallel-size", "--enable-prefix")) for x in a)
     assert {e["name"] for e in c["env"]} == {"HF_HUB_OFFLINE"}
@@ -113,6 +114,9 @@ def test_sglang_flag_mapping():
 
 @pytest.mark.parametrize("over", [{"lora": {"enabled": True}}, {"tracing": {"enabled": True}},
                                   {"engine": {"speculative": {"method": "ngram"}}}, {"engine": {"extraArgs": ["--log-requests"]}},
+                                  {"engine": {"extraArgs": ["--log-req"]}}, {"engine": {"extraArgs": ["--log-requests=true"]}},
+                                  {"engine": {"extraArgs": ["--log_requests"]}},
+                                  {"engine": {"quantization": "marlin-ish"}}, {"engine": {"kvCacheDtype": "fp8_inc"}},
                                   {"engine": {"runtime": "tgi"}}])
 def test_sglang_refusals(over):
     with pytest.raises(chart.ChartError):
@@ -207,3 +211,78 @@ def test_prometheus_token_latency_query():
     empty = PrometheusTelemetry(url="http://prom.test", token="", transport=httpx.MockTransport(
         lambda r: httpx.Response(200, json={"status": "success", "data": {"result": []}})))
     assert empty.token_latency("tenant-a", "chat-8b", 0, 3600) is None
+
+
+# ------------------------------------------------------------------ fixes against the pinned engine sources
+
+def test_sglang_omits_what_sglang_computes():
+    """SGLang's --mem-fraction-static means weights + KV pool, not vLLM's whole-GPU share: it is passed only when the
+    SGLang value is set. --context-length and --max-running-requests likewise (sglang facts)."""
+    a = _container(_render({"engine": {"runtime": "sglang", "gpuMemoryUtilization": 0.95, "maxNumSeqs": 64, "maxModelLen": 4096}}))["args"]
+    assert not any(x.startswith(("--mem-fraction-static", "--max-running-requests", "--context-length")) for x in a)
+    a = _container(_render({"engine": {"runtime": "sglang"},
+                            "sglang": {"memFractionStatic": 0.8, "maxRunningRequests": 64, "contextLength": 4096}}))["args"]
+    assert {"--mem-fraction-static=0.8", "--max-running-requests=64", "--context-length=4096"} <= set(a)
+    a = _container(_render({"engine": {"runtime": "sglang", "quantization": "w8a8_fp8", "kvCacheDtype": "fp8_e5m2"}}))["args"]
+    assert "--quantization=w8a8_fp8" in a and "--kv-cache-dtype=fp8_e5m2" in a
+    # Other prefixes of SGLang flags are fine.
+    assert "--log-level=info" in _container(_render({"engine": {"runtime": "sglang", "extraArgs": ["--log-level=info"]}}))["args"]
+
+
+def test_vllm_chunked_prefill_is_never_turned_off():
+    """vLLM v0.35.0 warns that disabling chunked prefill on a model that supports it may break; the chart only turns it on."""
+    on = _container(_render({}))["args"]
+    off = _container(_render({"engine": {"chunkedPrefill": False}}))["args"]
+    assert "--enable-chunked-prefill" in on and "--enable-prefix-caching" in on
+    assert not any("chunked-prefill" in x for x in off) and "--enable-prefix-caching" in off
+
+
+@pytest.mark.parametrize("rank, ok", [(16, True), (64, True), (320, True), (512, True), (24, False), (1024, False), (16.5, False)])
+def test_lora_rank_is_a_vllm_choice(rank, ok):
+    over = {"lora": {"enabled": True, "maxLoraRank": rank}}
+    if ok:
+        assert f"--max-lora-rank={rank}" in _container(_render(over))["args"]
+    else:
+        with pytest.raises(chart.ChartError, match="max-lora-rank choices"):
+            _render(over)
+
+
+def test_platform_lora_rank_is_a_vllm_choice():
+    from app.products.optimiser import facts
+    assert config.VLLM_MAX_LORA_RANK in facts.engine_arg("vllm", "max_lora_rank")["choices"]
+    for f in (CHART / "values").glob("*.yaml"):
+        r = (_values_file(f.name).get("lora") or {}).get("maxLoraRank")
+        assert r is None or r in facts.engine_arg("vllm", "max_lora_rank")["choices"], f.name
+
+
+def test_vllm_quantization_is_a_vllm_method():
+    assert "--quantization=fp8" in _container(_render({"engine": {"quantization": "fp8"}}))["args"]
+    assert "--quantization=compressed-tensors" in _container(_render({"engine": {"quantization": "compressed-tensors"}}))["args"]
+    for bad in ("bitsandbytes", "gguf", "int4"):          # not methods at v0.35.0
+        with pytest.raises(chart.ChartError, match="not a vLLM v0.35.0 --quantization method"):
+            _render({"engine": {"quantization": bad}})
+
+
+@pytest.mark.parametrize("arg", ["--enable-log-requests", "--enable-log-req", "--enable-log-", "--enable_log_requests",
+                                 "--enable-log-requests=true"])
+def test_vllm_request_logging_refused_in_any_spelling(arg):
+    with pytest.raises(chart.ChartError, match="never logged"):
+        _render({"engine": {"extraArgs": [arg]}})
+    assert "--no-enable-log-requests" in _container(_render({"engine": {"extraArgs": ["--no-enable-log-requests"]}}))["args"]
+
+
+def test_max_num_batched_tokens_renders_only_when_set():
+    assert not any(x.startswith("--max-num-batched-tokens") for x in _container(_render({}))["args"])
+    assert "--max-num-batched-tokens=16384" in _container(_render({"engine": {"maxNumBatchedTokens": 16384}}))["args"]
+
+
+def test_chart_choice_lists_match_the_facts():
+    """The Helm template carries the same choice lists the Python renderer reads from the facts files."""
+    import re
+    tpl = (CHART / "templates/_helpers.tpl").read_text()
+    lists = [re.findall(r'"([^"]+)"', m) for m in re.findall(r"\(list ((?:\"[^\"]+\" ?){6,})\)", tpl)]
+    assert chart.vllm_quantization_methods() in lists
+    assert chart.sglang_quantization_methods() in lists and chart.sglang_kv_cache_dtypes() in lists
+    ranks = " ".join(map(str, chart.vllm_lora_ranks()))
+    assert f"(list {ranks})" in tpl
+

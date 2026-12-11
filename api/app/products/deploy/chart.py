@@ -27,11 +27,12 @@ DEFAULTS: dict = {
     "resources": {"limits": {"memory": "64Gi"}, "requests": {"cpu": "8", "memory": "48Gi"}},
     "shmSize": "16Gi",
     "engine": {"runtime": "vllm", "port": 8000, "tensorParallelSize": 1, "pipelineParallelSize": 1, "maxModelLen": 8192,
-               "gpuMemoryUtilization": 0.90, "maxNumSeqs": 256, "dtype": "auto", "quantization": "", "kvCacheDtype": "auto",
-               "prefixCaching": True, "chunkedPrefill": True, "extraArgs": [],
-               "speculative": {"method": "", "numSpeculativeTokens": 3, "draftModel": "", "promptLookupMin": 2, "promptLookupMax": 4},
+               "gpuMemoryUtilization": 0.90, "maxNumSeqs": 256, "maxNumBatchedTokens": None, "dtype": "auto", "quantization": "",
+               "kvCacheDtype": "auto", "prefixCaching": True, "chunkedPrefill": True, "extraArgs": [],
+               "speculative": {"method": "", "numSpeculativeTokens": 3, "draftModel": "", "promptLookupMin": 2, "promptLookupMax": 5},
                "expertParallel": {"enabled": False, "dataParallelSize": 1}},
-    "sglang": {"image": {"repository": config.SGLANG_IMAGE_REPOSITORY, "tag": config.SGLANG_VERSION}},
+    "sglang": {"image": {"repository": config.SGLANG_IMAGE_REPOSITORY, "tag": config.SGLANG_VERSION},
+               "memFractionStatic": None, "maxRunningRequests": None, "contextLength": None},
     "tracing": {"enabled": False, "otlpEndpoint": "http://$(HOST_IP):4317", "detailedTraces": []},
     "disaggregation": {"enabled": False, "role": "prefill", "kvConnector": "NixlConnector", "sideChannelPort": 5600,
                        "lwsVersion": "v1.1.0", "rdma": {"enabled": False, "resourceName": "rdma/rdma_shared_device_a"}},
@@ -68,6 +69,39 @@ DEFAULTS: dict = {
 
 class ChartError(ValueError):
     """What `helm template` stops with (a `required` or `fail` in the chart)."""
+
+
+def _facts(name: str) -> dict:
+    from ..optimiser import facts
+    return facts.load(name)
+
+
+# Choice lists the chart checks, from the pinned engine sources (api/app/products/optimiser/facts). _helpers.tpl carries
+# the same lists; test_chart_choice_lists_match_the_facts compares them.
+def vllm_quantization_methods() -> list[str]:
+    return list(_facts("vllm")["quantization_methods"])
+
+
+def vllm_lora_ranks() -> list[int]:
+    return list(_facts("vllm")["args"]["max_lora_rank"]["choices"])
+
+
+def sglang_quantization_methods() -> list[str]:
+    return list(_facts("sglang")["args"]["quantization"]["choices"])
+
+
+def sglang_kv_cache_dtypes() -> list[str]:
+    return list(_facts("sglang")["args"]["kv_cache_dtype"]["choices"])
+
+
+def _flag(arg) -> str:
+    """An extra argument as argparse matches it: the option name before any `=`, underscores as dashes (vLLM's
+    FlexibleArgumentParser accepts both)."""
+    return go(arg).split("=", 1)[0].replace("_", "-")
+
+
+def _is_whole(x) -> bool:
+    return isinstance(x, (int, float)) and not isinstance(x, bool) and float(x).is_integer()
 
 
 def merge(base: dict, over: dict) -> dict:
@@ -211,15 +245,28 @@ class _Ctx:
         return self.sglang_args() if self.runtime() == "sglang" else self.vllm_args()
 
     def sglang_args(self) -> list[str]:
-        v, e = self.v, self.v["engine"]
+        """SGLang v1.0.0. --context-length, --mem-fraction-static and --max-running-requests are passed only when the
+        SGLang-specific value is set (sglang.contextLength, sglang.memFractionStatic, sglang.maxRunningRequests); else
+        SGLang works them out itself. vLLM's gpuMemoryUtilization is not mapped: SGLang's fraction covers weights and
+        KV pool only and its default is computed from the GPU (sglang facts mem_fraction_static)."""
+        v, e, sg = self.v, self.v["engine"], self.v["sglang"]
         if not v["model"].get("uri"):
             raise ChartError("model.uri is required")
         a = [f"--model-path={v['model']['uri']}", f"--served-model-name={self.served}", "--host=0.0.0.0", f"--port={go(e['port'])}",
-             f"--tp-size={go(e['tensorParallelSize'])}", f"--pp-size={go(e['pipelineParallelSize'])}",
-             f"--context-length={go(e['maxModelLen'])}", f"--mem-fraction-static={go(e['gpuMemoryUtilization'])}",
-             f"--max-running-requests={go(e['maxNumSeqs'])}", f"--dtype={go(e['dtype'])}",
-             f"--kv-cache-dtype={'fp8_e4m3' if e['kvCacheDtype'] == 'fp8' else go(e['kvCacheDtype'])}"]
+             f"--tp-size={go(e['tensorParallelSize'])}", f"--pp-size={go(e['pipelineParallelSize'])}"]
+        if sg.get("contextLength"):
+            a.append(f"--context-length={go(sg['contextLength'])}")
+        if sg.get("memFractionStatic"):
+            a.append(f"--mem-fraction-static={go(sg['memFractionStatic'])}")
+        if sg.get("maxRunningRequests"):
+            a.append(f"--max-running-requests={go(sg['maxRunningRequests'])}")
+        kv = "fp8_e4m3" if e["kvCacheDtype"] == "fp8" else go(e["kvCacheDtype"])
+        if kv not in sglang_kv_cache_dtypes():
+            raise ChartError("engine.kvCacheDtype is not an SGLang v1.0.0 --kv-cache-dtype choice")
+        a += [f"--dtype={go(e['dtype'])}", f"--kv-cache-dtype={kv}"]
         if e["quantization"]:
+            if go(e["quantization"]) not in sglang_quantization_methods():
+                raise ChartError("engine.quantization is not an SGLang v1.0.0 --quantization choice")
             a.append(f"--quantization={go(e['quantization'])}")
         if not e["prefixCaching"]:
             a.append("--disable-radix-cache")
@@ -227,7 +274,8 @@ class _Ctx:
             a.append("--chunked-prefill-size=-1")
         a.append("--enable-metrics")
         extra = e["extraArgs"] or []
-        if "--log-requests" in extra or "--enable-log-requests" in extra:
+        # SGLang's --log-requests logs inputs and outputs; argparse accepts any unambiguous abbreviation of it.
+        if any(_flag(x).startswith(("--log-req", "--enable-log-req")) for x in extra):
             raise ChartError("engine.extraArgs must not turn on request logging: prompts are never logged")
         return a + [go(x) for x in extra]
 
@@ -238,13 +286,25 @@ class _Ctx:
         a = [str(v["model"]["uri"]), f"--served-model-name={self.served}", "--host=0.0.0.0", f"--port={go(e['port'])}",
              f"--tensor-parallel-size={go(e['tensorParallelSize'])}", f"--pipeline-parallel-size={go(e['pipelineParallelSize'])}",
              f"--max-model-len={go(e['maxModelLen'])}", f"--gpu-memory-utilization={go(e['gpuMemoryUtilization'])}",
-             f"--max-num-seqs={go(e['maxNumSeqs'])}", f"--dtype={go(e['dtype'])}", f"--kv-cache-dtype={go(e['kvCacheDtype'])}"]
+             f"--max-num-seqs={go(e['maxNumSeqs'])}"]
+        if e.get("maxNumBatchedTokens"):
+            a.append(f"--max-num-batched-tokens={go(e['maxNumBatchedTokens'])}")
+        a += [f"--dtype={go(e['dtype'])}", f"--kv-cache-dtype={go(e['kvCacheDtype'])}"]
         if e["quantization"]:
+            if go(e["quantization"]) not in vllm_quantization_methods():
+                raise ChartError("engine.quantization is not a vLLM v0.35.0 --quantization method (a compressed-tensors "
+                                 "checkpoint needs none: vLLM reads it from the checkpoint)")
             a.append(f"--quantization={go(e['quantization'])}")
         a.append("--enable-prefix-caching" if e["prefixCaching"] else "--no-enable-prefix-caching")
-        a.append("--enable-chunked-prefill" if e["chunkedPrefill"] else "--no-enable-chunked-prefill")
+        # Only ever turned on explicitly: vLLM v0.35.0 warns that disabling chunked prefill on a model that supports it
+        # is not supported (arg_utils.py:3120-3129), and leaves it at the model's own default when the flag is absent.
+        if e["chunkedPrefill"]:
+            a.append("--enable-chunked-prefill")
         lora = v["lora"]
         if lora["enabled"]:
+            r = lora["maxLoraRank"]
+            if not _is_whole(r) or int(r) not in vllm_lora_ranks():
+                raise ChartError("lora.maxLoraRank must be one of vLLM's --max-lora-rank choices: 1, 8, 16, 32, 64, 128, 256, 320, 512")
             a += ["--enable-lora", f"--max-loras={go(lora['maxLoras'])}", f"--max-lora-rank={go(lora['maxLoraRank'])}",
                   f"--max-cpu-loras={go(lora['maxCpuLoras'])}"]
             a += [f"--lora-modules={go(ad['name'])}={go(ad['uri'])}" for ad in lora["adapters"] or []]
@@ -271,7 +331,9 @@ class _Ctx:
             a.append(f"--otlp-traces-endpoint={go(t['otlpEndpoint'])}")
             if t["detailedTraces"]:
                 a += ["--collect-detailed-traces", *[go(x) for x in t["detailedTraces"]]]
-        if "--enable-log-requests" in (e["extraArgs"] or []):
+        # argparse (FlexibleArgumentParser) accepts abbreviations and underscores: --enable-log- already means
+        # --enable-log-requests, the only vLLM option that starts so.
+        if any(_flag(x).startswith("--enable-log-") for x in e["extraArgs"] or []):
             raise ChartError("engine.extraArgs must not turn on --enable-log-requests: prompts are never logged")
         a += [go(x) for x in e["extraArgs"] or []]
         return a

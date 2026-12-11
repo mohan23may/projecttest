@@ -4,7 +4,8 @@
     python perf/lm_eval/compare.py --tasks perf/lm_eval/tasks.yaml BASELINE_DIR CANDIDATE_DIR
 
 Each directory is an lm-eval --output_path; the newest results_*.json under it is read (recursively). With samples
-(--log_samples) present, the share of documents whose filtered answer differs is reported as output divergence. Only
+(--log_samples) present, the share of documents whose filtered answer differs is reported as output divergence, for
+the generative tasks only (tasks.yaml output_type generate_until). Only
 public benchmark documents are involved; nothing is written. Exit code 1 when a metric drops by more than its
 tolerance or divergence exceeds max_divergence, so no optimised model ships without a pass.
 """
@@ -12,6 +13,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -25,16 +27,36 @@ def newest_results(directory: Path) -> dict:
     return json.loads(files[-1].read_text())
 
 
+GENERATIVE = "generate_until"
+_DATE = re.compile(r"_(\d{4}-\d{2}-\d{2}(?:T[\d.\-]+)?)$")
+
+
+def generative(task: dict) -> bool:
+    """Output divergence applies to generative tasks only (tasks.yaml output_type). Multiple-choice samples hold
+    per-choice log-likelihood floats (lm_eval/evaluator.py:627-629), not an extracted answer."""
+    return task.get("output_type") == GENERATIVE
+
+
 def samples(directory: Path, task: str) -> dict:
-    """doc_id -> filtered answer, from the newest samples_<task>_*.jsonl."""
-    files = sorted(directory.rglob(f"samples_{task}_*.jsonl"), key=lambda p: p.stat().st_mtime)
-    if not files:
-        return {}
+    """(subtask, doc_id) -> filtered answer, from the newest samples file of the task and of each of its subtasks.
+
+    lm-eval writes samples_<task>_<date>.jsonl per leaf task, so a group such as mmlu has one file per subject
+    (samples_mmlu_abstract_algebra_<date>.jsonl, ...); every subject is read, not only the newest file."""
+    newest: dict[str, Path] = {}
+    for f in directory.rglob(f"samples_{task}_*.jsonl"):
+        stem = f.name[len("samples_"):-len(".jsonl")]
+        m = _DATE.search(stem)
+        sub = stem[:m.start()] if m else stem.rsplit("_", 1)[0]
+        if sub != task and not sub.startswith(task + "_"):
+            continue
+        if sub not in newest or f.stat().st_mtime > newest[sub].stat().st_mtime:
+            newest[sub] = f
     out = {}
-    for line in files[-1].read_text().splitlines():
-        if line.strip():
-            s = json.loads(line)
-            out[s["doc_id"]] = json.dumps(s.get("filtered_resps"), sort_keys=True)
+    for sub, f in newest.items():
+        for line in f.read_text().splitlines():
+            if line.strip():
+                s = json.loads(line)
+                out[(sub, s["doc_id"])] = json.dumps(s.get("filtered_resps"), sort_keys=True)
     return out
 
 
@@ -80,6 +102,8 @@ def main(argv=None) -> int:
         print(f"{r['task']:16} {r['metric']:30} {_fmt(r['baseline'])} {_fmt(r['candidate'])} {delta} "
               f"{r['tolerance']:>6.3f} {'PASS' if r['pass'] else 'FAIL ' + r['reason']}")
     for t in spec["tasks"]:
+        if not generative(t):
+            continue
         div = divergence(samples(args.baseline, t["name"]), samples(args.candidate, t["name"]))
         if div is not None:
             passed = div <= spec["max_divergence"]
