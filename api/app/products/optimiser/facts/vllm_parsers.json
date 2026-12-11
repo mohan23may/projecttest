@@ -1,0 +1,179 @@
+{
+ "engine": "vllm",
+ "version": "v0.35.0",
+ "commit": "4cc0dd4cb95e7cbe783e2532778520cfda95b914",
+ "source": "github.com/vllm-project/vllm tag v0.35.0",
+ "tool_call_parsers": {
+  "names": [
+   "dots",
+   "deepseek_v3",
+   "deepseek_v31",
+   "deepseek_v32",
+   "deepseek_v4",
+   "deepseek_v41",
+   "cohere_command3",
+   "cohere_command4",
+   "ernie45",
+   "glm45",
+   "glm47",
+   "ling3",
+   "granite",
+   "granite4",
+   "granite_toolcall_parser",
+   "hermes",
+   "hf",
+   "beam",
+   "poolside_v1",
+   "hunyuan_a13b",
+   "hy_v3",
+   "hy_v4",
+   "internlm",
+   "lfm2",
+   "kimi_k2",
+   "kimi_k3",
+   "k2_horizon",
+   "llama3_json",
+   "llama4_json",
+   "llama4_pythonic",
+   "longcat",
+   "mimo",
+   "minimax_m2",
+   "minimax_m3",
+   "minicpm5",
+   "mistral",
+   "olmo3",
+   "plamo3",
+   "muse",
+   "muse_glimmer",
+   "musespark",
+   "openai",
+   "phi4_mini_json",
+   "pythonic",
+   "qwen3_coder",
+   "qwen3_json",
+   "qwen3_xml",
+   "ripple",
+   "seed_oss",
+   "step3",
+   "step3p5",
+   "step5",
+   "inkling",
+   "xlam",
+   "gigachat3",
+   "functiongemma",
+   "gemma4",
+   "apertus",
+   "zaya",
+   "zaya_xml"
+  ],
+  "source": "vllm/tool_parsers/__init__.py:24-274",
+  "flags": {
+   "--enable-auto-tool-choice": "vllm/entrypoints/common/cli_args.py:124-126",
+   "--tool-call-parser": "vllm/entrypoints/common/cli_args.py:130-134"
+  }
+ },
+ "reasoning_parsers": {
+  "names": [
+   "deepseek_r1",
+   "deepseek_v3",
+   "deepseek_v4",
+   "deepseek_v41",
+   "poolside_v1",
+   "cohere_command3",
+   "cohere_command4",
+   "ernie45",
+   "gemma4",
+   "glm45",
+   "glm47",
+   "ling3",
+   "openai_gptoss",
+   "granite",
+   "granite_thinking_parser",
+   "hf",
+   "beam",
+   "holo2",
+   "hunyuan_a13b",
+   "hy_v3",
+   "hy_v4",
+   "kimi_k2",
+   "kimi_k3",
+   "k2_horizon",
+   "mimo",
+   "minicpmv",
+   "minimax_m2",
+   "minimax_m2_append_think",
+   "minimax_m3",
+   "mistral",
+   "nemotron_v3",
+   "olmo3",
+   "plamo3",
+   "muse",
+   "muse_glimmer",
+   "musespark",
+   "qwen3",
+   "ripple",
+   "seed_oss",
+   "step3",
+   "step3p5",
+   "step5",
+   "inkling",
+   "zaya"
+  ],
+  "source": "vllm/reasoning/__init__.py:22-200",
+  "flag": {
+   "--reasoning-parser": "vllm/engine/arg_utils.py:1154-1158"
+  }
+ },
+ "reasoning_efforts": {
+  "values": [
+   "none",
+   "minimal",
+   "low",
+   "medium",
+   "high",
+   "xhigh",
+   "max"
+  ],
+  "source": "vllm/renderers/params.py:28"
+ },
+ "reasoning_field": {
+  "value": "reasoning",
+  "source": "vllm/entrypoints/openai/chat_completion/protocol.py:112-113 (reasoning_content renamed to reasoning, :614-628)"
+ },
+ "limit_mm_per_prompt": {
+  "flag": "--limit-mm-per-prompt",
+  "format": "JSON object: modality -> count, or modality -> {count, width, height, num_frames, allow_embeds}; e.g. {\"image\": 4}",
+  "source": "vllm/engine/arg_utils.py:1509-1510; vllm/config/multimodal.py:333-356,505-528"
+ },
+ "scheduling_policy": {
+  "flag": "--scheduling-policy",
+  "choices": [
+   "fcfs",
+   "priority"
+  ],
+  "request_field": "priority (int32, lower is earlier; non-zero refused without the priority policy)",
+  "source": "vllm/config/scheduler.py:20,200-206; vllm/entrypoints/openai/chat_completion/protocol.py:428-436; vllm/entrypoints/generate/base/protocol.py:46-49"
+ },
+ "cache_salt": {
+  "rule": "1 to 128 characters, no '@', '/', '\\\\' or NUL; mixed into the first block's hash",
+  "source": "vllm/entrypoints/openai/chat_completion/protocol.py:537-549; vllm/entrypoints/generate/base/protocol.py:52-71; vllm/v1/core/kv_cache_utils.py:699-709"
+ },
+ "lora_admin_routes": {
+  "paths": [
+   "/v1/load_lora_adapter",
+   "/v1/unload_lora_adapter"
+  ],
+  "source": "vllm/entrypoints/serve/lora/api_router.py:63,81-82"
+ },
+ "removed_guided_fields": {
+  "names": [
+   "guided_json",
+   "guided_regex",
+   "guided_choice",
+   "guided_grammar",
+   "guided_decoding_backend",
+   "guided_whitespace_pattern"
+  ],
+  "source": "vllm/entrypoints/serve/engine/protocol.py:20-33,60-70 (ignored with a warning; output not constrained)"
+ }
+}

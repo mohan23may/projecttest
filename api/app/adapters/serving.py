@@ -110,13 +110,19 @@ class MockServing:
         c["cache_read_input_tokens"] += cached
         c["output_tokens"] += n_out
 
-    def engine_run(self, deployment: str, labels: tuple, tokens: list[str], n_out: int, cache: bool = True) -> int:
+    def engine_run(self, deployment: str, labels: tuple, tokens: list[str], n_out: int, cache: bool = True,
+                   salt: str | None = None) -> int:
         """Runs one request through the mock engine and returns the prompt tokens read from the prefix cache. Like
-        vLLM's automatic prefix caching, only whole blocks are reused, and at least one token is always computed."""
+        vLLM's automatic prefix caching, only whole blocks are reused, and at least one token is always computed.
+        A `cache_salt` goes into the first block's hash, as vLLM adds it to the first block's extra keys (v0.35.0
+        vllm/v1/core/kv_cache_utils.py:699-709), so requests with
+        different salts never share blocks."""
         cached = 0
         if cache and tokens:
             store = self.prefix_cache.setdefault(deployment, set())
             hits, h = True, hashlib.sha256()
+            if salt:
+                h.update(("salt:" + salt + "\x1e").encode())
             for end in range(PREFIX_BLOCK, len(tokens) + 1, PREFIX_BLOCK):
                 h.update(("\x1f".join(tokens[end - PREFIX_BLOCK:end]) + "\x1e").encode())
                 digest = h.copy().hexdigest()

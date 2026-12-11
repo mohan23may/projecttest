@@ -7,6 +7,7 @@ tagged tree, a URL, or a page). Nothing here is fetched at run time; the files a
 | File | What |
 |---|---|
 | vllm.json | vLLM v0.35.0 engine arguments, defaults and choices, quantization and speculative methods, metric names, KV formula |
+| vllm_parsers.json | vLLM v0.35.0 tool-call and reasoning parser registries, reasoning efforts, --limit-mm-per-prompt, --scheduling-policy, cache_salt, LoRA admin routes |
 | sglang.json | SGLang v1.0.0 server arguments and choices, metric names |
 | trtllm.json | TensorRT-LLM v1.3.0 (PyTorch backend) LLM-API arguments, scheduler policies, speculative configs, KV formula |
 | quantization.json | llm-compressor 0.15.0 modifiers and compressed-tensors 0.20.1 preset schemes |
@@ -20,7 +21,7 @@ from functools import lru_cache
 from pathlib import Path
 
 DIR = Path(__file__).resolve().parent / "facts"
-FILES = ("vllm", "sglang", "trtllm", "quantization", "evaluation", "gateway", "models", "papers")
+FILES = ("vllm", "vllm_parsers", "sglang", "trtllm", "quantization", "evaluation", "gateway", "models", "papers")
 ENGINES = {"vllm": "vllm", "sglang": "sglang", "trtllm": "trtllm", "tensorrt-llm": "trtllm"}
 
 

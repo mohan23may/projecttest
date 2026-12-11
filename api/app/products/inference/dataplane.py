@@ -1,8 +1,8 @@
 """Data plane: what customers' applications call with an API key (A1.8, A1.9, A1.20).
 
 Base URLs:
-- OpenAI clients: `<api>/v1/inference` (so `/v1/inference/chat/completions`, `/responses`, `/embeddings`, `/models`,
-  `/files`, `/batches`); rerank at `/v1/inference/rerank` (the Cohere/TEI shape vLLM serves).
+- OpenAI clients: `<api>/v1/inference` (so `/v1/inference/chat/completions`, `/completions`, `/responses`,
+  `/embeddings`, `/models`, `/files`, `/batches`); rerank at `/v1/inference/rerank` (the Cohere/TEI shape vLLM serves).
 - Anthropic clients: `<api>/v1/inference/anthropic` (so `/v1/inference/anthropic/v1/messages`), key in `x-api-key`.
 
 Keys are checked by the gateway (it holds them; the console keeps no secret). Every request goes through the gateway
@@ -77,6 +77,20 @@ def chat_completions(body: dict = Body(...), authorization: str = Header(default
             include = bool((body.get("stream_options") or {}).get("include_usage"))
             return StreamingResponse(formats.chat_chunks(r, f, include), media_type="text/event-stream")
         return formats.chat_response(r, f)
+    return _call(db, authorization, x_api_key, run)
+
+
+@router.post("/completions")
+def completions(body: dict = Body(...), authorization: str = Header(default=""), x_api_key: str = Header(default=""),
+                x_task: str | None = Header(default=None), db: Session = Depends(get_db)):
+    """OpenAI legacy Completions: a raw prompt, with `suffix` for fill-in-the-middle code completion (vLLM
+    entrypoints/openai/completion/api_router.py:37-38). Same gateway, policy, tiers and metering as chat; no streaming."""
+    def run(c: Caller):
+        if body.get("stream"):
+            raise GatewayError(400, "unsupported_parameter", "Streaming is offered on /chat/completions")
+        req = formats.from_completions(body, x_task)
+        r = gateway().infer_for_key(c.key, req, c.serverless_allowed)
+        return formats.completion_response(r, formats.finish(r, req))
     return _call(db, authorization, x_api_key, run)
 
 

@@ -29,6 +29,12 @@ SHED_ORDER = ["batch", "background", "standard", "priority"]       # first shed 
 TIERS = ("standard", "priority", "background")                     # request classes a client may ask for
 DEFAULT_ENDPOINT_TPM = 600_000                                     # mock capacity of one dedicated endpoint
 WINDOW = 60.0
+# vLLM's per-request `priority` (lower is handled earlier; chat_completion/protocol.py:428-436, int32 range
+# generate/base/protocol.py:46-49). The gateway sets it from the service tier, and only on lanes whose engine runs
+# `--scheduling-policy priority` (vllm/config/scheduler.py:20,200-206): vLLM refuses any priority other than 0
+# otherwise. The platform's shared pool runs that policy (chart engine.schedulingPolicy); dedicated endpoints get 0.
+TIER_PRIORITY = {"priority": -10, "standard": 0, "background": 10, "batch": 20}
+MOCK_IMAGE_TOKENS = 64                                             # mock prompt tokens per image part
 RETRYABLE = {"capacity_exceeded", "reservation_exceeded", "model_not_found", "model_unavailable", "licence_not_approved",
              "model_not_approved", "rate_limit_exceeded", "serverless_not_enabled", "runtime_error"}
 
@@ -86,6 +92,15 @@ class InferenceRequest:
     query: str = ""                           # rerank
     documents: list[str] = field(default_factory=list)    # rerank
     batch_id: str | None = None               # set by the batch system (A1.9): billed at the batch rate
+    # vLLM SamplingParams fields, validated by products/inference/sampling.py (temperature, top_p, top_k, min_p, seed,
+    # stop, presence/frequency/repetition penalty, logit_bias, n, logprobs, top_logprobs)
+    sampling: dict = field(default_factory=dict)
+    structured: dict | None = None            # vLLM `structured_outputs` (json | json_object | regex | choice | grammar | structural_tag)
+    reasoning_effort: str | None = None       # vLLM ReasoningEffort (renderers/params.py:28)
+    include_reasoning: bool = True            # chat_completion/protocol.py:306
+    cache_salt: str | None = None             # the customer's own salt; the gateway always derives the one sent
+    prompt: str | None = None                 # kind "completion": the prompt (legacy /v1/completions)
+    suffix: str | None = None                 # kind "completion": text after the insertion point (fill-in-the-middle)
 
 
 @dataclass
@@ -96,6 +111,7 @@ class Lane:
     resource_id: str
     sku_prefix: str
     service_key: str
+    shared: bool = False                      # an engine that serves more than one organisation (prefix-cache salt)
 
 
 @dataclass
@@ -105,6 +121,8 @@ class Target:
     tool_parser: str
     lanes: list[Lane]
     published_limits: dict | None = None      # serverless models: public rate limits per model (A1.8)
+    reasoning_parser: str | None = None       # --reasoning-parser the engine runs with (None: not a reasoning model)
+    vision: bool = False                      # image content parts are accepted
 
 
 class TokenBucket:
@@ -158,13 +176,74 @@ class Pool:
 # ---- the mock model: deterministic output ----
 
 def tool_parser_for(model: str) -> str:
-    """The vLLM tool-call parser a model family needs (`--tool-call-parser`)."""
+    """The vLLM tool-call parser a model family needs (`--tool-call-parser`, names from vLLM v0.35.0
+    vllm/tool_parsers/__init__.py:23-): gpt-oss `openai` (docs/features/tool_calling.md:422-429), Nemotron 3
+    `qwen3_coder` (Qwen3's <tool_call> XML format, vllm/parser/nemotron_v3.py:4-7), Llama 3.x `llama3_json`,
+    Mistral `mistral`, Qwen 2.5 and the default `hermes` (tool_calling.md:396-400). The catalogue's own table
+    (products/inference/catalogue.py SERVING_DEFAULTS) wins where a model is listed."""
     m = model.lower()
+    if "gpt-oss" in m:
+        return "openai"
+    if "nemotron-3" in m or "nemotron3" in m:
+        return "qwen3_coder"
     if "llama" in m:
         return "llama3_json"
     if "mistral" in m:
         return "mistral"
-    return "hermes"                           # Qwen, gpt-oss through the Hermes template, and the default
+    return "hermes"
+
+
+def reasoning_parser_for(model: str) -> str | None:
+    """The vLLM `--reasoning-parser` of a reasoning model family (vllm/reasoning/__init__.py:71-74 openai_gptoss,
+    :143-146 nemotron_v3), or None."""
+    m = model.lower()
+    if "gpt-oss" in m:
+        return "openai_gptoss"
+    if "nemotron-3" in m or "nemotron3" in m:
+        return "nemotron_v3"
+    return None
+
+
+def is_vision(model: str) -> bool:
+    m = model.lower()
+    return "-vl" in m or "vision" in m
+
+
+def _unit(text: str) -> float:
+    return int(hashlib.sha256(text.encode()).hexdigest()[:8], 16) / 2 ** 32
+
+
+def _g(v) -> str:
+    """A number as the mock echoes it: 0.7, 1, 42 (the same text in the in-browser mock)."""
+    if isinstance(v, bool):
+        return "true" if v else "false"
+    if isinstance(v, int):
+        return str(v)
+    f = float(v)
+    return str(int(f)) if f.is_integer() else repr(round(f, 6))
+
+
+SAMPLING_ECHO = ("temperature", "top_p", "top_k", "min_p", "seed", "presence_penalty", "frequency_penalty",
+                 "repetition_penalty")
+
+
+def mock_logprobs(words: list[str], sampling: dict) -> list[dict] | None:
+    """Deterministic logprobs per output token in the OpenAI shape, when asked for (logprobs: true). The chosen
+    token's log probability falls as temperature rises; top_logprobs lists it first, then made-up alternatives."""
+    if not sampling.get("logprobs"):
+        return None
+    temp = float(sampling.get("temperature", 1.0))
+    k = int(sampling.get("top_logprobs") or 0)
+    out = []
+    for i, w in enumerate(words):
+        tok = w if i == 0 else " " + w
+        lp = -round(_unit(f"{w}\x1f{i}\x1f{sampling.get('seed', '')}") * (0.05 + temp), 4)
+        alts = [{"token": tok, "logprob": lp, "bytes": list(tok.encode())}]
+        for j in range(1, k):
+            alt = f"{tok}~{j}"
+            alts.append({"token": alt, "logprob": round(lp - j - _unit(alt), 4), "bytes": list(alt.encode())})
+        out.append({"token": tok, "logprob": lp, "bytes": list(tok.encode()), "top_logprobs": alts[:k]})
+    return out
 
 
 def instance_from_schema(schema: dict, depth: int = 0):
@@ -210,24 +289,63 @@ def format_tool_call(parser: str, name: str, args: dict) -> str:
     return "<tool_call>\n" + json.dumps({"name": name, "arguments": args}) + "\n</tool_call>"
 
 
-def mock_reply(model: str, parser: str, req: InferenceRequest) -> tuple[str, str]:
-    """(raw text, finish reason) for a chat request."""
-    if req.tools and req.tool_choice != "none":
+def _structured_reply(model: str, so: dict) -> str:
+    if "json" in so:
+        return json.dumps(instance_from_schema(so["json"]))
+    if so.get("json_object"):
+        return json.dumps({"reply": f"Mock reply from {model}."})
+    if "choice" in so:
+        return str(so["choice"][0])
+    return "mock"                             # regex, grammar, structural_tag: constrained by the engine, not mocked
+
+
+def mock_reply(model: str, parser: str, req: InferenceRequest, index: int = 0) -> tuple[str, str, list[dict] | None]:
+    """(text, finish reason, tool calls) for one choice of a chat or completion request, as vLLM with
+    `--enable-auto-tool-choice --tool-call-parser <parser>` returns it: tool calls already parsed (the raw text in
+    the model family's format is what the gateway's fallback parsers read when an engine runs without a parser).
+    Sampling parameters the request set are echoed at the end, so the reply shows they reached the engine."""
+    if req.kind == "chat" and req.tools and req.tool_choice != "none":
         forced = req.tool_choice.get("name") if isinstance(req.tool_choice, dict) else None
         last = req.messages[-1]["role"] if req.messages else "user"
         if forced or req.tool_choice == "required" or last == "user":
             tool = next((t for t in req.tools if t["name"] == forced), req.tools[0])
             args = instance_from_schema(tool.get("parameters") or {"type": "object", "properties": {}}) or {}
-            return format_tool_call(parser, tool["name"], args), "tool_calls"
+            return format_tool_call(parser, tool["name"], args), "tool_calls", [{"name": tool["name"], "arguments": args}]
+    if req.structured is not None:
+        return _structured_reply(model, req.structured), "stop", None
     if req.response_schema is not None:
-        return json.dumps(instance_from_schema(req.response_schema)), "stop"
+        return json.dumps(instance_from_schema(req.response_schema)), "stop", None
     if req.json_mode:
-        return json.dumps({"reply": f"Mock reply from {model}."}), "stop"
-    received = sum(len(str(m.get("content") or "").split()) for m in req.messages)
-    words = f"Mock reply from {model} ({received} words received).".split()
+        return json.dumps({"reply": f"Mock reply from {model}."}), "stop", None
+    if req.kind == "completion":
+        received = len((req.prompt or "").split()) + len((req.suffix or "").split())
+        words = f"Mock completion from {model} ({received} words received).".split()
+    else:
+        received = sum(len(str(m.get("content") or "").split()) for m in req.messages)
+        words = f"Mock reply from {model} ({received} words received).".split()
+    echo = [f"{k}={_g(req.sampling[k])}" for k in SAMPLING_ECHO if k in req.sampling]
+    if echo:
+        words += ("[" + ", ".join(echo) + "]").split()
+    if index:
+        words.append(f"(choice {index + 1})")
+    text, finish = " ".join(words), "stop"
+    stops = req.sampling.get("stop") or []
+    cut = min((text.find(st) for st in stops if st in text), default=-1)
+    if cut >= 0:
+        text = text[:cut].rstrip()
+    words = text.split()
     if len(words) > req.max_tokens:
-        return " ".join(words[:req.max_tokens]), "length"
-    return " ".join(words), "stop"
+        return " ".join(words[:req.max_tokens]), "length", None
+    return text, finish, None
+
+
+def mock_reasoning(target_reasoning: str | None, req: InferenceRequest) -> str | None:
+    """What a reasoning model thinks before answering, as vLLM's reasoning parser splits it out (`reasoning`,
+    chat_completion/protocol.py:112-113). The mock thinks only when the request asks for an effort other than none."""
+    if not target_reasoning or req.reasoning_effort in (None, "none"):
+        return None
+    received = sum(len(str(m.get("content") or "").split()) for m in req.messages) or len((req.prompt or "").split())
+    return f"Thinking at {req.reasoning_effort} effort about {received} words."
 
 
 def mock_embedding(text: str, dims: int) -> list[float]:
@@ -244,11 +362,21 @@ def mock_rerank_score(query: str, doc: str) -> float:
 
 
 def prompt_tokens(req: InferenceRequest) -> list[str]:
-    """Whitespace tokens of the rendered prompt; tools and the schema are part of the prompt, as in a chat template."""
+    """Whitespace tokens of the rendered prompt; tools and the schema are part of the prompt, as in a chat template.
+    Each image part counts MOCK_IMAGE_TOKENS tokens, keyed by a hash of its URL (the URL itself is not kept)."""
     toks: list[str] = []
+    if req.kind == "completion":
+        toks.extend((req.prompt or "").split())
+        if req.suffix:
+            toks.append("<suffix>")
+            toks.extend(req.suffix.split())
+        return toks
     for m in req.messages:
         toks.append(f"<{m.get('role', 'user')}>")
         toks.extend(str(m.get("content") or "").split())
+        for img in m.get("images") or []:
+            digest = hashlib.sha256(str(img).encode()).hexdigest()[:12]
+            toks.extend(f"<img:{digest}:{i}>" for i in range(MOCK_IMAGE_TOKENS))
     if req.tools:
         toks.extend(json.dumps(req.tools, sort_keys=True).split())
     if req.response_schema is not None:
@@ -405,6 +533,10 @@ class DataPlaneMixin:
             res = get_rails().check_output(rails, out["text"])
             out["text"] = res.text if res.allowed else "I can't help with that."
             out["guardrails"] = res.fired
+            for i, c in enumerate(out.get("choices") or []):
+                if c.get("text"):
+                    r = res if i == 0 else get_rails().check_output(rails, c["text"])
+                    c["text"] = r.text if r.allowed else "I can't help with that."
         return out
 
     def _input_rails(self, rails: dict, req: InferenceRequest) -> InferenceRequest:
@@ -464,8 +596,10 @@ class DataPlaneMixin:
             if a["project_id"] != project:
                 raise GatewayError(404, "model_not_found", f"No published endpoint for {model}")
             self._check_blocked(a["endpoint_id"])
-            return Target(model, "chat", "hermes", [Lane(f"endpoint:{a['endpoint_id']}", None, "lora", a["adapter_id"],
-                                                         "dedicated.lora", "inference")])
+            ids = self._endpoint_models(a["endpoint_id"])
+            return Target(model, "chat", tool_parser_for(ids), [Lane(f"endpoint:{a['endpoint_id']}", None, "lora", a["adapter_id"],
+                                                                     "dedicated.lora", "inference")],
+                          reasoning_parser=reasoning_parser_for(ids), vision=is_vision(ids))
         target = self.published.get(model)
         if target is not None:
             if target["project_id"] != project:
@@ -473,9 +607,12 @@ class DataPlaneMixin:
             self._check_blocked(target["endpoint_id"])
             kind = self._endpoint_type(target["endpoint_id"])
             prefix = "serverless" if kind == "serverless" else "dedicated"
-            return Target(model, "chat", "hermes", [Lane(f"endpoint:{target['endpoint_id']}", None, "dedicated",
-                                                         target["endpoint_id"], prefix,
-                                                         "serverless" if kind == "serverless" else "inference")])
+            ids = self._endpoint_models(target["endpoint_id"])
+            return Target(model, "chat", tool_parser_for(ids), [Lane(f"endpoint:{target['endpoint_id']}", None, "dedicated",
+                                                                     target["endpoint_id"], prefix,
+                                                                     "serverless" if kind == "serverless" else "inference",
+                                                                     shared=kind in ("shared", "serverless"))],
+                          reasoning_parser=reasoning_parser_for(ids), vision=is_vision(ids))
         info = self.serverless_models.get(model)
         if info is None:
             raise GatewayError(404, "model_not_found", f"No published endpoint for {model}")
@@ -494,8 +631,32 @@ class DataPlaneMixin:
             if not lanes:
                 raise GatewayError(403, "serverless_not_enabled",
                                    "Serverless is not enabled for this key's project; sign up at POST /v1/inference/serverless/signup")
-        return Target(model, info.get("type", "chat"), info.get("tool_parser", tool_parser_for(model)), lanes,
-                      {"requests_per_minute": info.get("rpm"), "tokens_per_minute": info.get("tpm")})
+        return Target(model, info.get("type", "chat"), info.get("tool_parser") or tool_parser_for(model), lanes,
+                      {"requests_per_minute": info.get("rpm"), "tokens_per_minute": info.get("tpm")},
+                      reasoning_parser=info.get("reasoning_parser", reasoning_parser_for(model)),
+                      vision=bool(info.get("vision", is_vision(model))))
+
+    def _endpoint_models(self, endpoint_id: str) -> str:
+        """What a deployment serves, as text the family checks read: its name and its routes' model references."""
+        from .serving import get_serving
+        for ep in getattr(get_serving(), "endpoints", {}).values():
+            if ep["spec"].endpoint_id == endpoint_id:
+                return " ".join([ep["spec"].name] + [f"{r.base_model or ''} {r.artifact_uri}" for r in ep.get("routes", [])])
+        return ""
+
+    def cache_salt(self, organisation_id: str, customer_salt: str | None = None) -> str:
+        """vLLM's `cache_salt` for a request (chat_completion/protocol.py:537-549: "the prefix cache will be salted
+        with the provided string to prevent an attacker to guess prompts in multi-user environments ... e.g., 43
+        characters base64-encoded, corresponding to 256 bit"). HMAC-SHA256 of the organisation (and the customer's
+        own salt, if sent) under the gateway's key: 43 base64url characters, never '/', '@', '\\' or NUL
+        (generate/base/protocol.py:52-71). Requests of different organisations can never share prefix-cache blocks,
+        whatever salt a customer sends, so cache-hit timing cannot reveal another tenant's prompts."""
+        import base64
+        import hmac
+        import os
+        key = os.getenv("GATEWAY_CACHE_SALT_KEY", "dev-cache-salt-key").encode()
+        msg = organisation_id + ("\x1f" + customer_salt if customer_salt else "")
+        return base64.urlsafe_b64encode(hmac.new(key, msg.encode(), hashlib.sha256).digest()).decode().rstrip("=")
 
     def _endpoint_type(self, endpoint_id: str) -> str:
         from .serving import get_serving
@@ -553,11 +714,13 @@ class DataPlaneMixin:
     def _serve(self, key: dict, req: InferenceRequest, serverless_allowed: bool) -> dict:
         from .gateway import GatewayError
         target = self._resolve(key, req, serverless_allowed)
-        wants = {"chat": "chat", "embeddings": "embedding", "rerank": "rerank"}[req.kind]
+        wants = {"chat": "chat", "completion": "chat", "embeddings": "embedding", "rerank": "rerank"}[req.kind]
         if target.model_type != wants:
             raise GatewayError(400, "model_type_mismatch", f"{target.model} is a {target.model_type} model, not {wants}")
+        if req.kind == "chat" and any(m.get("images") for m in req.messages) and not target.vision:
+            raise GatewayError(400, "model_not_multimodal", f"{target.model} does not take image input")
         self._check_policy(key, target.model)
-        toks = prompt_tokens(req) if req.kind == "chat" else \
+        toks = prompt_tokens(req) if req.kind in ("chat", "completion") else \
             [w for t in (req.inputs if req.kind == "embeddings" else [req.query, *req.documents]) for w in t.split()]
         estimate = len(toks)
         limits = [] if req.batch_id else self._limits(key, target)   # batch has its own queue, not the per-minute limits
@@ -580,7 +743,14 @@ class DataPlaneMixin:
                                service_tier=tier, shed_order=SHED_ORDER, retry_after=p.retry_after())
 
         self._seq += 1
-        out = self._engine(lane, target, req, toks, key)
+        # Tenant isolation of the prefix cache: on a lane whose engine serves more than one organisation (the shared
+        # pool, reservations carved from it, batch, shared deployments) the salt is always set; elsewhere only when
+        # the customer sends one, and then still bound to the organisation.
+        shared = lane.shared or lane.kind in ("serverless", "reserved", "batch")
+        salt = self.cache_salt(key["organisation_id"], req.cache_salt) if (shared or req.cache_salt) else None
+        priority = TIER_PRIORITY.get(tier, 0) if lane.kind in ("serverless", "reserved", "batch") else 0
+        req = InferenceRequest(**{**req.__dict__, "cache_salt": salt})
+        out = self._engine(lane, target, req, toks, key, priority)
         n_in, n_cached, n_out = out["input_tokens"], out["cache_read_input_tokens"], out["output_tokens"]
         for bucket, what, _ in limits:
             bucket.take(1 if what == "requests_per_minute" else n_in + n_cached + n_out)
@@ -596,21 +766,34 @@ class DataPlaneMixin:
                                    "service_tier": tier, "input_tokens": n_in, "cache_read_input_tokens": n_cached,
                                    "output_tokens": n_out})
         return {"id": f"{self._seq:010d}", "created": int(self.clock()), "model": req.model, "served_model": target.model,
-                "kind": req.kind, "tool_parser": target.tool_parser, "service_tier": tier, "pool": lane.kind,
+                "kind": req.kind, "tool_parser": target.tool_parser, "reasoning_parser": target.reasoning_parser,
+                "service_tier": tier, "pool": lane.kind,
                 "resource_id": lane.resource_id, "route": None, **out}
 
-    def _engine(self, lane: Lane, target: Target, req: InferenceRequest, toks: list[str], key: dict) -> dict:
-        """The serving engine behind the lane. The mock engine (MockServing) keeps the prefix cache (A1.14) and its own
-        per-resource token counters, which the reconciliation compares with the ledger (A1.5, E6, P10)."""
+    def _engine(self, lane: Lane, target: Target, req: InferenceRequest, toks: list[str], key: dict, priority: int = 0) -> dict:
+        """The serving engine behind the lane. The mock engine (MockServing) keeps the prefix cache (A1.14), salted
+        with `req.cache_salt`, and its own per-resource token counters, which the reconciliation compares with the
+        ledger (A1.5, E6, P10). `priority` is vLLM's per-request priority (TIER_PRIORITY)."""
         from .serving import get_serving
         engine = get_serving()
         labels = (key["organisation_id"], key["project_id"], lane.resource_id)
-        out: dict = {"text": None, "finish_reason": "stop", "embeddings": None, "scores": None}
-        if req.kind == "chat":
-            text, finish = mock_reply(target.model, target.tool_parser, req)
-            n_out = len(text.split())
-            out.update(text=text, finish_reason=finish)
-            cached = engine.engine_run(lane.pool, labels, toks, n_out, cache=True)
+        out: dict = {"text": None, "finish_reason": "stop", "embeddings": None, "scores": None, "tool_calls": None,
+                     "reasoning": None, "logprobs": None, "choices": None, "engine_priority": priority}
+        if req.kind in ("chat", "completion"):
+            choices, n_out = [], 0
+            reasoning = mock_reasoning(target.reasoning_parser, req) if req.kind == "chat" else None
+            for i in range(int(req.sampling.get("n") or 1)):
+                text, finish, calls = mock_reply(target.model, target.tool_parser, req, i)
+                words = text.split()
+                n_out += len(words) + len((reasoning or "").split())
+                choices.append({"text": None if calls else text, "raw_text": text, "finish_reason": finish,
+                                "tool_calls": calls, "reasoning": reasoning if req.include_reasoning else None,
+                                "logprobs": None if calls else mock_logprobs(words, req.sampling)})
+            first = choices[0]
+            out.update(text=first["raw_text"],
+                       finish_reason=first["finish_reason"], tool_calls=first["tool_calls"],
+                       reasoning=first["reasoning"], logprobs=first["logprobs"], choices=choices)
+            cached = engine.engine_run(lane.pool, labels, toks, n_out, cache=True, salt=req.cache_salt)
         elif req.kind == "embeddings":
             dims = int(self.serverless_models.get(target.model, {}).get("dimensions", 1024))
             out["embeddings"] = [mock_embedding(t, dims) for t in req.inputs]

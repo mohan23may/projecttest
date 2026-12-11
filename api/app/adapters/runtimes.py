@@ -93,6 +93,7 @@ class ChatResult:
     cache_read_input_tokens: int
     output_tokens: int
     cached_reported: bool      # the runtime reported cached tokens (else 0 is "not reported", not "none")
+    choices: tuple = ()        # every choice's {"text", "finish_reason", "tool_calls", "reasoning", "logprobs"}
 
 
 def parse_map(raw: str) -> dict[str, str]:
@@ -171,14 +172,22 @@ class RuntimeClient:
             raise RuntimeError_(self.kind, "no models served", r.status_code)
         return r.json()["data"][0]["id"]
 
-    def chat(self, messages: list[dict], model: str | None = None, max_tokens: int = 64, temperature: float = 0.0) -> ChatResult:
+    def chat(self, messages: list[dict], model: str | None = None, max_tokens: int = 64, temperature: float | None = 0.0,
+             extra: dict | None = None, path: str = "/v1/chat/completions") -> ChatResult:
+        """One chat (or, with `path` /v1/completions and `extra["prompt"]`, one completion) request. `extra` carries
+        the vLLM request fields the gateway passes through (sampling, structured_outputs, reasoning_effort,
+        include_reasoning, cache_salt, priority); a temperature of None leaves the engine's default."""
         if self.kind not in CHAT_KINDS:
             raise RuntimeError_(self.kind, "does not serve chat requests")
         model = model or self.first_model()
-        body = {"model": model, "messages": messages, "max_tokens": max_tokens, "temperature": temperature,
-                "stream": False}
+        body = {"model": model, "max_tokens": max_tokens, "stream": False}
+        if path.endswith("/chat/completions"):
+            body["messages"] = messages
+        if temperature is not None:
+            body["temperature"] = temperature
+        body.update(extra or {})
         try:
-            r = self.http.post("/v1/chat/completions", json=body)
+            r = self.http.post(path, json=body)
         except httpx.HTTPError as e:
             raise RuntimeError_(self.kind, f"{type(e).__name__}: {e}") from e
         if r.status_code != 200:
@@ -188,10 +197,30 @@ class RuntimeClient:
         prompt = int(usage.get("prompt_tokens") or 0)
         details = usage.get("prompt_tokens_details") or {}
         cached = details.get("cached_tokens")
-        choice = (data.get("choices") or [{}])[0]
-        content = (choice.get("message") or {}).get("content") or choice.get("text") or ""
+        choices = []
+        for c in data.get("choices") or [{}]:
+            msg = c.get("message") or {}
+            calls = [{"name": (t.get("function") or {}).get("name"),
+                      "arguments": _args((t.get("function") or {}).get("arguments"))} for t in msg.get("tool_calls") or []]
+            lp = c.get("logprobs")
+            choices.append({"text": msg.get("content") if "message" in c else c.get("text"),
+                            "finish_reason": c.get("finish_reason") or "stop", "tool_calls": calls or None,
+                            "reasoning": msg.get("reasoning") or msg.get("reasoning_content"),
+                            "logprobs": lp.get("content") if isinstance(lp, dict) and "content" in lp else None})
+        content = choices[0]["text"] or ""
         return ChatResult(data.get("model", model), content, max(0, prompt - int(cached or 0)), int(cached or 0),
-                          int(usage.get("completion_tokens") or 0), cached is not None)
+                          int(usage.get("completion_tokens") or 0), cached is not None, tuple(choices))
+
+
+def _args(raw) -> dict:
+    import json
+    if isinstance(raw, dict):
+        return raw
+    try:
+        v = json.loads(raw or "{}")
+    except ValueError:
+        return {}
+    return v if isinstance(v, dict) else {}
 
 
 def probe_all(transport: httpx.BaseTransport | None = None) -> list[dict]:

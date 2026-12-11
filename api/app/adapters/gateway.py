@@ -154,16 +154,50 @@ class OpenAIGateway(MockGateway):
                           "prompt_tokens_details": {"cached_tokens": res.cache_read_input_tokens}}}
 
 
-    def _engine(self, lane, target, req, toks, key):
-        """Data-plane chats (products/inference) go to the real runtime; token counts come from its `usage` object."""
+    def _engine(self, lane, target, req, toks, key, priority=0):
+        """Data-plane chats and completions (products/inference) go to the real runtime with every vLLM field the
+        request set (sampling, structured_outputs, reasoning, the gateway's cache_salt and priority); token counts
+        come from its `usage` object. Image parts are rebuilt as OpenAI content parts and never kept."""
         from .runtimes import RuntimeError_
-        if req.kind != "chat":
-            return super()._engine(lane, target, req, toks, key)
+        if req.kind not in ("chat", "completion"):
+            return super()._engine(lane, target, req, toks, key, priority)
+        extra = {k: v for k, v in req.sampling.items()}
+        if req.structured:
+            extra["structured_outputs"] = req.structured
+        if req.reasoning_effort is not None:
+            extra["reasoning_effort"] = req.reasoning_effort
+        if not req.include_reasoning:
+            extra["include_reasoning"] = False
+        if req.cache_salt:
+            extra["cache_salt"] = req.cache_salt
+        if priority:
+            extra["priority"] = priority
+        if req.tools and req.kind == "chat":
+            extra["tools"] = [{"type": "function", "function": t} for t in req.tools]
+            extra["tool_choice"] = req.tool_choice if not isinstance(req.tool_choice, dict) else \
+                {"type": "function", "function": {"name": req.tool_choice.get("name")}}
+        messages = []
+        for m in req.messages:
+            if m.get("images"):
+                parts = [{"type": "text", "text": m["content"]}] + [{"type": "image_url", "image_url": {"url": u}} for u in m["images"]]
+                messages.append({"role": m["role"], "content": parts})
+            else:
+                messages.append({"role": m["role"], "content": m["content"]})
+        path = "/v1/chat/completions"
+        if req.kind == "completion":
+            path, extra["prompt"] = "/v1/completions", req.prompt
+            if req.suffix is not None:
+                extra["suffix"] = req.suffix
         try:
-            res = self.client.chat(req.messages, max_tokens=req.max_tokens, temperature=0.0)
+            res = self.client.chat(messages, max_tokens=req.max_tokens, temperature=None, extra=extra, path=path)
         except RuntimeError_ as e:
             raise GatewayError(502, "runtime_error", e.message) from e
-        return {"text": res.content, "finish_reason": "stop", "embeddings": None, "scores": None,
+        choices = list(res.choices) or [{"text": res.content, "finish_reason": "stop", "tool_calls": None,
+                                         "reasoning": None, "logprobs": None}]
+        first = choices[0]
+        return {"text": first["text"], "finish_reason": first["finish_reason"], "tool_calls": first["tool_calls"],
+                "reasoning": first["reasoning"], "logprobs": first["logprobs"], "choices": choices,
+                "embeddings": None, "scores": None, "engine_priority": priority,
                 "input_tokens": res.input_tokens, "cache_read_input_tokens": res.cache_read_input_tokens,
                 "output_tokens": res.output_tokens}
 

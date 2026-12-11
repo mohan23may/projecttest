@@ -1,16 +1,18 @@
 """Request and response formats of the data plane (A1.20): OpenAI Chat Completions, OpenAI Responses, Anthropic
 Messages, embeddings and rerank, translated to and from the gateway's `InferenceRequest`.
 
-Structured output: the reply is validated against the supplied JSON schema with `jsonschema` (the engine is expected
-to constrain decoding with XGrammar or llguidance; the validation is the API layer's check). Tool calls are parsed
-from the model's text by the parser of its family (`toolcalls.py`).
+Sampling, logprobs, structured outputs, reasoning and image parts are checked in `sampling.py` against vLLM v0.35.0's
+own rules and passed to the engine. Structured output is constrained by the engine (`structured_outputs`, XGrammar);
+a JSON reply is also validated against the schema with `jsonschema`, and a `choice` reply against the choices, as the
+API layer's check. Tool calls come back parsed by the engine (vLLM `--enable-auto-tool-choice --tool-call-parser`);
+the gateway's own parsers (`toolcalls.py`) read the text only when an engine returned none.
 """
 import json
 
 import jsonschema
 
 from ...adapters.gateway import GatewayError, InferenceRequest
-from . import toolcalls
+from . import sampling as sp, toolcalls
 
 TIER_ALIASES = {None: "standard", "auto": "standard", "default": "standard", "standard": "standard",
                 "standard_only": "standard", "priority": "priority", "scale": "priority", "flex": "background",
@@ -70,14 +72,21 @@ def _require(body: dict, *names: str) -> None:
 
 def from_chat(body: dict, task: str | None) -> InferenceRequest:
     _require(body, "model", "messages")
-    messages = []
+    messages, n_images = [], 0
     for m in body["messages"]:
         if not isinstance(m, dict) or "role" not in m:
             raise bad("Each message needs a role")
         content = _text(m.get("content"))
         if m.get("tool_calls"):
             content = " ".join([content] + [json.dumps(c.get("function", {})) for c in m["tool_calls"]]).strip()
-        messages.append({"role": m["role"], "content": content})
+        msg = {"role": m["role"], "content": content}
+        imgs = sp.images(m.get("content")) if m["role"] == "user" else []
+        if imgs:
+            msg["images"] = imgs
+            n_images += len(imgs)
+        messages.append(msg)
+    if n_images > sp.MAX_IMAGES:
+        raise bad(f"At most {sp.MAX_IMAGES} images per request")
     tools = [{"name": t["function"]["name"], "description": t["function"].get("description", ""),
               "parameters": t["function"].get("parameters") or {"type": "object", "properties": {}}}
              for t in body.get("tools") or [] if t.get("type") == "function"]
@@ -85,19 +94,72 @@ def from_chat(body: dict, task: str | None) -> InferenceRequest:
     if isinstance(choice, dict):
         choice = {"name": (choice.get("function") or {}).get("name")}
     rf = body.get("response_format") or {}
-    schema = _schema((rf.get("json_schema") or {}).get("schema")) if rf.get("type") == "json_schema" else None
+    so = sp.structured(body, rf, _schema)
+    if so and isinstance(choice, dict) and any(k in so for k in ("json", "regex", "choice")):
+        raise bad("You can only either use constraints for structured outputs or tools, not both")
+    effort, include = sp.reasoning(body)
     return InferenceRequest(model=body["model"], messages=messages,
-                            max_tokens=int(body.get("max_completion_tokens") or body.get("max_tokens") or 256),
-                            tools=tools or None, tool_choice=choice, response_schema=schema,
-                            json_mode=rf.get("type") == "json_object", service_tier=tier(body.get("service_tier")),
-                            task=(body.get("metadata") or {}).get("task") or task)
+                            max_tokens=sp.max_tokens(body, "max_completion_tokens", "max_tokens"),
+                            tools=tools or None, tool_choice=choice, response_schema=(so or {}).get("json"),
+                            json_mode=bool((so or {}).get("json_object")), service_tier=tier(body.get("service_tier")),
+                            task=(body.get("metadata") or {}).get("task") or task, sampling=sp.sampling(body),
+                            structured=so, reasoning_effort=effort, include_reasoning=include,
+                            cache_salt=sp.cache_salt(body))
 
 
-def finish(result: dict, req: InferenceRequest) -> dict:
-    """Parses tool calls and checks structured output. Returns {"content", "tool_calls", "finish_reason"}."""
-    content, calls = result["text"], []
-    if req.tools:
+# ---- legacy completions (/v1/completions): raw prompts and fill-in-the-middle ----
+
+def from_completions(body: dict, task: str | None) -> InferenceRequest:
+    """vLLM's CompletionRequest (entrypoints/openai/completion/protocol.py:53-): one text prompt, an optional
+    `suffix` for fill-in-the-middle, and the same sampling fields as chat. `logprobs` here is an integer (0 to 20)."""
+    _require(body, "model", "prompt")
+    prompt = body["prompt"]
+    if isinstance(prompt, list):
+        if len(prompt) != 1 or not isinstance(prompt[0], str):
+            raise bad("Send one text prompt per request", "unsupported_parameter")
+        prompt = prompt[0]
+    if not isinstance(prompt, str):
+        raise bad("prompt must be a string")
+    if body.get("echo"):
+        raise GatewayError(400, "unsupported_parameter", "echo is not offered")
+    suffix = body.get("suffix")
+    if suffix is not None and not isinstance(suffix, str):
+        raise bad("suffix must be a string")
+    rf = body.get("response_format") or {}
+    so = sp.structured(body, rf, _schema)
+    return InferenceRequest(model=body["model"], kind="completion", prompt=prompt, suffix=suffix,
+                            max_tokens=sp.max_tokens(body, "max_tokens", default=16), response_schema=(so or {}).get("json"),
+                            json_mode=bool((so or {}).get("json_object")), structured=so,
+                            service_tier=tier(body.get("service_tier")), task=task,
+                            sampling=sp.sampling(body, completion=True), cache_salt=sp.cache_salt(body))
+
+
+def _completion_logprobs(lps: list[dict] | None) -> dict | None:
+    if lps is None:
+        return None
+    offsets, at = [], 0
+    for t in lps:
+        offsets.append(at)
+        at += len(t["token"])
+    return {"tokens": [t["token"] for t in lps], "token_logprobs": [t["logprob"] for t in lps],
+            "top_logprobs": [{a["token"]: a["logprob"] for a in t["top_logprobs"]} for t in lps], "text_offset": offsets}
+
+
+def completion_response(r: dict, f: dict) -> dict:
+    prompt = r["input_tokens"] + r["cache_read_input_tokens"]
+    return {"id": f"cmpl-{r['id']}", "object": "text_completion", "created": r["created"], "model": r["model"],
+            "choices": [{"index": i, "text": c["content"] or "", "logprobs": _completion_logprobs(c["logprobs"]),
+                         "finish_reason": c["finish_reason"]} for i, c in enumerate(f["choices"])],
+            "usage": {"prompt_tokens": prompt, "completion_tokens": r["output_tokens"], "total_tokens": prompt + r["output_tokens"],
+                      "prompt_tokens_details": {"cached_tokens": r["cache_read_input_tokens"]}}, **_extras(r)}
+
+
+def _finish_one(c: dict, result: dict, req: InferenceRequest, index: int) -> dict:
+    content, calls = c.get("text"), list(c.get("tool_calls") or [])
+    if req.tools and not calls and content:
+        # Fallback: the engine returned the model's raw text (it ran without --tool-call-parser).
         content, calls = toolcalls.parse(result["tool_parser"], content)
+    so = req.structured or {}
     if not calls and (req.response_schema is not None or req.json_mode):
         try:
             value = json.loads(content or "")
@@ -108,9 +170,23 @@ def finish(result: dict, req: InferenceRequest) -> dict:
                 jsonschema.validate(value, req.response_schema)
             except jsonschema.ValidationError as e:
                 raise GatewayError(502, "structured_output_invalid", f"The reply does not match the schema: {e.message}") from e
-    calls = [{"id": f"call_{result['id']}_{i}", "name": c["name"], "arguments": c["arguments"]} for i, c in enumerate(calls)]
-    reason = "tool_calls" if calls else result["finish_reason"] if result["finish_reason"] != "tool_calls" else "stop"
-    return {"content": content, "tool_calls": calls, "finish_reason": reason}
+    if not calls and "choice" in so and content not in so["choice"]:
+        raise GatewayError(502, "structured_output_invalid", "The reply is not one of the choices")
+    suffix = "" if index == 0 else f"_{index}"
+    calls = [{"id": f"call_{result['id']}{suffix}_{i}", "name": x["name"], "arguments": x["arguments"]} for i, x in enumerate(calls)]
+    reason = "tool_calls" if calls else c["finish_reason"] if c["finish_reason"] != "tool_calls" else "stop"
+    return {"content": content, "tool_calls": calls, "finish_reason": reason, "reasoning": c.get("reasoning"),
+            "logprobs": None if calls else c.get("logprobs")}
+
+
+def finish(result: dict, req: InferenceRequest) -> dict:
+    """Tool calls (the engine's, or parsed from the text as a fallback) and the structured-output check, per choice.
+    Returns the first choice's {"content", "tool_calls", "finish_reason", "reasoning", "logprobs"} and "choices"."""
+    raw = result.get("choices") or [{"text": result["text"], "finish_reason": result["finish_reason"],
+                                     "tool_calls": result.get("tool_calls"), "reasoning": result.get("reasoning"),
+                                     "logprobs": result.get("logprobs")}]
+    choices = [_finish_one(c, result, req, i) for i, c in enumerate(raw)]
+    return {**choices[0], "choices": choices}
 
 
 def _usage_openai(r: dict) -> dict:
@@ -130,14 +206,23 @@ def _extras(r: dict) -> dict:
     return out
 
 
+def _message(c: dict) -> dict:
+    message = {"role": "assistant", "content": c["content"]}
+    if c.get("reasoning") is not None:
+        message["reasoning"] = c["reasoning"]          # vLLM's field (chat_completion/protocol.py:112-113)
+    if c["tool_calls"]:
+        message["tool_calls"] = [{"id": t["id"], "type": "function",
+                                  "function": {"name": t["name"], "arguments": json.dumps(t["arguments"])}}
+                                 for t in c["tool_calls"]]
+    return message
+
+
 def chat_response(r: dict, f: dict) -> dict:
-    message = {"role": "assistant", "content": f["content"] if not f["tool_calls"] else f["content"]}
-    if f["tool_calls"]:
-        message["tool_calls"] = [{"id": c["id"], "type": "function",
-                                  "function": {"name": c["name"], "arguments": json.dumps(c["arguments"])}}
-                                 for c in f["tool_calls"]]
+    choices = f.get("choices") or [f]
     return {"id": f"chatcmpl-{r['id']}", "object": "chat.completion", "created": r["created"], "model": r["model"],
-            "choices": [{"index": 0, "message": message, "logprobs": None, "finish_reason": f["finish_reason"]}],
+            "choices": [{"index": i, "message": _message(c),
+                         "logprobs": {"content": c["logprobs"]} if c.get("logprobs") is not None else None,
+                         "finish_reason": c["finish_reason"]} for i, c in enumerate(choices)],
             "usage": _usage_openai(r), **_extras(r)}
 
 
@@ -150,10 +235,20 @@ def chat_chunks(r: dict, f: dict, include_usage: bool):
                                       **extra}) + "\n\n"
 
     yield event({"role": "assistant", "content": ""})
+    if f.get("reasoning"):
+        words = f["reasoning"].split(" ")
+        for i, w in enumerate(words):
+            yield event({"reasoning": w if i == 0 else " " + w})
     if f["content"] and not f["tool_calls"]:
         words = f["content"].split(" ")
+        lps = f.get("logprobs")
         for i, w in enumerate(words):
-            yield event({"content": w if i == 0 else " " + w})
+            extra = {"logprobs": {"content": [lps[i]]}} if lps and i < len(lps) else {}
+            if extra:
+                yield "data: " + json.dumps({**base, "choices": [{"index": 0, "delta": {"content": w if i == 0 else " " + w},
+                                                                   **extra, "finish_reason": None}]}) + "\n\n"
+            else:
+                yield event({"content": w if i == 0 else " " + w})
     for i, c in enumerate(f["tool_calls"]):
         yield event({"tool_calls": [{"index": i, "id": c["id"], "type": "function",
                                      "function": {"name": c["name"], "arguments": json.dumps(c["arguments"])}}]})
@@ -186,15 +281,23 @@ def from_responses(body: dict, task: str | None) -> InferenceRequest:
     if isinstance(choice, dict):
         choice = {"name": choice.get("name")}
     fmt = (body.get("text") or {}).get("format") or {}
-    schema = _schema(fmt.get("schema")) if fmt.get("type") == "json_schema" else None
-    return InferenceRequest(model=body["model"], messages=messages, max_tokens=int(body.get("max_output_tokens") or 256),
-                            tools=tools or None, tool_choice=choice, response_schema=schema,
-                            json_mode=fmt.get("type") == "json_object", service_tier=tier(body.get("service_tier")),
-                            task=(body.get("metadata") or {}).get("task") or task)
+    rf = {"type": "json_schema", "json_schema": {"schema": fmt.get("schema")}} if fmt.get("type") == "json_schema" else \
+        {"type": fmt.get("type")} if fmt.get("type") == "json_object" else None
+    so = sp.structured(body, rf, _schema)
+    effort, include = sp.reasoning(body)
+    return InferenceRequest(model=body["model"], messages=messages, max_tokens=sp.max_tokens(body, "max_output_tokens"),
+                            tools=tools or None, tool_choice=choice, response_schema=(so or {}).get("json"),
+                            json_mode=bool((so or {}).get("json_object")), service_tier=tier(body.get("service_tier")),
+                            task=(body.get("metadata") or {}).get("task") or task, structured=so,
+                            sampling={k: v for k, v in sp.sampling(body).items() if k in ("temperature", "top_p", "seed")},
+                            reasoning_effort=effort, include_reasoning=include, cache_salt=sp.cache_salt(body))
 
 
 def responses_response(r: dict, f: dict, body: dict) -> dict:
     output = []
+    if f.get("reasoning"):
+        output.append({"type": "reasoning", "id": f"rs_{r['id']}", "summary": [],
+                       "content": [{"type": "reasoning_text", "text": f["reasoning"]}]})
     if f["content"] and not f["tool_calls"]:
         output.append({"type": "message", "id": f"msg_{r['id']}", "status": "completed", "role": "assistant",
                        "content": [{"type": "output_text", "text": f["content"], "annotations": []}]})
@@ -210,7 +313,8 @@ def responses_response(r: dict, f: dict, body: dict) -> dict:
             "text": body.get("text") or {"format": {"type": "text"}},
             "store": False,      # nothing is stored: prompts and outputs are never kept (A1.20, P12)
             "usage": {"input_tokens": prompt, "input_tokens_details": {"cached_tokens": r["cache_read_input_tokens"]},
-                      "output_tokens": r["output_tokens"], "output_tokens_details": {"reasoning_tokens": 0},
+                      "output_tokens": r["output_tokens"],
+                      "output_tokens_details": {"reasoning_tokens": len((f.get("reasoning") or "").split())},
                       "total_tokens": prompt + r["output_tokens"]}, **_extras(r)}
 
 
@@ -236,9 +340,12 @@ def from_messages(body: dict, task: str | None) -> InferenceRequest:
         choice = {"name": tc.get("name")}
     fmt = body.get("output_format") or (body.get("output_config") or {}).get("format") or {}
     schema = _schema(fmt.get("schema")) if fmt.get("type") == "json_schema" else None
-    return InferenceRequest(model=body["model"], messages=messages, max_tokens=int(body["max_tokens"]),
+    stops = body.get("stop_sequences")
+    sampling = sp.sampling({"temperature": body.get("temperature"), "top_p": body.get("top_p"), "top_k": body.get("top_k"),
+                            "stop": stops})
+    return InferenceRequest(model=body["model"], messages=messages, max_tokens=sp.max_tokens(body, "max_tokens"),
                             tools=tools or None, tool_choice=choice, response_schema=schema,
-                            service_tier=tier(body.get("service_tier")), task=task)
+                            service_tier=tier(body.get("service_tier")), task=task, sampling=sampling)
 
 
 def messages_response(r: dict, f: dict) -> dict:

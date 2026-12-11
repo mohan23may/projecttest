@@ -44,6 +44,47 @@ CATALOGUE_PROVENANCE = {
                            "card": {"parameters": "568M", "task": "rerank"}},
 }
 
+# Per-model vLLM v0.35.0 serving defaults (commit 4cc0dd4c): the tool-call parser (`--enable-auto-tool-choice
+# --tool-call-parser`, registry vllm/tool_parsers/__init__.py:23-), the reasoning parser (`--reasoning-parser`,
+# registry vllm/reasoning/__init__.py:22-) and whether the model takes images (`--limit-mm-per-prompt`). Keyed by the
+# catalogue name and the Hugging Face or NIM id. Each parser name is checked against the registries in
+# api/tests/test_inference_dataplane_vllm.py (facts/vllm_parsers.json).
+# - gpt-oss: tool parser `openai` (docs/features/tool_calling.md:422-429), reasoning `openai_gptoss`
+#   (vllm/reasoning/__init__.py:71-74; docs/benchmarking/cli.md:599-600).
+# - Nemotron 3 Super: reasoning `nemotron_v3` (vllm/reasoning/__init__.py:143-146); tool calls in Qwen3's
+#   <tool_call> XML format (vllm/parser/nemotron_v3.py:4-7), so `qwen3_coder` (vllm/tool_parsers/__init__.py:206).
+# - Llama 3.x `llama3_json` (tool_calling.md:295-322), Mistral `mistral` (:248-281), Qwen 2.5 and Qwen 2.5 VL `hermes`
+#   (:396-400).
+SERVING_DEFAULTS = {
+    "llama-3.1-8b-instruct": {"tool_parser": "llama3_json", "reasoning_parser": None, "vision": False},
+    "llama-3.3-70b-instruct": {"tool_parser": "llama3_json", "reasoning_parser": None, "vision": False},
+    "qwen2.5-0.5b-instruct": {"tool_parser": "hermes", "reasoning_parser": None, "vision": False},
+    "qwen2.5-1.5b-instruct": {"tool_parser": "hermes", "reasoning_parser": None, "vision": False},
+    "qwen2.5-7b-instruct": {"tool_parser": "hermes", "reasoning_parser": None, "vision": False},
+    "mistral-7b-instruct-v0.3": {"tool_parser": "mistral", "reasoning_parser": None, "vision": False},
+    "gpt-oss-20b": {"tool_parser": "openai", "reasoning_parser": "openai_gptoss", "vision": False},
+    "qwen2.5-vl-7b-instruct": {"tool_parser": "hermes", "reasoning_parser": None, "vision": True},
+    "openai/gpt-oss-20b": {"tool_parser": "openai", "reasoning_parser": "openai_gptoss", "vision": False},
+    "openai/gpt-oss-120b": {"tool_parser": "openai", "reasoning_parser": "openai_gptoss", "vision": False},
+    "nvidia/nemotron-3-super-120b-a12b": {"tool_parser": "qwen3_coder", "reasoning_parser": "nemotron_v3", "vision": False},
+}
+
+
+def serving_defaults(model: str) -> dict | None:
+    """The catalogue's serving defaults for a model: by catalogue name or NIM id, by Hugging Face repository (also
+    inside a model URI such as s3://models/openai/gpt-oss-20b), else None."""
+    if model in SERVING_DEFAULTS:
+        return SERVING_DEFAULTS[model]
+    low = (model or "").lower()
+    for name, p in CATALOGUE_PROVENANCE.items():
+        if name in SERVING_DEFAULTS and p["source_repo"].lower() in low:
+            return SERVING_DEFAULTS[name]
+    for nid in ("openai/gpt-oss-120b", "openai/gpt-oss-20b", "nvidia/nemotron-3-super-120b-a12b"):
+        if nid in low:
+            return SERVING_DEFAULTS[nid]
+    return None
+
+
 # The serverless shared pool (A1.8): published per-model rate limits per project, pool capacity (mock), and per-token
 # prices in USD per million tokens. Cached input is priced at a quarter of input (A1.14).
 SERVERLESS = {
@@ -103,6 +144,8 @@ def published_serverless() -> dict[str, dict]:
             continue
         out[name] = {"type": s["type"], "rpm": s["rpm"], "tpm": s["tpm"], "pool_tpm": s["pool_tpm"],
                      "price_output": float(s["price_output"]), "dimensions": s.get("dimensions", 1024)}
+        if name in SERVING_DEFAULTS:
+            out[name] |= SERVING_DEFAULTS[name]
     return out
 
 
