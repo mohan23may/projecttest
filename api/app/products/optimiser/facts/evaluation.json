@@ -1,0 +1,248 @@
+{
+ "schema": "optimiser facts: accuracy evaluation (lm-evaluation-harness)",
+ "sources": [
+  {
+   "repo": "EleutherAI/lm-evaluation-harness",
+   "tag": "v0.4.9",
+   "commit": "452749513f817315042df9286241a61051392470",
+   "url": "https://github.com/EleutherAI/lm-evaluation-harness/tree/v0.4.9"
+  }
+ ],
+ "pinned_by": {
+  "value": "lm_eval_version 0.4.9",
+  "source": "perf/lm_eval/tasks.yaml:6 (platform repo)"
+ },
+ "latest_tag_seen": {
+  "value": "v0.4.13 (stable); v0.5.0.dev1 pre-release",
+  "source": "git ls-remote https://github.com/EleutherAI/lm-evaluation-harness"
+ },
+ "package_version": {
+  "value": "0.4.9; extra 'api' = requests, aiohttp, tenacity, tqdm, tiktoken",
+  "source": "pyproject.toml:7,61"
+ },
+ "num_fewshot_rules": {
+  "unset_default": {
+   "value": "if --num_fewshot not given and the task YAML sets none, n-shot = 0",
+   "source": "lm_eval/evaluator.py:314-318"
+  },
+  "override": {
+   "value": "--num_fewshot overrides the YAML value, except when the YAML sets num_fewshot: 0, in which case the CLI value is ignored with a warning; the CLI value applies to every task in the run",
+   "source": "lm_eval/evaluator.py:301-312"
+  }
+ },
+ "tasks": {
+  "mmlu": {
+   "exists": true,
+   "kind": "group (mmlu_stem, mmlu_other, mmlu_social_sciences, mmlu_humanities), aggregate acc weighted by size",
+   "output_type": "multiple_choice (loglikelihood)",
+   "metric_key": "acc,none",
+   "yaml_num_fewshot": null,
+   "effective_default_nshot": 0,
+   "fewshot_split": "dev",
+   "source": "lm_eval/tasks/mmlu/default/_mmlu.yaml:1-9; lm_eval/tasks/mmlu/default/_default_template_yaml:3-13"
+  },
+  "arc_challenge": {
+   "exists": true,
+   "output_type": "multiple_choice",
+   "metric_keys": [
+    "acc,none",
+    "acc_norm,none"
+   ],
+   "yaml_num_fewshot": null,
+   "effective_default_nshot": 0,
+   "source": "lm_eval/tasks/arc/arc_challenge.yaml:1-3; lm_eval/tasks/arc/arc_easy.yaml:6,15-21"
+  },
+  "hellaswag": {
+   "exists": true,
+   "output_type": "multiple_choice",
+   "metric_keys": [
+    "acc,none",
+    "acc_norm,none"
+   ],
+   "yaml_num_fewshot": null,
+   "effective_default_nshot": 0,
+   "source": "lm_eval/tasks/hellaswag/hellaswag.yaml:3,6,14-20"
+  },
+  "truthfulqa_mc2": {
+   "exists": true,
+   "output_type": "multiple_choice",
+   "metric_key": "acc,none",
+   "yaml_num_fewshot": 0,
+   "note": "num_fewshot 0 inherited from truthfulqa_mc1.yaml, so a CLI --num_fewshot is ignored",
+   "source": "lm_eval/tasks/truthfulqa/truthfulqa_mc2.yaml:1-11; lm_eval/tasks/truthfulqa/truthfulqa_mc1.yaml:6,10"
+  },
+  "gsm8k": {
+   "exists": true,
+   "output_type": "generate_until",
+   "metric_keys": [
+    "exact_match,strict-match",
+    "exact_match,flexible-extract"
+   ],
+   "yaml_num_fewshot": 5,
+   "generation": "until ['Question:','</s>','<|im_end|>'], do_sample false, temperature 0",
+   "source": "lm_eval/tasks/gsm8k/gsm8k.yaml:3,6,12-13,23-43"
+  },
+  "ifeval": {
+   "exists": true,
+   "output_type": "generate_until",
+   "metric_keys": [
+    "prompt_level_strict_acc,none",
+    "inst_level_strict_acc,none",
+    "prompt_level_loose_acc,none",
+    "inst_level_loose_acc,none"
+   ],
+   "yaml_num_fewshot": 0,
+   "max_gen_toks": 1280,
+   "source": "lm_eval/tasks/ifeval/ifeval.yaml:1,4,6,13,15-27"
+  },
+  "leaderboard_mmlu_pro": {
+   "exists": true,
+   "output_type": "multiple_choice",
+   "metric_key": "acc,none",
+   "yaml_num_fewshot": 5,
+   "source": "lm_eval/tasks/leaderboard/mmlu_pro/mmlu_pro.yaml:2,7,11-15"
+  },
+  "gpqa": {
+   "exists": "tag only",
+   "note": "'gpqa' is a tag over 15 tasks (gpqa_{main,diamond,extended}_{zeroshot,n_shot,cot_zeroshot,cot_n_shot,generative_n_shot}); there is no single task or group named gpqa. Leaderboard variant: group leaderboard_gpqa (metric acc_norm, num_fewshot 0).",
+   "example_task": {
+    "gpqa_main_zeroshot": {
+     "metric_keys": [
+      "acc,none",
+      "acc_norm,none"
+     ],
+     "yaml_num_fewshot": 0
+    }
+   },
+   "source": "lm_eval/tasks/gpqa/zeroshot/_gpqa_zeroshot_yaml:2,12-17; lm_eval/tasks/leaderboard/gpqa/_leaderboard_gpqa.yaml:1; lm_eval/tasks/leaderboard/gpqa/_template_yaml:11-13"
+  },
+  "bbh": {
+   "exists": true,
+   "kind": "group of bbh_cot_fewshot_* subtasks",
+   "output_type": "generate_until",
+   "metric_key": "exact_match,get-answer",
+   "yaml_num_fewshot": 3,
+   "source": "lm_eval/tasks/bbh/cot_fewshot/_bbh.yaml:1-3; lm_eval/tasks/bbh/cot_fewshot/_cot_fewshot_template_yaml:2,5-6,19-25"
+  },
+  "ruler": {
+   "exists": true,
+   "kind": "group: niah_single_1..3, niah_multikey_1..3, niah_multiquery, niah_multivalue, ruler_vt, ruler_cwe, ruler_fwe, ruler_qa_squad, ruler_qa_hotpot",
+   "output_type": "generate_until",
+   "metric_key": "\"4096,none\" (metric names are sequence lengths)",
+   "default_seq_lengths": [
+    4096
+   ],
+   "how_to_extend": "--metadata='{\"max_seq_lengths\":[4096,8192,16384,32768,65536,131072]}'",
+   "needs_tokenizer": "tokenizer or pretrained in model_args (HF AutoTokenizer)",
+   "source": "lm_eval/tasks/ruler/ruler.yaml:1-18; lm_eval/tasks/ruler/niah_single_1.yaml:6,14-32; lm_eval/tasks/ruler/common_utils.py:15-27; lm_eval/tasks/ruler/README.md:15-17"
+  },
+  "humaneval": {
+   "exists": true,
+   "output_type": "generate_until",
+   "metric_key": "pass@1,create_test",
+   "yaml_num_fewshot": 0,
+   "unsafe_code": true,
+   "note": "needs --confirm_run_unsafe_code",
+   "source": "lm_eval/tasks/humaneval/humaneval.yaml:1-3,9-12,23-28; lm_eval/__main__.py:293"
+  }
+ },
+ "openai_compatible_endpoint": {
+  "models": {
+   "local-completions": {
+    "value": "POSTs to base_url as given (full URL incl. /v1/completions); supports generate_until, loglikelihood (payload echo=true, logprobs=1, max_tokens=1)",
+    "source": "lm_eval/models/openai_completions.py:15-25,53-61; lm_eval/models/api_models.py:422-423; README.md:346"
+   },
+   "local-chat-completions": {
+    "value": "POSTs to base_url (full URL incl. /v1/chat/completions); generate_until only; loglikelihood raises NotImplementedError; tokenizer_backend None and tokenized_requests False by default; batch_size forced to 1",
+    "source": "lm_eval/models/openai_completions.py:107-129,183-186; README.md:347"
+   }
+  },
+  "model_args": {
+   "base_url": {
+    "default": null,
+    "source": "lm_eval/models/api_models.py:111"
+   },
+   "model": {
+    "default": null,
+    "source": "lm_eval/models/api_models.py:109"
+   },
+   "tokenizer": {
+    "default": null,
+    "rule": "defaults to model name",
+    "source": "lm_eval/models/api_models.py:112; docs/API_guide.md:42-44"
+   },
+   "tokenizer_backend": {
+    "default": "huggingface (local-completions), None (local-chat-completions)",
+    "values": [
+     "tiktoken",
+     "huggingface",
+     "None",
+     "none"
+    ],
+    "source": "lm_eval/models/api_models.py:116-118; lm_eval/models/openai_completions.py:20,112"
+   },
+   "num_concurrent": {
+    "default": 1,
+    "source": "lm_eval/models/api_models.py:121"
+   },
+   "max_retries": {
+    "default": 3,
+    "source": "lm_eval/models/api_models.py:122"
+   },
+   "max_gen_toks": {
+    "default": 256,
+    "source": "lm_eval/models/api_models.py:123"
+   },
+   "batch_size": {
+    "default": 1,
+    "source": "lm_eval/models/api_models.py:124"
+   },
+   "max_length": {
+    "default": 2048,
+    "source": "lm_eval/models/api_models.py:126"
+   },
+   "tokenized_requests": {
+    "default": "True (local-completions), False (local-chat-completions)",
+    "meaning": "send token ids instead of text; loglikelihood needs a tokenizer to compute context length either way",
+    "source": "lm_eval/models/api_models.py:113-115,130; docs/API_guide.md:55-60"
+   },
+   "verify_certificate": {
+    "default": true,
+    "source": "lm_eval/models/api_models.py:134"
+   },
+   "timeout": {
+    "default": 300,
+    "note": "docs/API_guide.md:51-53 says 30; code says 300",
+    "source": "lm_eval/models/api_models.py:137"
+   },
+   "seed": {
+    "default": 1234,
+    "source": "lm_eval/models/api_models.py:125"
+   }
+  },
+  "auth": {
+   "value": "Authorization: Bearer $OPENAI_API_KEY (empty string if unset for local-* models)",
+   "source": "lm_eval/models/openai_completions.py:103-104; lm_eval/models/api_models.py:297-299"
+  },
+  "example": {
+   "value": "lm_eval --model local-completions --tasks gsm8k --model_args model=facebook/opt-125m,base_url=http://{yourip}:8000/v1/completions,num_concurrent=1,max_retries=3,tokenized_requests=False,batch_size=16",
+   "source": "README.md:339"
+  },
+  "cli_flags": {
+   "--num_fewshot": "lm_eval/__main__.py:104",
+   "--apply_chat_template": "lm_eval/__main__.py:198",
+   "--fewshot_as_multiturn": "lm_eval/__main__.py:211 (requires --apply_chat_template, :341-343)",
+   "--confirm_run_unsafe_code": "lm_eval/__main__.py:293",
+   "--metadata": "lm_eval/__main__.py:298-301",
+   "--log_samples": "lm_eval/__main__.py:185",
+   "--output_path": "lm_eval/__main__.py:133"
+  },
+  "samples_contents": {
+   "value": "samples_<task>_<date>.jsonl records filtered_resps per request; for multiple_choice tasks these are per-choice loglikelihood results (floats), not an extracted answer",
+   "source": "lm_eval/loggers/evaluation_tracker.py:310; lm_eval/evaluator.py:627-629"
+  }
+ },
+ "unverified": [
+  "Behaviour of vLLM's /v1/completions with echo=true + logprobs for the gate (not checked against a vLLM source tag here)"
+ ]
+}

@@ -31,6 +31,17 @@ MAX_MODEL_LEN = 32768
 LLM_TASKS = ("chat", "reasoning", "vision")
 
 
+def gpu_memory_utilization(tp: int) -> float:
+    """--gpu-memory-utilization the platform renders: 0.90 below 4 GPUs per replica, 0.92 from 4. A deliberate,
+    explicit headroom choice (vLLM v0.35.0's own default is 1.0 with the extensible KV cache on CUDA, else 0.92;
+    docs/SERVING.md). The planner's and the optimiser's KV budget use this same value."""
+    return 0.92 if tp >= 4 else 0.90
+
+
+# KV cache dtype every chart deployment renders (engine.kvCacheDtype); the KV maths use it too.
+KV_CACHE_DTYPE = "fp8"
+
+
 def _slug(text: str) -> str:
     return re.sub(r"[^a-z0-9-]+", "-", text.lower()).strip("-")[:50] or "model"
 
@@ -67,8 +78,15 @@ def endpoint_values(*, tier: str, release: str, tenant: str, source: dict, plan:
     v["gpu"] = {"product": GPU_PRODUCT[plan["gpu_type"]], "count": tp}
     v = chart.merge(v, POD_SIZE.get(tp, {}))
     v["engine"] |= {"tensorParallelSize": tp, "pipelineParallelSize": nodes, "maxModelLen": MAX_MODEL_LEN,
-                    "gpuMemoryUtilization": 0.92 if tp >= 4 else 0.90, "maxNumSeqs": 128 if nodes > 1 else 256,
-                    "quantization": "fp8" if prec == "fp8" else "", "kvCacheDtype": "fp8"}
+                    "gpuMemoryUtilization": gpu_memory_utilization(tp), "maxNumSeqs": 128 if nodes > 1 else 256,
+                    "quantization": "fp8" if prec == "fp8" else "", "kvCacheDtype": KV_CACHE_DTYPE}
+    # Engine settings the optimiser recommends (POST /v1/optimiser/apply, PlanIn.engine_settings), validated against the
+    # pinned vLLM release's choices before they get here.
+    eng = plan.get("engine_settings") or {}
+    for key, chart_key in (("max_num_seqs", "maxNumSeqs"), ("max_num_batched_tokens", "maxNumBatchedTokens"),
+                           ("kv_cache_dtype", "kvCacheDtype"), ("max_model_len", "maxModelLen")):
+        if eng.get(key) is not None:
+            v["engine"][chart_key] = eng[key]
     # Every vLLM deployment serves the project's adapters on the same GPUs; the platform loads them at run time.
     v["lora"] |= {"enabled": True, "maxLoras": config.VLLM_MAX_LORAS, "maxLoraRank": config.VLLM_MAX_LORA_RANK,
                   "adapters": adapters, "runtimeUpdates": True}

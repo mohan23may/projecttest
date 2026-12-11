@@ -1,0 +1,649 @@
+{
+  "engine": "sglang",
+  "version": "v1.0.0",
+  "commit": "168f85b3a1d85935da845cef2dd7fdd777329db1",
+  "source": "https://github.com/sgl-project/sglang/tree/v1.0.0",
+  "notes": [
+    "In v1.0.0 server_args.py defines no flags inline: fields live in python/sglang/srt/arg_groups/fields/*.py and are auto-registered as --<field-name-with-dashes> (arg_groups/arg_utils.py:291-293, 301-420); choice lists live in arg_groups/choices.py. Defaults shown as null are resolved at startup by arg_groups/*_hook.py and arg_groups/overrides.py (default_rule)."
+  ],
+  "args": {
+    "max_running_requests": {
+      "flag": "--max-running-requests",
+      "type": "int|null",
+      "default": null,
+      "default_rule": "None -> per DP worker: min(clamp(int(token_capacity/context_len*512), 2048, 4096), token_capacity//2), further capped by the mamba state cache on hybrid models; if set, per-worker value is max(1, N//attn_dp_size) capped at token_capacity//2 (python/sglang/srt/mem_cache/kv_cache_configurator.py:3394-3409). When set below the GPU-tier decode CUDA-graph max_bs, that max_bs is lowered to it (python/sglang/srt/arg_groups/memory_hook.py:186-192).",
+      "source": "python/sglang/srt/arg_groups/fields/schedule.py:31"
+    },
+    "max_total_tokens": {
+      "flag": "--max-total-tokens",
+      "type": "int|null (human_readable_int parser)",
+      "default": null,
+      "default_rule": "None -> computed from the memory profile / --mem-fraction-static (field help text)",
+      "source": "python/sglang/srt/arg_groups/fields/schedule.py:45"
+    },
+    "chunked_prefill_size": {
+      "flag": "--chunked-prefill-size",
+      "type": "int|null",
+      "default": null,
+      "default_rule": "-1 disables chunked prefill. None -> by GPU memory (MiB): <20GiB 2048; <35GiB 4096; <60GiB 4096; <90GiB 8192; <160GiB 8192; else 16384; unknown GPU memory 4096 (python/sglang/srt/arg_groups/memory_hook.py:91-182)",
+      "source": "python/sglang/srt/arg_groups/fields/schedule.py:58"
+    },
+    "max_prefill_tokens": {
+      "flag": "--max-prefill-tokens",
+      "type": "int (human_readable_int parser)",
+      "default": 16384,
+      "source": "python/sglang/srt/arg_groups/fields/schedule.py:77"
+    },
+    "schedule_policy": {
+      "flag": "--schedule-policy",
+      "type": "str",
+      "default": "fcfs",
+      "choices": [
+        "lpm",
+        "random",
+        "fcfs",
+        "dfs-weight",
+        "lof",
+        "priority",
+        "routing-key",
+        "hrrn",
+        "shortest-prefill-first"
+      ],
+      "source": "python/sglang/srt/arg_groups/fields/schedule.py:92"
+    },
+    "schedule_conservativeness": {
+      "flag": "--schedule-conservativeness",
+      "type": "float",
+      "default": 1.0,
+      "source": "python/sglang/srt/arg_groups/fields/schedule.py:149"
+    },
+    "mem_fraction_static": {
+      "flag": "--mem-fraction-static",
+      "type": "float|null",
+      "default": null,
+      "default_rule": "None -> round((gpu_mem - reserved_mem)/gpu_mem, 3), 0.95 if GPU memory unknown. reserved_mem (MiB) = 512 + 1.5*activation_tokens + tp_size*pp_size/8*1024 + CUDA-graph reserve, floored at 10240 when gpu_mem > 60GiB, plus DeepEP a2a reserve, +2048 on XPU. activation_tokens = max(chunked_prefill_size, 2048) (or max(max_prefill_tokens,2048) when chunked prefill is disabled; decode-disagg uses running_requests*draft_tokens). Post-capture KV sizing uses reserved_mem = 1536 + tp*pp/8*1024. VLMs adjusted by adjust_mem_fraction_for_vlm (python/sglang/srt/arg_groups/memory_hook.py:294-356). Defines (weights + KV pool)/GPU memory, not total utilisation (memory_hook.py:62-63).",
+      "source": "python/sglang/srt/arg_groups/fields/schedule.py:27"
+    },
+    "page_size": {
+      "flag": "--page-size",
+      "type": "int|null",
+      "default": null,
+      "default_rule": "None -> 1 (64 on MUSA; 64 on ROCm with SGLANG_AITER_KV_CACHE_LAYOUT=vectorized_5d) (python/sglang/srt/arg_groups/overrides.py:1610-1632); forced to 64 for flashmla/hpc_ops, to 64 unless 32/64 for trtllm_mla/cutedsl_mla, to 64 unless 16/32/64/128 for trtllm_mha (overrides.py:1357-1412)",
+      "source": "python/sglang/srt/arg_groups/fields/schedule.py:153"
+    },
+    "kv_cache_dtype": {
+      "flag": "--kv-cache-dtype",
+      "type": "str",
+      "default": "auto",
+      "choices": [
+        "auto",
+        "fp8_e5m2",
+        "fp8_e4m3",
+        "mxfp8",
+        "bf16",
+        "bfloat16",
+        "nvfp4",
+        "fp4_mx_block16"
+      ],
+      "source": "python/sglang/srt/arg_groups/fields/model.py:203",
+      "choices_source": "python/sglang/srt/arg_groups/choices.py:72-82"
+    },
+    "context_length": {
+      "flag": "--context-length",
+      "type": "int|null (human_readable_int parser)",
+      "default": null,
+      "default_rule": "None -> model config.json value (field help text)",
+      "source": "python/sglang/srt/arg_groups/fields/model.py:109"
+    },
+    "disable_radix_cache": {
+      "flag": "--disable-radix-cache",
+      "type": "bool (store_true)",
+      "default": false,
+      "source": "python/sglang/srt/arg_groups/fields/memory.py:75"
+    },
+    "radix_eviction_policy": {
+      "flag": "--radix-eviction-policy",
+      "type": "str",
+      "default": "lru",
+      "choices": [
+        "lru",
+        "lfu",
+        "slru",
+        "priority",
+        "tlru",
+        "joint_lru",
+        "state_cost"
+      ],
+      "source": "python/sglang/srt/arg_groups/fields/memory.py:25"
+    },
+    "enable_hierarchical_cache": {
+      "flag": "--enable-hierarchical-cache",
+      "aliases": [
+        "--enable-hicache"
+      ],
+      "type": "bool (store_true)",
+      "default": false,
+      "source": "python/sglang/srt/arg_groups/fields/memory.py:109"
+    },
+    "hicache_ratio": {
+      "flag": "--hicache-ratio",
+      "type": "float|null",
+      "default": null,
+      "default_rule": "None -> 2.0 (cache mode) or 1.2 (--hicache-host-memory-mode buffer_only); left unset on decode-disagg servers, resolved later to 1.0 for host_pool retraction backup else 2.0 (python/sglang/srt/arg_groups/hicache_hook.py:134-137)",
+      "source": "python/sglang/srt/arg_groups/fields/memory.py:120"
+    },
+    "hicache_size": {
+      "flag": "--hicache-size",
+      "type": "int (GB)",
+      "default": 0,
+      "default_rule": "0 = unused; >0 overrides --hicache-ratio",
+      "source": "python/sglang/srt/arg_groups/fields/memory.py:124"
+    },
+    "hicache_host_memory_mode": {
+      "flag": "--hicache-host-memory-mode",
+      "type": "str",
+      "default": "cache",
+      "choices": [
+        "cache",
+        "buffer_only"
+      ],
+      "source": "python/sglang/srt/arg_groups/fields/memory.py:113"
+    },
+    "hicache_write_policy": {
+      "flag": "--hicache-write-policy",
+      "type": "str",
+      "default": "write_through",
+      "choices": [
+        "write_back",
+        "write_through",
+        "write_through_selective"
+      ],
+      "source": "python/sglang/srt/arg_groups/fields/memory.py:132"
+    },
+    "hicache_io_backend": {
+      "flag": "--hicache-io-backend",
+      "type": "str",
+      "default": "kernel",
+      "choices": [
+        "direct",
+        "kernel",
+        "kernel_ascend"
+      ],
+      "source": "python/sglang/srt/arg_groups/fields/memory.py:139"
+    },
+    "hicache_mem_layout": {
+      "flag": "--hicache-mem-layout",
+      "type": "str",
+      "default": "page_first",
+      "choices": [
+        "layer_first",
+        "page_first",
+        "page_first_direct",
+        "page_first_kv_split",
+        "layer_first_kv_split",
+        "page_head",
+        "page_unified"
+      ],
+      "source": "python/sglang/srt/arg_groups/fields/memory.py:146"
+    },
+    "hicache_storage_backend": {
+      "flag": "--hicache-storage-backend",
+      "type": "str|null",
+      "default": null,
+      "choices": [
+        "file",
+        "fast_file",
+        "sim",
+        "mooncake",
+        "npu_memcache",
+        "hf3fs",
+        "nixl",
+        "aibrix",
+        "dynamic",
+        "eic",
+        "simm",
+        "mori",
+        "shm",
+        "tensorcast",
+        "seaweedfs"
+      ],
+      "source": "python/sglang/srt/arg_groups/fields/memory.py:161"
+    },
+    "tp_size": {
+      "flag": "--tp-size",
+      "aliases": [
+        "--tensor-parallel-size"
+      ],
+      "type": "int",
+      "default": 1,
+      "source": "python/sglang/srt/arg_groups/fields/parallel.py:49"
+    },
+    "pp_size": {
+      "flag": "--pp-size",
+      "aliases": [
+        "--pipeline-parallel-size"
+      ],
+      "type": "int",
+      "default": 1,
+      "source": "python/sglang/srt/arg_groups/fields/parallel.py:63"
+    },
+    "dp_size": {
+      "flag": "--dp-size",
+      "aliases": [
+        "--data-parallel-size"
+      ],
+      "type": "int",
+      "default": 1,
+      "source": "python/sglang/srt/arg_groups/fields/parallel.py:77"
+    },
+    "attn_dp_size": {
+      "flag": "--attn-dp-size",
+      "aliases": [
+        "--attention-data-parallel-size"
+      ],
+      "type": "int",
+      "default": 1,
+      "default_rule": "Replaces the removed --enable-dp-attention: passing --enable-dp-attention aborts with 'use --attn-dp-size <N> instead of --dp-size <N> --enable-dp-attention' (python/sglang/srt/server_args.py:226-227, 431-439)",
+      "source": "python/sglang/srt/arg_groups/fields/parallel.py:85"
+    },
+    "enable_dp_attention": {
+      "flag": "--enable-dp-attention",
+      "type": "removed",
+      "default": null,
+      "default_rule": "REMOVED in SGLang 1.0; registered only to fail launch. Use --attn-dp-size N. /server_info still reports enable_dp_attention = attn_dp_size > 1 (server_args.py:355)",
+      "source": "python/sglang/srt/server_args.py:226"
+    },
+    "ep_size": {
+      "flag": "--ep-size",
+      "aliases": [
+        "--expert-parallel-size",
+        "--ep"
+      ],
+      "type": "int",
+      "default": 1,
+      "source": "python/sglang/srt/arg_groups/fields/parallel.py:319"
+    },
+    "quantization": {
+      "flag": "--quantization",
+      "type": "str|null",
+      "default": null,
+      "choices": [
+        "awq",
+        "fp8",
+        "mxfp8",
+        "gptq",
+        "gptq_marlin",
+        "awq_marlin",
+        "bitsandbytes",
+        "gguf",
+        "modelopt",
+        "modelopt_fp8",
+        "modelopt_fp4",
+        "nvfp4_online",
+        "modelopt_mixed",
+        "petit_nvfp4",
+        "w8a8_int8",
+        "w8a8_fp8",
+        "moe_wna16",
+        "w4afp8",
+        "mxfp4",
+        "auto-round",
+        "auto-round-int8",
+        "compressed-tensors",
+        "modelslim",
+        "mxfp_w4a8",
+        "quark",
+        "quark_int4fp8_moe",
+        "quark_mxfp4",
+        "mlx_q4",
+        "mlx_q8",
+        "unquant",
+        "humming"
+      ],
+      "source": "python/sglang/srt/arg_groups/fields/model.py:183",
+      "choices_source": "python/sglang/srt/arg_groups/choices.py:35-70"
+    },
+    "speculative_algorithm": {
+      "flag": "--speculative-algorithm",
+      "type": "str|null (no argparse choices; validated by SpeculativeAlgorithm.from_string, case-insensitive)",
+      "default": null,
+      "choices": [
+        "EAGLE",
+        "EAGLE3",
+        "NEXTN",
+        "STANDALONE",
+        "NGRAM",
+        "DFLASH",
+        "DSPARK",
+        "UNO",
+        "FROZEN_KV_MTP"
+      ],
+      "default_rule": "NEXTN is an alias of EAGLE (speculative/spec_registry.py:183, spec_info.py:59-60); NEXTN/EAGLE become FROZEN_KV_MTP for Gemma4 assistant drafts (arg_groups/speculative_hook.py:119-126). Plugins can register more names. LOOKAHEAD does not exist.",
+      "source": "python/sglang/srt/arg_groups/fields/spec.py:32",
+      "choices_source": "python/sglang/srt/speculative/spec_info.py:38-46"
+    },
+    "speculative_draft_model_path": {
+      "flag": "--speculative-draft-model-path",
+      "aliases": [
+        "--speculative-draft-model"
+      ],
+      "type": "str|null",
+      "default": null,
+      "source": "python/sglang/srt/arg_groups/fields/spec.py:37"
+    },
+    "speculative_num_steps": {
+      "flag": "--speculative-num-steps",
+      "type": "int|null",
+      "default": null,
+      "default_rule": "EAGLE family, all three unset: (steps, topk, draft_tokens) = (5,4,8) for LlamaForCausalLM and Grok1; (3,1,4) for STANDALONE, DeepSeek V2/V3/V3.2, GptOss, GLM4-MoE, Bailing, MistralLarge3, MiMoV2 and all other archs; (1,1,2) for ERNIE 5.5 MoE (python/sglang/srt/arg_groups/speculative_hook.py:1354-1369, 1625-1660). NGRAM: num_steps = num_draft_tokens // topk (speculative_hook.py:1519-1525).",
+      "source": "python/sglang/srt/arg_groups/fields/spec.py:59"
+    },
+    "speculative_eagle_topk": {
+      "flag": "--speculative-eagle-topk",
+      "type": "int|null",
+      "default": null,
+      "default_rule": "see speculative_num_steps; NGRAM forces it to --speculative-ngram-max-bfs-breadth (default 10) (speculative_hook.py:1504-1508; fields/spec.py:282-285)",
+      "source": "python/sglang/srt/arg_groups/fields/spec.py:63"
+    },
+    "speculative_num_draft_tokens": {
+      "flag": "--speculative-num-draft-tokens",
+      "type": "int|null",
+      "default": null,
+      "default_rule": "see speculative_num_steps; NGRAM default 12 (speculative_hook.py:1509-1514)",
+      "source": "python/sglang/srt/arg_groups/fields/spec.py:67"
+    },
+    "attention_backend": {
+      "flag": "--attention-backend",
+      "type": "str|null",
+      "default": null,
+      "choices": [
+        "triton",
+        "torch_native",
+        "flex_attention",
+        "dsa",
+        "qsa",
+        "unlimited_ocr_v2",
+        "dsv4",
+        "ernie55",
+        "fa3",
+        "fa4",
+        "flashinfer",
+        "llada2_cfg_flashinfer",
+        "flashmla",
+        "trtllm_mla",
+        "cutedsl_mla",
+        "trtllm_mha",
+        "hpc_ops",
+        "minicpm_flashattn",
+        "minicpm_flashinfer",
+        "aiter",
+        "wave",
+        "intel_amx",
+        "ascend",
+        "intel_xpu"
+      ],
+      "default_rule": "None -> get_default_attn_backend (python/sglang/srt/arg_groups/model_override_base.py:304-361+): MHA: fa3 on Hopper (CUDA>=12.3) without spec or with topk 1; trtllm_mha on SM100 (fa4 if asymmetric KV); aiter on ROCm; torch_native on MPS; else flashinfer if available and no attention sinks, otherwise triton. MLA branch differs (see source). Whisper -> flashinfer. Removed values nsa->dsa, compressed->dsv4, tokenspeed_mla abort with a message (choices.py:115-121).",
+      "source": "python/sglang/srt/arg_groups/fields/exec_.py:225",
+      "choices_source": "python/sglang/srt/arg_groups/choices.py:84-113"
+    },
+    "sampling_backend": {
+      "flag": "--sampling-backend",
+      "type": "str|null",
+      "default": null,
+      "choices": [
+        "flashinfer",
+        "pytorch",
+        "ascend",
+        "intel_xpu"
+      ],
+      "default_rule": "None -> flashinfer if the platform has flashinfer else pytorch (python/sglang/srt/arg_groups/overrides.py:1163-1169); pytorch under deterministic inference (overrides.py:1174-1179). 'token_oracle' added when SGLANG_KV_CANARY_ENABLE_TOKEN_ORACLE is set.",
+      "source": "python/sglang/srt/server_args.py:383",
+      "field_source": "python/sglang/srt/arg_groups/fields/exec_.py:279",
+      "choices_source": "python/sglang/srt/arg_groups/choices.py:193-194"
+    },
+    "disaggregation_mode": {
+      "flag": "--disaggregation-mode",
+      "type": "str (Literal)",
+      "default": "null",
+      "choices": [
+        "null",
+        "prefill",
+        "decode"
+      ],
+      "source": "python/sglang/srt/arg_groups/fields/disagg.py:55"
+    },
+    "disaggregation_transfer_backend": {
+      "flag": "--disaggregation-transfer-backend",
+      "type": "str",
+      "default": "mooncake",
+      "choices": [
+        "mooncake",
+        "nixl",
+        "ascend",
+        "fake",
+        "mori",
+        "mooncake_tcp"
+      ],
+      "source": "python/sglang/srt/arg_groups/fields/disagg.py:65",
+      "choices_source": "python/sglang/srt/arg_groups/choices.py:182-189"
+    },
+    "enable_lora": {
+      "flag": "--enable-lora",
+      "type": "bool|null",
+      "default": null,
+      "default_rule": "set True automatically when --lora-paths is given",
+      "source": "python/sglang/srt/arg_groups/fields/lora.py:58"
+    },
+    "lora_paths": {
+      "flag": "--lora-paths",
+      "type": "list (nargs='*', LoRAPathAction): <PATH> | <NAME>=<PATH> | JSON {lora_name,lora_path,pinned}",
+      "default": null,
+      "source": "python/sglang/srt/arg_groups/fields/lora.py:78"
+    },
+    "max_loras_per_batch": {
+      "flag": "--max-loras-per-batch",
+      "type": "int",
+      "default": 8,
+      "source": "python/sglang/srt/arg_groups/fields/lora.py:90"
+    },
+    "enable_metrics": {
+      "flag": "--enable-metrics",
+      "type": "bool (store_true)",
+      "default": false,
+      "source": "python/sglang/srt/arg_groups/fields/observability.py:72"
+    },
+    "log_requests": {
+      "flag": "--log-requests",
+      "type": "bool (store_true)",
+      "default": false,
+      "source": "python/sglang/srt/arg_groups/fields/observability.py:35"
+    },
+    "dtype": {
+      "flag": "--dtype",
+      "type": "str",
+      "default": "auto",
+      "choices": [
+        "auto",
+        "half",
+        "float16",
+        "bfloat16",
+        "float",
+        "float32"
+      ],
+      "source": "python/sglang/srt/arg_groups/fields/model.py:166"
+    },
+    "model_path": {
+      "flag": "--model-path",
+      "aliases": [
+        "--model"
+      ],
+      "type": "str",
+      "default": null,
+      "default_rule": "required",
+      "source": "python/sglang/srt/arg_groups/fields/model.py:50"
+    },
+    "served_model_name": {
+      "flag": "--served-model-name",
+      "type": "str|null",
+      "default": null,
+      "source": "python/sglang/srt/arg_groups/fields/serving.py:163"
+    },
+    "host": {
+      "flag": "--host",
+      "type": "str",
+      "default": "127.0.0.1",
+      "source": "python/sglang/srt/arg_groups/fields/serving.py:65"
+    },
+    "port": {
+      "flag": "--port",
+      "type": "int",
+      "default": 30000,
+      "source": "python/sglang/srt/arg_groups/fields/serving.py:66"
+    }
+  },
+  "quantization_methods": [
+    "awq",
+    "fp8",
+    "mxfp8",
+    "gptq",
+    "gptq_marlin",
+    "awq_marlin",
+    "bitsandbytes",
+    "gguf",
+    "modelopt",
+    "modelopt_fp8",
+    "modelopt_fp4",
+    "nvfp4_online",
+    "modelopt_mixed",
+    "petit_nvfp4",
+    "w8a8_int8",
+    "w8a8_fp8",
+    "moe_wna16",
+    "w4afp8",
+    "mxfp4",
+    "auto-round",
+    "auto-round-int8",
+    "compressed-tensors",
+    "modelslim",
+    "mxfp_w4a8",
+    "quark",
+    "quark_int4fp8_moe",
+    "quark_mxfp4",
+    "mlx_q4",
+    "mlx_q8",
+    "unquant",
+    "humming"
+  ],
+  "kv_cache_dtypes": [
+    "auto",
+    "fp8_e5m2",
+    "fp8_e4m3",
+    "mxfp8",
+    "bf16",
+    "bfloat16",
+    "nvfp4",
+    "fp4_mx_block16"
+  ],
+  "speculative_algorithms": [
+    "EAGLE",
+    "EAGLE3",
+    "NEXTN",
+    "STANDALONE",
+    "NGRAM",
+    "DFLASH",
+    "DSPARK",
+    "UNO",
+    "FROZEN_KV_MTP"
+  ],
+  "attention_backends": [
+    "triton",
+    "torch_native",
+    "flex_attention",
+    "dsa",
+    "qsa",
+    "unlimited_ocr_v2",
+    "dsv4",
+    "ernie55",
+    "fa3",
+    "fa4",
+    "flashinfer",
+    "llada2_cfg_flashinfer",
+    "flashmla",
+    "trtllm_mla",
+    "cutedsl_mla",
+    "trtllm_mha",
+    "hpc_ops",
+    "minicpm_flashattn",
+    "minicpm_flashinfer",
+    "aiter",
+    "wave",
+    "intel_amx",
+    "ascend",
+    "intel_xpu"
+  ],
+  "sampling_backends": [
+    "flashinfer",
+    "pytorch",
+    "ascend",
+    "intel_xpu"
+  ],
+  "disaggregation_backends": [
+    "mooncake",
+    "nixl",
+    "ascend",
+    "fake",
+    "mori",
+    "mooncake_tcp"
+  ],
+  "metrics": {
+    "cache_hit_rate": "sglang:cache_hit_rate",
+    "cached_tokens_total": "sglang:cached_tokens_total",
+    "token_usage": "sglang:token_usage",
+    "full_token_usage": "sglang:full_token_usage",
+    "swa_token_usage": "sglang:swa_token_usage",
+    "num_used_tokens": "sglang:num_used_tokens",
+    "running_requests": "sglang:num_running_reqs",
+    "queued_requests": "sglang:num_queue_reqs",
+    "ttft_seconds_histogram": "sglang:time_to_first_token_seconds",
+    "inter_token_latency_seconds_histogram": "sglang:inter_token_latency_seconds",
+    "e2e_request_latency_seconds_histogram": "sglang:e2e_request_latency_seconds",
+    "queue_time_seconds_histogram": "sglang:queue_time_seconds",
+    "gen_throughput": "sglang:gen_throughput",
+    "spec_accept_length": "sglang:spec_accept_length",
+    "spec_accept_rate": "sglang:spec_accept_rate",
+    "prompt_tokens_total": "sglang:prompt_tokens_total",
+    "generation_tokens_total": "sglang:generation_tokens_total"
+  },
+  "metrics_source": {
+    "cache_hit_rate": "python/sglang/srt/observability/metrics_collector.py:402",
+    "cached_tokens_total": "python/sglang/srt/observability/metrics_collector.py:2014",
+    "token_usage": "python/sglang/srt/observability/metrics_collector.py:418",
+    "full_token_usage": "python/sglang/srt/observability/metrics_collector.py:424",
+    "swa_token_usage": "python/sglang/srt/observability/metrics_collector.py:436",
+    "num_used_tokens": "python/sglang/srt/observability/metrics_collector.py:452",
+    "running_requests": "python/sglang/srt/observability/metrics_collector.py:378",
+    "queued_requests": "python/sglang/srt/observability/metrics_collector.py:384",
+    "ttft_seconds_histogram": "python/sglang/srt/observability/metrics_collector.py:2120",
+    "inter_token_latency_seconds_histogram": "python/sglang/srt/observability/metrics_collector.py:2130",
+    "e2e_request_latency_seconds_histogram": "python/sglang/srt/observability/metrics_collector.py:2147",
+    "queue_time_seconds_histogram": "python/sglang/srt/observability/metrics_collector.py:886",
+    "gen_throughput": "python/sglang/srt/observability/metrics_collector.py:396",
+    "spec_accept_length": "python/sglang/srt/observability/metrics_collector.py:549",
+    "spec_accept_rate": "python/sglang/srt/observability/metrics_collector.py:555",
+    "prompt_tokens_total": "python/sglang/srt/observability/metrics_collector.py:1935",
+    "generation_tokens_total": "python/sglang/srt/observability/metrics_collector.py:1940"
+  },
+  "metrics_notes": "Histograms expose _bucket/_sum/_count series (e.g. sglang:time_to_first_token_seconds_bucket). Labels include model_name = served_model_name (metrics_collector.py:1887). TTFT histogram adds an is_streaming label (metrics_collector.py:2125).",
+  "radix_cache_match": {
+    "unit": "token (page-granular when page_size > 1)",
+    "rule": "Key is truncated to a multiple of page_size before matching (RadixKey.page_aligned); children are indexed by the first page_size tokens (child_key), and the matched length is rounded down to a multiple of page_size (RadixKey.match_at). With page_size=1 (default on CUDA) matching is per token. For EAGLE the key is a bigram view (one fewer unit).",
+    "source": [
+      "python/sglang/srt/mem_cache/radix_cache.py:148-152",
+      "python/sglang/srt/mem_cache/radix_cache.py:183-221",
+      "python/sglang/srt/mem_cache/radix_cache.py:223-244",
+      "python/sglang/srt/mem_cache/unified_cache/unified_tree_core.py:993-1002",
+      "python/sglang/srt/mem_cache/unified_cache/unified_tree_core.py:1064",
+      "python/sglang/srt/mem_cache/registry.py:85-153 (default cache is UnifiedRadixCache)"
+    ]
+  }
+}

@@ -1,0 +1,760 @@
+{
+  "engine": "tensorrt-llm",
+  "version": "v1.3.0",
+  "commit": "c66df86d8aab46949d25e072edce20a541f7aea6",
+  "source": "https://github.com/NVIDIA/TensorRT-LLM/tree/v1.3.0",
+  "notes": [
+    "Paths are relative to the repo root at the pinned commit.",
+    "v1.3.0 is PyTorch-backend only: TrtLlmArgs, trtllm-build, BuildConfig, MedusaDecodingConfig and LookaheadDecodingConfig are removed (docs/source/release-notes.md:139)."
+  ],
+  "args": {
+    "max_batch_size": {
+      "flag": "max_batch_size",
+      "type": "Optional[int]",
+      "default": 2048,
+      "choices": null,
+      "source": "tensorrt_llm/llmapi/llm_args.py:5056",
+      "cli": {
+        "flag": "--max_batch_size",
+        "default": "LLM-args default (2048)",
+        "source": "tensorrt_llm/commands/serve.py:1062"
+      }
+    },
+    "max_num_tokens": {
+      "flag": "max_num_tokens",
+      "type": "Optional[int]",
+      "default": 8192,
+      "choices": null,
+      "source": "tensorrt_llm/llmapi/llm_args.py:5069",
+      "cli": {
+        "flag": "--max_num_tokens",
+        "default": "LLM-args default (8192)",
+        "source": "tensorrt_llm/commands/serve.py:1068"
+      }
+    },
+    "max_seq_len": {
+      "flag": "max_seq_len",
+      "type": "Optional[int]",
+      "default": null,
+      "choices": null,
+      "source": "tensorrt_llm/llmapi/llm_args.py:5063",
+      "cli": {
+        "flag": "--max_seq_len",
+        "default": null,
+        "source": "tensorrt_llm/commands/serve.py:1075"
+      },
+      "note": "CLI help: if unspecified, deduced from the model config"
+    },
+    "max_input_len": {
+      "flag": "max_input_len",
+      "type": "Optional[int]",
+      "default": 1024,
+      "choices": null,
+      "source": "tensorrt_llm/llmapi/llm_args.py:5060",
+      "note": "no trtllm-serve CLI flag; set via --config YAML"
+    },
+    "max_beam_width": {
+      "flag": "max_beam_width",
+      "type": "Optional[int]",
+      "default": 1,
+      "choices": null,
+      "source": "tensorrt_llm/llmapi/llm_args.py:5066",
+      "cli": {
+        "flag": "--max_beam_width",
+        "source": "tensorrt_llm/commands/serve.py:1057"
+      }
+    },
+    "enable_chunked_prefill": {
+      "flag": "enable_chunked_prefill",
+      "type": "bool",
+      "default": false,
+      "choices": null,
+      "source": "tensorrt_llm/llmapi/llm_args.py:4994",
+      "cli": {
+        "flag": "--enable_chunked_prefill",
+        "type": "flag",
+        "default": false,
+        "source": "tensorrt_llm/commands/serve.py:1229"
+      }
+    },
+    "scheduler_config.capacity_scheduler_policy": {
+      "flag": "scheduler_config.capacity_scheduler_policy",
+      "type": "CapacitySchedulerPolicy",
+      "default": "GUARANTEED_NO_EVICT",
+      "choices": [
+        "MAX_UTILIZATION",
+        "GUARANTEED_NO_EVICT",
+        "STATIC_BATCH"
+      ],
+      "source": "tensorrt_llm/llmapi/llm_args.py:3725",
+      "note": "enum at tensorrt_llm/llmapi/llm_args.py:3667; no CLI flag (serve sets scheduler_config=None, tensorrt_llm/commands/serve.py:307), use --config YAML"
+    },
+    "scheduler_config.context_chunking_policy": {
+      "flag": "scheduler_config.context_chunking_policy",
+      "type": "Optional[ContextChunkingPolicy]",
+      "default": null,
+      "choices": [
+        "FIRST_COME_FIRST_SERVED",
+        "EQUAL_PROGRESS",
+        "FORCE_CHUNK"
+      ],
+      "source": "tensorrt_llm/llmapi/llm_args.py:3729",
+      "note": "enum at tensorrt_llm/llmapi/llm_args.py:3677"
+    },
+    "scheduler_config.waiting_queue_policy": {
+      "flag": "scheduler_config.waiting_queue_policy",
+      "type": "WaitingQueuePolicy",
+      "default": "fcfs",
+      "choices": [
+        "fcfs",
+        "priority"
+      ],
+      "source": "tensorrt_llm/llmapi/llm_args.py:3738",
+      "note": "enum at tensorrt_llm/llmapi/llm_args.py:3687"
+    },
+    "scheduler_config.dynamic_batch_config": {
+      "flag": "scheduler_config.dynamic_batch_config",
+      "type": "Optional[DynamicBatchConfig]",
+      "default": null,
+      "choices": null,
+      "source": "tensorrt_llm/llmapi/llm_args.py:3732",
+      "note": "description: TensorRT backend only, cannot be used with PyTorch backend"
+    },
+    "kv_cache_config.free_gpu_memory_fraction": {
+      "flag": "kv_cache_config.free_gpu_memory_fraction",
+      "type": "Optional[float] (0..1)",
+      "default": 0.9,
+      "choices": null,
+      "source": "tensorrt_llm/llmapi/llm_args.py:4174",
+      "cli": {
+        "flag": "--free_gpu_memory_fraction / --kv_cache_free_gpu_memory_fraction",
+        "default": 0.9,
+        "source": "tensorrt_llm/commands/serve.py:1121"
+      },
+      "note": "fraction of free GPU memory after weights/buffers; min() with max_tokens if both set"
+    },
+    "kv_cache_config.enable_block_reuse": {
+      "flag": "kv_cache_config.enable_block_reuse",
+      "type": "bool",
+      "default": true,
+      "choices": null,
+      "source": "tensorrt_llm/llmapi/llm_args.py:4152",
+      "note": "prefix (block) reuse; no CLI flag"
+    },
+    "kv_cache_config.enable_partial_reuse": {
+      "flag": "kv_cache_config.enable_partial_reuse",
+      "type": "bool",
+      "default": true,
+      "choices": null,
+      "source": "tensorrt_llm/llmapi/llm_args.py:4224"
+    },
+    "kv_cache_config.copy_on_partial_reuse": {
+      "flag": "kv_cache_config.copy_on_partial_reuse",
+      "type": "bool",
+      "default": true,
+      "choices": null,
+      "source": "tensorrt_llm/llmapi/llm_args.py:4228"
+    },
+    "kv_cache_config.max_tokens": {
+      "flag": "kv_cache_config.max_tokens",
+      "type": "Optional[int]",
+      "default": null,
+      "choices": null,
+      "source": "tensorrt_llm/llmapi/llm_args.py:4156"
+    },
+    "kv_cache_config.max_gpu_total_bytes": {
+      "flag": "kv_cache_config.max_gpu_total_bytes",
+      "type": "NonNegativeInt",
+      "default": 0,
+      "choices": null,
+      "source": "tensorrt_llm/llmapi/llm_args.py:4235"
+    },
+    "kv_cache_config.host_cache_size": {
+      "flag": "kv_cache_config.host_cache_size",
+      "type": "Optional[int] (bytes)",
+      "default": null,
+      "choices": null,
+      "source": "tensorrt_llm/llmapi/llm_args.py:4181",
+      "note": "host (secondary) offload pool; blocks_in_secondary_pool = host_cache_size // bytes_per_token // tokens_per_block (tensorrt_llm/_torch/pyexecutor/resource_manager.py:1680-1683)"
+    },
+    "kv_cache_config.disk_cache_size": {
+      "flag": "kv_cache_config.disk_cache_size",
+      "type": "Optional[NonNegativeInt] (bytes)",
+      "default": null,
+      "choices": null,
+      "source": "tensorrt_llm/llmapi/llm_args.py:4186",
+      "note": "KV cache manager v2 only"
+    },
+    "kv_cache_config.secondary_offload_min_priority": {
+      "flag": "kv_cache_config.secondary_offload_min_priority",
+      "type": "Optional[int]",
+      "default": null,
+      "choices": null,
+      "source": "tensorrt_llm/llmapi/llm_args.py:4201"
+    },
+    "kv_cache_config.dtype": {
+      "flag": "kv_cache_config.dtype",
+      "type": "str",
+      "default": "auto",
+      "choices": [
+        "auto",
+        "float16",
+        "bfloat16",
+        "float32",
+        "fp8",
+        "fp8_ds_mla",
+        "nvfp4"
+      ],
+      "source": "tensorrt_llm/llmapi/llm_args.py:4251",
+      "cli": {
+        "flag": "--kv_cache_dtype",
+        "choices": [
+          "auto",
+          "fp8",
+          "nvfp4"
+        ],
+        "default": "auto",
+        "source": "tensorrt_llm/commands/serve.py:1128"
+      },
+      "note": "choices from telemetry categorical; fp8/fp8_ds_mla -> kv_cache_quant_algo FP8, nvfp4 -> NVFP4 (tensorrt_llm/llmapi/llm_args.py:6906)"
+    },
+    "kv_cache_config.tokens_per_block": {
+      "flag": "kv_cache_config.tokens_per_block",
+      "type": "int",
+      "default": 32,
+      "choices": null,
+      "source": "tensorrt_llm/llmapi/llm_args.py:4289"
+    },
+    "kv_cache_config.max_attention_window": {
+      "flag": "kv_cache_config.max_attention_window",
+      "type": "Optional[List[int]]",
+      "default": null,
+      "choices": null,
+      "source": "tensorrt_llm/llmapi/llm_args.py:4161",
+      "note": "repeated across layers if shorter than num layers"
+    },
+    "tensor_parallel_size": {
+      "flag": "tensor_parallel_size",
+      "type": "int",
+      "default": 1,
+      "choices": null,
+      "source": "tensorrt_llm/llmapi/llm_args.py:4905",
+      "cli": {
+        "flag": "--tensor_parallel_size / --tp_size",
+        "default": 1,
+        "source": "tensorrt_llm/commands/serve.py:1082"
+      }
+    },
+    "pipeline_parallel_size": {
+      "flag": "pipeline_parallel_size",
+      "type": "int",
+      "default": 1,
+      "choices": null,
+      "source": "tensorrt_llm/llmapi/llm_args.py:4933",
+      "cli": {
+        "flag": "--pipeline_parallel_size / --pp_size",
+        "default": 1,
+        "source": "tensorrt_llm/commands/serve.py:1088"
+      }
+    },
+    "context_parallel_size": {
+      "flag": "context_parallel_size",
+      "type": "int",
+      "default": 1,
+      "choices": null,
+      "source": "tensorrt_llm/llmapi/llm_args.py:4936",
+      "cli": {
+        "flag": "--context_parallel_size / --cp_size",
+        "default": 1,
+        "source": "tensorrt_llm/commands/serve.py:1094"
+      },
+      "note": "cp_config.cp_type choices ULYSSES, RING, HELIX (tensorrt_llm/mapping.py:25)"
+    },
+    "moe_expert_parallel_size": {
+      "flag": "moe_expert_parallel_size",
+      "type": "Optional[int]",
+      "default": null,
+      "choices": null,
+      "source": "tensorrt_llm/llmapi/llm_args.py:4954",
+      "cli": {
+        "flag": "--moe_expert_parallel_size / --ep_size",
+        "default": null,
+        "source": "tensorrt_llm/commands/serve.py:1100"
+      }
+    },
+    "moe_tensor_parallel_size": {
+      "flag": "moe_tensor_parallel_size",
+      "type": "Optional[int]",
+      "default": null,
+      "choices": null,
+      "source": "tensorrt_llm/llmapi/llm_args.py:4950"
+    },
+    "enable_attention_dp": {
+      "flag": "enable_attention_dp",
+      "type": "bool",
+      "default": false,
+      "choices": null,
+      "source": "tensorrt_llm/llmapi/llm_args.py:4958",
+      "cli": {
+        "flag": "--enable_attention_dp",
+        "type": "flag",
+        "source": "tensorrt_llm/commands/serve.py:1234"
+      }
+    },
+    "gpus_per_node": {
+      "flag": "gpus_per_node",
+      "type": "Optional[int]",
+      "default": null,
+      "choices": null,
+      "source": "tensorrt_llm/llmapi/llm_args.py:4939",
+      "cli": {
+        "flag": "--gpus_per_node",
+        "source": "tensorrt_llm/commands/serve.py:1114"
+      }
+    },
+    "attn_backend": {
+      "flag": "attn_backend",
+      "type": "str",
+      "default": "TRTLLM",
+      "choices": [
+        "VANILLA",
+        "TRTLLM",
+        "FLASHINFER"
+      ],
+      "source": "tensorrt_llm/llmapi/llm_args.py:5763",
+      "note": "dispatch tensorrt_llm/_torch/attention/backends/utils.py:33-57; unknown values or FLASHINFER without flashinfer installed fall back to TRTLLM; no CLI flag"
+    },
+    "cuda_graph_config": {
+      "flag": "cuda_graph_config",
+      "type": "Optional[CudaGraphConfig]",
+      "default": "CudaGraphConfig() (enabled)",
+      "choices": null,
+      "source": "tensorrt_llm/llmapi/llm_args.py:5609",
+      "note": "fields batch_sizes (None), max_batch_size (0), enable_padding (False) at tensorrt_llm/llmapi/llm_args.py:167-175; if neither batch_sizes nor max_batch_size set, max_batch_size 128 is used"
+    },
+    "disable_overlap_scheduler": {
+      "flag": "disable_overlap_scheduler",
+      "type": "bool",
+      "default": false,
+      "choices": null,
+      "source": "tensorrt_llm/llmapi/llm_args.py:5670"
+    },
+    "speculative_config": {
+      "flag": "speculative_config",
+      "type": "Optional[SpeculativeConfig] (discriminator decoding_type)",
+      "default": null,
+      "choices": null,
+      "source": "tensorrt_llm/llmapi/llm_args.py:5053",
+      "note": "union at tensorrt_llm/llmapi/llm_args.py:3832"
+    },
+    "cache_transceiver_config": {
+      "flag": "cache_transceiver_config",
+      "type": "Optional[CacheTransceiverConfig]",
+      "default": null,
+      "choices": null,
+      "source": "tensorrt_llm/llmapi/llm_args.py:5034"
+    },
+    "cache_transceiver_config.backend": {
+      "flag": "cache_transceiver_config.backend",
+      "type": "Optional[Literal]",
+      "default": null,
+      "choices": [
+        "DEFAULT",
+        "UCX",
+        "NIXL",
+        "MOONCAKE",
+        "MPI"
+      ],
+      "source": "tensorrt_llm/llmapi/llm_args.py:4621",
+      "note": "env-var selectors by priority TRTLLM_USE_NIXL_KVCACHE, TRTLLM_USE_UCX_KVCACHE, TRTLLM_USE_MOONCAKE_KVCACHE, TRTLLM_USE_MPI_KVCACHE (tensorrt_llm/llmapi/llm_args.py:4607)"
+    },
+    "cache_transceiver_config.transceiver_runtime": {
+      "flag": "cache_transceiver_config.transceiver_runtime",
+      "type": "Optional[Literal]",
+      "default": "auto",
+      "choices": [
+        "CPP",
+        "PYTHON",
+        "auto"
+      ],
+      "source": "tensorrt_llm/llmapi/llm_args.py:4627"
+    },
+    "cache_transceiver_config.max_tokens_in_buffer": {
+      "flag": "cache_transceiver_config.max_tokens_in_buffer",
+      "type": "Optional[int]",
+      "default": null,
+      "choices": null,
+      "source": "tensorrt_llm/llmapi/llm_args.py:4642"
+    },
+    "cache_transceiver_config.kv_transfer_timeout_ms": {
+      "flag": "cache_transceiver_config.kv_transfer_timeout_ms",
+      "type": "Optional[PositiveInt]",
+      "default": 60000,
+      "choices": null,
+      "source": "tensorrt_llm/llmapi/llm_args.py:4646"
+    },
+    "enable_iter_perf_stats": {
+      "flag": "enable_iter_perf_stats",
+      "type": "bool",
+      "default": false,
+      "choices": null,
+      "source": "tensorrt_llm/llmapi/llm_args.py:5848",
+      "note": "must be true for /metrics iteration stats"
+    },
+    "iter_stats_max_iterations": {
+      "flag": "iter_stats_max_iterations",
+      "type": "Optional[int] (>=-1)",
+      "default": null,
+      "choices": null,
+      "source": "tensorrt_llm/llmapi/llm_args.py:5010"
+    },
+    "return_perf_metrics": {
+      "flag": "return_perf_metrics",
+      "type": "bool",
+      "default": false,
+      "choices": null,
+      "source": "tensorrt_llm/llmapi/llm_args.py:5145",
+      "note": "when true, trtllm-serve mounts /prometheus/metrics (tensorrt_llm/serve/openai_server.py:1479)"
+    },
+    "backend": {
+      "flag": "backend",
+      "type": "Literal['pytorch']",
+      "default": "pytorch",
+      "choices": [
+        "pytorch"
+      ],
+      "source": "tensorrt_llm/llmapi/llm_args.py:6158",
+      "cli": {
+        "flag": "--backend",
+        "choices": [
+          "pytorch"
+        ],
+        "source": "tensorrt_llm/commands/serve.py:1030"
+      },
+      "note": "TensorRT engine backend removed (docs/source/release-notes.md:139, :212); LlmArgs = TorchLlmArgs (llm_args.py:7149)"
+    },
+    "extra_llm_api_options": {
+      "flag": "--config / --extra_llm_api_options",
+      "type": "path to YAML",
+      "default": null,
+      "choices": null,
+      "source": "tensorrt_llm/commands/serve.py:1176",
+      "note": "YAML of any LLM-API arg; explicit CLI flags take precedence"
+    }
+  },
+  "quant_algos": [
+    "W8A16",
+    "W4A16",
+    "W4A16_AWQ",
+    "W4A8_AWQ",
+    "W8A16_GPTQ",
+    "W4A16_GPTQ",
+    "W8A8_SQ_PER_CHANNEL",
+    "W8A8_SQ_PER_TENSOR_PLUGIN",
+    "W8A8_SQ_PER_CHANNEL_PER_TOKEN_PLUGIN",
+    "W8A8_SQ_PER_CHANNEL_PER_TENSOR_PLUGIN",
+    "W8A8_SQ_PER_TENSOR_PER_TOKEN_PLUGIN",
+    "W4A8_QSERVE_PER_GROUP",
+    "W4A8_QSERVE_PER_CHANNEL",
+    "FP8",
+    "FP8_PER_CHANNEL_PER_TOKEN",
+    "FP8_BLOCK_SCALES",
+    "INT8",
+    "MIXED_PRECISION",
+    "NVFP4",
+    "W4A8_NVFP4_FP8",
+    "W4A8_MXFP4_FP8",
+    "W4A8_MXFP4_MXFP8",
+    "W4A16_MXFP4",
+    "MXFP8",
+    "W4A16_NVFP4",
+    "NVFP4_AWQ",
+    "NVFP4_ARC",
+    "NO_QUANT"
+  ],
+  "quant_algos_source": "tensorrt_llm/quantization/mode.py:23-51 (QuantAlgo, strenum auto -> value == name); QUANT_ALGO_LIST excludes INT8 for weights (mode.py:54); fields quant_config.quant_algo / kv_cache_quant_algo at tensorrt_llm/models/modeling_utils.py:129,133",
+  "kv_cache_quant_algos": [
+    "FP8",
+    "INT8",
+    "NVFP4"
+  ],
+  "kv_cache_quant_algos_source": "tensorrt_llm/quantization/mode.py:55 (KV_CACHE_QUANT_ALGO_LIST); PyTorch byte formula handles FP8, NVFP4, and fp16/bf16 only (resource_manager.py:1595-1609)",
+  "speculative_modes": [
+    {
+      "decoding_type": "Eagle3",
+      "class": "Eagle3DecodingConfig",
+      "source": "tensorrt_llm/llmapi/llm_args.py:2516",
+      "key_fields": {
+        "max_draft_len": null,
+        "max_total_draft_tokens": null,
+        "speculative_model": null,
+        "use_dynamic_tree": false,
+        "dynamic_tree_max_topK": null,
+        "eagle3_layers_to_capture": "None -> {1, num_layers//2-1, num_layers-4}",
+        "sa_config": null
+      },
+      "runtime_mode": "EAGLE3_ONE_MODEL"
+    },
+    {
+      "decoding_type": "Eagle",
+      "class": "EagleDecodingConfig",
+      "source": "tensorrt_llm/llmapi/llm_args.py:2388",
+      "note": "on PyTorch converted to Eagle3 with a warning (tensorrt_llm/llmapi/llm_args.py:6428-6439)"
+    },
+    {
+      "decoding_type": "MTP",
+      "class": "MTPDecodingConfig",
+      "source": "tensorrt_llm/llmapi/llm_args.py:2744",
+      "key_fields": {
+        "max_draft_len": null,
+        "use_relaxed_acceptance_for_thinking": false,
+        "relaxed_topk": 1,
+        "relaxed_delta": 0.0,
+        "use_mtp_vanilla": false,
+        "use_dynamic_tree": false,
+        "num_nextn_predict_layers": "auto-populated"
+      },
+      "runtime_mode": "MTP / MTP_EAGLE_ONE_MODEL"
+    },
+    {
+      "decoding_type": "NGram",
+      "class": "NGramDecodingConfig",
+      "source": "tensorrt_llm/llmapi/llm_args.py:2628",
+      "key_fields": {
+        "max_draft_len": "required > 0",
+        "max_matching_ngram_size": 2,
+        "is_keep_all": true,
+        "is_use_oldest": true,
+        "is_public_pool": true
+      },
+      "runtime_mode": "NGRAM"
+    },
+    {
+      "decoding_type": "Draft_Target",
+      "class": "DraftTargetDecodingConfig",
+      "source": "tensorrt_llm/llmapi/llm_args.py:2721",
+      "key_fields": {
+        "max_draft_len": "required > 0",
+        "speculative_model": "required"
+      },
+      "runtime_mode": "DRAFT_TARGET_ONE_MODEL"
+    },
+    {
+      "decoding_type": "SA",
+      "class": "SADecodingConfig",
+      "source": "tensorrt_llm/llmapi/llm_args.py:2661",
+      "note": "suffix automaton drafter"
+    },
+    {
+      "decoding_type": "PARD",
+      "class": "PARDDecodingConfig",
+      "source": "tensorrt_llm/llmapi/llm_args.py:2894"
+    },
+    {
+      "decoding_type": "DFlash",
+      "class": "DFlashDecodingConfig",
+      "source": "tensorrt_llm/llmapi/llm_args.py:2947"
+    },
+    {
+      "decoding_type": "DSpark",
+      "class": "DSparkDecodingConfig",
+      "source": "tensorrt_llm/llmapi/llm_args.py:3062"
+    },
+    {
+      "decoding_type": "User_Provided",
+      "class": "UserProvidedDecodingConfig",
+      "source": "tensorrt_llm/llmapi/llm_args.py:2607"
+    },
+    {
+      "decoding_type": "SaveState",
+      "class": "SaveHiddenStatesDecodingConfig",
+      "source": "tensorrt_llm/llmapi/llm_args.py:2537",
+      "note": "saves hidden states, not a speedup"
+    },
+    {
+      "decoding_type": "AUTO",
+      "class": "AutoDecodingConfig",
+      "source": "tensorrt_llm/llmapi/llm_args.py:3216",
+      "note": "auto-selects a draft-model-free method"
+    }
+  ],
+  "speculative_modes_common_fields_source": "tensorrt_llm/llmapi/llm_args.py:2000 (DecodingBaseConfig: max_draft_len, max_total_draft_tokens, speculative_model, max_concurrency, draft_len_schedule, acceptance_rate_threshold, use_rejection_sampling ...)",
+  "speculative_modes_removed": {
+    "Medusa": "MedusaDecodingConfig removed (docs/source/release-notes.md:139)",
+    "Lookahead": "LookaheadDecodingConfig removed (docs/source/release-notes.md:139)",
+    "ReDrafter": "no config class in SpeculativeConfig union (llm_args.py:3832); only legacy enum EXPLICIT_DRAFT_TOKENS remains in tensorrt_llm/models/modeling_utils.py:87"
+  },
+  "speculative_runtime_enum_source": "tensorrt_llm/_torch/speculative/interface.py:308",
+  "capacity_scheduler_policies": [
+    "MAX_UTILIZATION",
+    "GUARANTEED_NO_EVICT",
+    "STATIC_BATCH"
+  ],
+  "capacity_scheduler_policies_default": "GUARANTEED_NO_EVICT",
+  "capacity_scheduler_policies_source": "tensorrt_llm/llmapi/llm_args.py:3667",
+  "context_chunking_policies": [
+    "FIRST_COME_FIRST_SERVED",
+    "EQUAL_PROGRESS",
+    "FORCE_CHUNK"
+  ],
+  "attention_backends": [
+    "TRTLLM",
+    "FLASHINFER",
+    "VANILLA"
+  ],
+  "attention_backends_source": "tensorrt_llm/_torch/attention/backends/utils.py:33-57; default TRTLLM at llm_args.py:5763",
+  "moe_backends": [
+    "AUTO",
+    "CUTLASS",
+    "CUTEDSL",
+    "CUTEDSL_FC12",
+    "TRTLLM",
+    "DEEPGEMM",
+    "DENSEGEMM",
+    "VANILLA",
+    "TRITON",
+    "MARLIN",
+    "MEGAMOE_DEEPGEMM",
+    "MEGAMOE_CUTEDSL"
+  ],
+  "moe_backends_source": "tensorrt_llm/llmapi/llm_args.py:1652",
+  "disaggregated": {
+    "launch": "trtllm-serve disaggregated -c/--config <yaml> (tensorrt_llm/commands/serve.py:1949); per-worker trtllm-serve --server_role CONTEXT|GENERATION (serve.py:1205)",
+    "config_class": "DisaggServerConfig tensorrt_llm/llmapi/disagg_utils.py:131 (hostname 'localhost', port 8000, ctx_router_config, gen_router_config, conditional_disagg_config, max_retries 1, schedule_style 'context_first'|'generation_first')",
+    "yaml_sections": [
+      "context_servers",
+      "generation_servers"
+    ],
+    "yaml_sections_source": "tensorrt_llm/llmapi/disagg_utils.py:246-304 (extract_disagg_cfg)",
+    "server_entry": "CtxGenServerConfig type 'ctx'|'gen', hostname, port, instance_num_ranks=1, other_args (disagg_utils.py:89)",
+    "router_types": [
+      "round_robin",
+      "load_balancing",
+      "kv_cache_aware"
+    ],
+    "router_default": "round_robin",
+    "router_source": "tensorrt_llm/serve/router.py:2003-2008",
+    "conditional_disagg": "ConditionalDisaggConfig.max_local_prefill_length=0 (disagg_utils.py:105)",
+    "cache_transceiver_backends": [
+      "DEFAULT",
+      "UCX",
+      "NIXL",
+      "MOONCAKE",
+      "MPI"
+    ],
+    "cache_transceiver_source": "tensorrt_llm/llmapi/llm_args.py:4621"
+  },
+  "metrics": {
+    "json_endpoint": {
+      "path": "/metrics",
+      "source": "tensorrt_llm/serve/openai_server.py:1371",
+      "handler": "get_iteration_stats (openai_server.py:1823)",
+      "requires": "enable_iter_perf_stats: true, else returns []",
+      "note": "returns iteration stats accumulated since previous call"
+    },
+    "iteration_stats_keys": {
+      "top_level": [
+        "numActiveRequests",
+        "numQueuedRequests",
+        "numCompletedRequests",
+        "maxNumActiveRequests",
+        "iterLatencyMS",
+        "gpuMemUsage",
+        "cpuMemUsage",
+        "pinnedMemUsage",
+        "maxBatchSizeStatic",
+        "maxBatchSizeRuntime",
+        "maxNumTokensRuntime"
+      ],
+      "kvCacheStats": [
+        "maxNumBlocks",
+        "freeNumBlocks",
+        "usedNumBlocks",
+        "tokensPerBlock",
+        "reusedBlocks",
+        "missedBlocks",
+        "cacheHitRate"
+      ],
+      "inflightBatchingStats": [
+        "numContextRequests",
+        "numGenRequests",
+        "numPausedRequests",
+        "numScheduledRequests",
+        "numCtxTokens",
+        "avgNumDecodedTokensPerIter"
+      ],
+      "specDecodingStats": [
+        "numDraftTokens",
+        "numAcceptedTokens",
+        "acceptanceLength",
+        "draftOverhead"
+      ],
+      "source": "tensorrt_llm/metrics/collector.py:720-870"
+    },
+    "prometheus_endpoint": {
+      "path": "/prometheus/metrics",
+      "source": "tensorrt_llm/serve/openai_server.py:1479-1500",
+      "requires": "return_perf_metrics: true",
+      "prefix": "trtllm_"
+    },
+    "prometheus_names": {
+      "kv_cache": [
+        "trtllm_kv_cache_hit_rate",
+        "trtllm_kv_cache_reused_blocks",
+        "trtllm_kv_cache_missed_blocks",
+        "trtllm_kv_cache_utilization",
+        "trtllm_kv_cache_max_blocks",
+        "trtllm_kv_cache_free_blocks",
+        "trtllm_kv_cache_used_blocks",
+        "trtllm_kv_cache_tokens_per_block",
+        "trtllm_kv_cache_host_utilization",
+        "trtllm_kv_cache_iter_reuse_rate",
+        "trtllm_kv_cache_onboard_bytes_total",
+        "trtllm_kv_cache_offload_bytes_total"
+      ],
+      "load": [
+        "trtllm_num_requests_running",
+        "trtllm_num_requests_waiting",
+        "trtllm_num_requests_completed_total",
+        "trtllm_max_num_active_requests",
+        "trtllm_num_context_requests",
+        "trtllm_num_generation_requests",
+        "trtllm_num_paused_requests",
+        "trtllm_num_scheduled_requests",
+        "trtllm_iteration_latency_seconds"
+      ],
+      "latency": [
+        "trtllm_time_to_first_token_seconds",
+        "trtllm_time_per_output_token_seconds",
+        "trtllm_e2e_request_latency_seconds",
+        "trtllm_request_queue_time_seconds",
+        "trtllm_request_prefill_time_seconds",
+        "trtllm_request_decode_time_seconds"
+      ],
+      "spec_decode": [
+        "trtllm_spec_decode_num_draft_tokens_total",
+        "trtllm_spec_decode_num_accepted_tokens_total",
+        "trtllm_spec_decode_acceptance_length"
+      ],
+      "source": "tensorrt_llm/metrics/collector.py:141-420",
+      "derived": "kv_cache_utilization = usedNumBlocks / maxNumBlocks (collector.py:798-801); num_requests_running <- numActiveRequests, num_requests_waiting <- numQueuedRequests (collector.py:739-744)"
+    }
+  },
+  "kv_bytes_formula": {
+    "text": "Non-MLA: head_dim = (config.head_dim or hidden_size // num_attention_heads) * num_key_value_heads // tp_size (tp_size=1 when enable_attention_dp), kv_factor=2. MLA: head_dim = kv_lora_rank + qk_rope_head_dim, kv_factor=1. elems_per_token = kv_factor * num_attention_layers(this PP rank) * head_dim. bytes_per_token = elems*1 for FP8 KV; ceil(elems/2) + ceil(elems/16) for NVFP4 KV (fp8 scale per 16); elems*2 for fp16/bf16. bytes_per_block = bytes_per_token * tokens_per_block (default 32). Capacity: max_tokens = free_gpu_memory_fraction (default 0.9) * free_mem_after_load / bytes_per_token, min'd with kv_cache_config.max_tokens if set, all-reduced MIN across ranks; primary blocks = max_tokens // tokens_per_block; secondary (host) blocks = (host_cache_size // bytes_per_token) // tokens_per_block.",
+    "source": "tensorrt_llm/_torch/pyexecutor/resource_manager.py:1562-1610 (KVCacheManager.get_cache_size_per_token), :1612-1633 (get_cache_bytes_per_token), :1635-1683 (calculate_max_num_blocks)"
+  },
+  "platform_mapping": {
+    "repo_files": [
+      "api/app/products/deploy/nim_catalogue.py",
+      "api/app/products/deploy/manifests.py",
+      "docs/research-nvidia-inference.md"
+    ],
+    "observations": [
+      "manifests.py nim_objects writes NIMCache spec.source.ngc.model.engine: vllm unconditionally (manifests.py:150) and sets only precision and tensorParallelism; no qosProfile or profile selection",
+      "nim_catalogue.py keeps only profile_id, tested_gpu_devices, precision, tp from the NIM Metadata API (nim_catalogue.py:110-111); llm_engine/pp/feat_lora/latency-throughput are dropped",
+      "docs/research-nvidia-inference.md:29 marks the 1.x 'tensorrt_llm-<gpu>-<prec>-tp<N>-pp<M>-throughput|latency' name format UNVERIFIED and :37 says TRT-LLM profiles in NIM 2.x are unconfirmed (2.x is vLLM-only per :34)"
+    ],
+    "latency_vs_throughput": "TensorRT-LLM v1.3.0 has no 'latency' or 'throughput' mode setting. Those labels belong to NIM profiles. The engine knobs behind them are max_batch_size, max_num_tokens, tp vs enable_attention_dp/ep, cuda_graph_config, speculative_config and the capacity scheduler policy"
+  }
+}

@@ -29,6 +29,18 @@ class OnboardingTools(Protocol):
     def evaluate(self, baseline_uri: str, candidate_uri: str, scheme: str) -> dict: ...
 
 
+def recipe_for(scheme: str, artifact_uri: str) -> dict:
+    """The exact llm-compressor recipe a quantisation choice runs (app/products/optimiser/quantize.py): fp8 ->
+    FP8_DYNAMIC, int8 -> W8A8 (SmoothQuant + GPTQ), int4 -> W4A16 (GPTQ). The real job runs it on the GPU staging
+    cluster; the mock only records it."""
+    if scheme == "none":
+        return {"preset_scheme": None, "recipe": None}
+    from ..optimiser import quantize
+    r = quantize.recipe(quantize.ONBOARDING[scheme], artifact_uri)
+    return {"preset_scheme": r["scheme"], "recipe": r["recipe"], "llm_compressor_version": quantize.LLM_COMPRESSOR,
+            "example": r["example"]["path"]}
+
+
 class MockOnboardingTools:
     def __init__(self) -> None:
         self.calls: list[tuple] = []
@@ -36,8 +48,9 @@ class MockOnboardingTools:
     def quantise(self, artifact_uri, scheme):
         self.calls.append(("quantise", artifact_uri, scheme))
         uri = artifact_uri if scheme == "none" else f"{artifact_uri.rstrip('/')}-{scheme}"
-        return {"artifact_uri": uri, "scheme": scheme, "tool": "llm-compressor (mock)",
-                "size_ratio": {"none": 1.0, "fp8": 0.5, "int8": 0.5, "int4": 0.27}[scheme]}
+        out = {"artifact_uri": uri, "scheme": scheme, "tool": "llm-compressor (mock)",
+               "size_ratio": {"none": 1.0, "fp8": 0.5, "int8": 0.5, "int4": 0.27}[scheme]}
+        return out | recipe_for(scheme, artifact_uri)
 
     def benchmark(self, artifact_uri, gpu_type):
         self.calls.append(("benchmark", artifact_uri, gpu_type))

@@ -1,0 +1,437 @@
+{
+ "schema": "optimiser facts: inference gateway routing (GIE InferencePool, llm-d EPP plugins, LMCache)",
+ "sources": [
+  {
+   "repo": "kubernetes-sigs/gateway-api-inference-extension",
+   "tag": "v1.0.0",
+   "commit": "ffea26329a16922bb3b2cf37a383417c511227d5",
+   "url": "https://github.com/kubernetes-sigs/gateway-api-inference-extension/tree/v1.0.0"
+  },
+  {
+   "repo": "kubernetes-sigs/gateway-api-inference-extension",
+   "tag": "v1.6.2",
+   "commit": "50872e0605d89e73a50d0dd6d4137d80440f623d",
+   "url": "https://github.com/kubernetes-sigs/gateway-api-inference-extension/tree/v1.6.2"
+  },
+  {
+   "repo": "llm-d/llm-d-inference-scheduler",
+   "tag": "v0.3.0",
+   "commit": "18890197903e05f546cb15dcca78df443f853692",
+   "url": "https://github.com/llm-d/llm-d-inference-scheduler/tree/v0.3.0"
+  },
+  {
+   "repo": "llm-d/llm-d-inference-scheduler (now module github.com/llm-d/llm-d-router; both repo names resolve to the same tag)",
+   "tag": "v1.1.0",
+   "commit": "16d145f3078621f2ed4a7b795259be4692c58505",
+   "url": "https://github.com/llm-d/llm-d-router/tree/v1.1.0"
+  },
+  {
+   "repo": "LMCache/LMCache",
+   "tag": "v0.5.9",
+   "commit": "1f3b3a4732d912fb91d93828f83f2e374a234671",
+   "url": "https://github.com/LMCache/LMCache/tree/v0.5.9"
+  },
+  {
+   "repo": "LMCache/LMCache_inprocess",
+   "tag": "v0.1.0rc3",
+   "commit": "15b228deff8a22293526505581c29d7ccc4e4725",
+   "url": "https://github.com/LMCache/LMCache_inprocess/tree/v0.1.0rc3"
+  }
+ ],
+ "versions": {
+  "platform_pins": {
+   "value": "GIE CRDs v1.0.0; EPP image llm-d-inference-scheduler:v0.3.0, which itself depends on GIE v1.0.0",
+   "source": "deploy/tests/crd-sources.txt:16-17; deploy/components/inference-reference/manifests/inference-pool.yaml:115; llm-d v0.3.0 go.mod:24"
+  },
+  "latest": {
+   "value": "GIE v1.6.2; llm-d-inference-scheduler v1.1.0 (depends on GIE v1.6.2)",
+   "source": "git ls-remote; llm-d v1.1.0 go.mod:64"
+  },
+  "gie_v1_6_split": {
+   "value": "At GIE v1.6.2 the EPP, InferenceObjective and InferenceModelRewrite APIs moved to llm-d/llm-d-router; GIE keeps InferencePool, the lightweight EPP and conformance tests",
+   "source": "GIE v1.6.2 README.md:16-23"
+  }
+ },
+ "inference_pool": {
+  "group_version": {
+   "value": "inference.networking.k8s.io/v1, kind InferencePool",
+   "source": "GIE v1.0.0 api/v1/zz_generated.register.go:31,34"
+  },
+  "v1.0.0": {
+   "selector": {
+    "value": "LabelSelector with matchLabels only (required, 1-64 entries); no matchExpressions",
+    "source": "GIE v1.0.0 api/v1/inferencepool_types.go:70; api/v1/shared_types.go:134-143"
+   },
+   "targetPorts": {
+    "value": "[]Port{number}; MinItems 1, MaxItems 1",
+    "source": "GIE v1.0.0 api/v1/inferencepool_types.go:75-79,89-94"
+   },
+   "endpointPickerRef": {
+    "value": "required; fields group (default ''), kind (default Service), name, port{number} (required when kind is Service), failureMode",
+    "source": "GIE v1.0.0 api/v1/inferencepool_types.go:85,99-144"
+   },
+   "failureMode": {
+    "values": [
+     "FailOpen",
+     "FailClose"
+    ],
+    "default": "FailClose",
+    "source": "GIE v1.0.0 api/v1/inferencepool_types.go:140-159"
+   }
+  },
+  "v1.6.2_changes": {
+   "targetPorts": {
+    "value": "MaxItems 8, unique numbers; each port is a distinct endpoint podIP:port",
+    "source": "GIE v1.6.2 api/v1/inferencepool_types.go:77-81"
+   },
+   "appProtocol": {
+    "value": "new field; http (default) or kubernetes.io/h2c",
+    "source": "GIE v1.6.2 api/v1/inferencepool_types.go:84-94"
+   },
+   "endpointPickerRef": {
+    "value": "now optional (pointer)",
+    "source": "GIE v1.6.2 api/v1/inferencepool_types.go:100"
+   },
+   "failureMode": {
+    "default": "FailClose",
+    "source": "GIE v1.6.2 api/v1/inferencepool_types.go:172-173,179"
+   }
+  }
+ },
+ "inference_objective": {
+  "v1.0.0": {
+   "group_version": "inference.networking.x-k8s.io/v1alpha2",
+   "kind": "InferenceObjective",
+   "fields": {
+    "priority": "*int, optional; higher served first; unset treated as 0; negatives allowed",
+    "poolRef": "required {group default inference.networking.k8s.io, kind default InferencePool, name}"
+   },
+   "no_criticality": "no criticality field in v1.0.0 APIs (grep)",
+   "request_header": "x-gateway-inference-objective",
+   "shedding": "only requests with priority < 0 are sheddable; priority >= 0 bypasses the saturation check",
+   "source": "GIE v1.0.0 apix/v1alpha2/zz_generated.register.go:31,34; apix/v1alpha2/inferenceobjective_types.go:32,58-99; pkg/epp/metadata/consts.go:31-32; pkg/epp/requestcontrol/director.go:166-180"
+  },
+  "llm-d v1.1.0": {
+   "group_version": "llm-d.ai/v1 (also llm-d.ai/v1alpha2)",
+   "fields": {
+    "priority": "*int32",
+    "poolRefs": "[]PoolObjectReference, 1-16",
+    "poolSelector": "metav1.LabelSelector"
+   },
+   "source": "llm-d v1.1.0 apix/v1/zz_generated.register.go:15,18; apix/v1/inferenceobjective_types.go:56-91; apix/v1alpha2/zz_generated.register.go:15,18"
+  },
+  "InferenceModel": {
+   "value": "not present at GIE v1.0.0 (replaced by InferenceObjective)",
+   "source": "grep 'type InferenceModel struct' GIE v1.0.0 (no match)"
+  }
+ },
+ "epp_config": {
+  "v1.0.0": {
+   "apiVersion_kind": {
+    "value": "inference.networking.x-k8s.io/v1alpha1, EndpointPickerConfig",
+    "source": "GIE v1.0.0 apix/config/v1alpha1/zz_generated.register.go:31; config/charts/inferencepool/templates/epp-config.yaml:8-9"
+   },
+   "fields": {
+    "value": {
+     "plugins": "[]{name (optional, defaults to type), type (required), parameters (raw JSON)}",
+     "schedulingProfiles": "[]{name, plugins: []{pluginRef, weight *int}}"
+    },
+    "source": "GIE v1.0.0 apix/config/v1alpha1/endpointpickerconfig_types.go:29-111"
+   },
+   "strict_decoding": {
+    "value": "top-level config decoded strictly (unknown fields rejected); plugin parameters use json.Unmarshal (unknown keys ignored)",
+    "source": "GIE v1.0.0 pkg/epp/config/loader/configloader.go:79; pkg/epp/scheduling/framework/plugins/multi/prefix/plugin.go:139-142"
+   },
+   "defaults": {
+    "value": "default profile named 'default' with all plugins if none given; single-profile-handler added if no profile handler; scorer weight default 1; max-score-picker added to profiles without a picker",
+    "source": "GIE v1.0.0 pkg/epp/config/loader/defaults.go:30,55-120"
+   },
+   "no_config": {
+    "value": "without --config-file/--config-text the GIE runner has no scheduler config and fails to start ('scheduler config must be set either by config api or through code')",
+    "source": "GIE v1.0.0 cmd/epp/runner/runner.go:243-247,313-316"
+   },
+   "chart_default_config": {
+    "value": "plugins queue-scorer, kv-cache-utilization-scorer, prefix-cache-scorer; profile 'default' referencing all three (weights unset -> 1)",
+    "source": "GIE v1.0.0 config/charts/inferencepool/templates/epp-config.yaml:7-19"
+   },
+   "flags": {
+    "value": {
+     "--pool-name": "required",
+     "--pool-namespace": "default",
+     "--pool-group": "inference.networking.k8s.io",
+     "--grpc-port": 9002,
+     "--grpc-health-port": 9003,
+     "--metrics-port": 9090,
+     "--secure-serving": true,
+     "--config-file": "",
+     "--config-text": ""
+    },
+    "source": "GIE v1.0.0 cmd/epp/runner/runner.go:77-101; pkg/epp/server/runserver.go:69-85"
+   },
+   "in_tree_plugins": {
+    "value": {
+     "prefix-cache-scorer": {
+      "params": {
+       "hashBlockSize": 64,
+       "maxPrefixBlocksToMatch": 256,
+       "lruCapacityPerServer": 31250
+      },
+      "source": "pkg/epp/scheduling/framework/plugins/multi/prefix/plugin.go:40,46,55,57,66-75,132-137"
+     },
+     "queue-scorer": {
+      "params": {},
+      "source": "pkg/epp/scheduling/framework/plugins/scorer/queue.go:30"
+     },
+     "kv-cache-utilization-scorer": {
+      "params": {},
+      "source": "pkg/epp/scheduling/framework/plugins/scorer/kvcache_utilization.go:29"
+     },
+     "lora-affinity-scorer": {
+      "params": {},
+      "source": "pkg/epp/scheduling/framework/plugins/scorer/lora_affinity.go:29"
+     },
+     "single-profile-handler": {
+      "source": "pkg/epp/scheduling/framework/plugins/profile/single_profile_handler.go:31"
+     },
+     "max-score-picker": {
+      "params": {
+       "maxNumOfEndpoints": 1
+      },
+      "source": "pkg/epp/scheduling/framework/plugins/picker/max_score_picker.go:36; pkg/epp/scheduling/framework/plugins/picker/common.go:20,25"
+     },
+     "random-picker": {
+      "source": "pkg/epp/scheduling/framework/plugins/picker/random_picker.go:35"
+     },
+     "weighted-random-picker": {
+      "source": "pkg/epp/scheduling/framework/plugins/picker/weighted_random_picker.go:38"
+     },
+     "header-based-testing-filter": {
+      "note": "conformance tests only",
+      "source": "pkg/epp/scheduling/framework/plugins/test/filter/request_header_based_filter.go:32"
+     }
+    },
+    "registered_at": "GIE v1.0.0 cmd/epp/runner/runner.go:300-311 (called from :331)"
+   },
+   "prefix_cache_scorer_mode": {
+    "value": "no 'mode' parameter exists on prefix-cache-scorer at GIE v1.0.0 / llm-d v0.3.0, nor at llm-d v1.1.0",
+    "source": "GIE v1.0.0 pkg/epp/scheduling/framework/plugins/multi/prefix/plugin.go:66-75; llm-d v1.1.0 pkg/epp/framework/plugins/scheduling/scorer/prefix/plugin.go:37-45"
+   }
+  },
+  "llm-d v1.1.0": {
+   "apiVersion": {
+    "value": "llm-d.ai/v1 (and llm-d.ai/v1alpha1, converted to v1)",
+    "source": "llm-d v1.1.0 apix/config/v1/zz_generated.register.go:15,18; apix/config/v1alpha1/zz_generated.register.go:15,18; pkg/epp/config/loader/conversion.go:28-31"
+   },
+   "fields": {
+    "value": [
+     "featureGates",
+     "plugins",
+     "schedulingProfiles (weight *float64)",
+     "dataLayer",
+     "flowControl",
+     "requestHandler",
+     "metrics"
+    ],
+    "source": "llm-d v1.1.0 apix/config/v1/endpointpickerconfig_types.go:41-71,168"
+   },
+   "strict_plugin_params": {
+    "value": "plugin parameters decoded with DisallowUnknownFields",
+    "source": "llm-d v1.1.0 pkg/epp/framework/interface/plugin/registry.go:38-47"
+   },
+   "prefix-cache-scorer": {
+    "params": {
+     "prefixMatchInfoProducerName": "",
+     "matchLengthWeight": 0.0,
+     "matchLengthScaleTokens": 8192
+    },
+    "note": "hashBlockSize/maxPrefixBlocksToMatch/lruCapacityPerServer moved to approx-prefix-cache-producer (blockSizeTokens, maxPrefixBlocksToMatch (deprecated), maxPrefixTokensToMatch, lruCapacityPerServer, autoTune ...)",
+    "source": "llm-d v1.1.0 pkg/epp/framework/plugins/scheduling/scorer/prefix/plugin.go:37-45,63-77; pkg/epp/framework/plugins/requesthandling/dataproducer/approximateprefix/types.go:206-248; pkg/epp/framework/plugins/requesthandling/dataproducer/approximateprefix/constants/constants.go:22"
+   }
+  }
+ },
+ "llm_d_plugins": {
+  "v0.3.0": {
+   "registration": {
+    "value": "cmd/epp/main.go calls plugins.RegisterAllPlugins() then the GIE v1.0.0 runner, so GIE in-tree plugins (above) plus these are available",
+    "source": "llm-d v0.3.0 cmd/epp/main.go:37-40; pkg/plugins/register.go:12-23"
+   },
+   "plugins": {
+    "by-label": {
+     "params": {
+      "label": "string",
+      "validValues": "[]string",
+      "allowsNoLabel": "bool"
+     },
+     "source": "llm-d v0.3.0 pkg/plugins/filter/by_label.go:15,19-21"
+    },
+    "by-label-selector": {
+     "params": "metav1.LabelSelector (matchLabels/matchExpressions)",
+     "source": "llm-d v0.3.0 pkg/plugins/filter/by_label_selector.go:18,26"
+    },
+    "decode-filter": {
+     "source": "llm-d v0.3.0 pkg/plugins/filter/pd_role.go:20"
+    },
+    "prefill-filter": {
+     "source": "llm-d v0.3.0 pkg/plugins/filter/pd_role.go:22"
+    },
+    "prefill-header-handler": {
+     "params": {
+      "prefillProfile": "prefill"
+     },
+     "source": "llm-d v0.3.0 pkg/plugins/pre-request/pd_prerequest.go:18,22,26"
+    },
+    "pd-profile-handler": {
+     "params": {
+      "threshold": 0,
+      "decodeProfile": "decode",
+      "prefillProfile": "prefill",
+      "prefixPluginName": "prefix-cache-scorer",
+      "hashBlockSize": 64
+     },
+     "source": "llm-d v0.3.0 pkg/plugins/profile/pd_profile_handler.go:20-32,41-45"
+    },
+    "precise-prefix-cache-scorer": {
+     "params": {
+      "indexerConfig": "kvcache.Config",
+      "kvEventsConfig": "kvevents.Config"
+     },
+     "source": "llm-d v0.3.0 pkg/plugins/scorer/precise_prefix_cache.go:20,28,32"
+    },
+    "load-aware-scorer": {
+     "params": {
+      "threshold": 128
+     },
+     "source": "llm-d v0.3.0 pkg/plugins/scorer/load_aware.go:17,20,24"
+    },
+    "session-affinity-scorer": {
+     "params": {},
+     "source": "llm-d v0.3.0 pkg/plugins/scorer/session_affinity.go:19"
+    },
+    "active-request-scorer": {
+     "params": {
+      "requestTimeout": "2m (duration string)"
+     },
+     "source": "llm-d v0.3.0 pkg/plugins/scorer/active_request.go:22,26,36"
+    }
+   },
+   "not_present": {
+    "value": [
+     "no-hit-lru-scorer"
+    ],
+    "source": "llm-d v0.3.0 pkg/ grep for Type constants (no match)"
+   }
+  },
+  "v1.1.0": {
+   "present": {
+    "prefix-cache-scorer": "pkg/epp/framework/plugins/scheduling/scorer/prefix/plugin.go:63",
+    "kv-cache-utilization-scorer": "pkg/epp/framework/plugins/scheduling/scorer/kvcacheutilization/kvcache_utilization.go:31",
+    "queue-scorer": "pkg/epp/framework/plugins/scheduling/scorer/queuedepth/queue.go:32",
+    "load-aware-scorer": "pkg/epp/framework/plugins/scheduling/scorer/loadaware/load_aware.go:33",
+    "session-affinity-scorer": "pkg/epp/framework/plugins/scheduling/scorer/sessionaffinity/session_affinity.go:33",
+    "active-request-scorer": "pkg/epp/framework/plugins/scheduling/scorer/activerequest/active_request.go:34",
+    "no-hit-lru-scorer": "pkg/epp/framework/plugins/scheduling/scorer/nohitlru/no_hit_lru.go:38 (params prefixPluginType, prefixPluginName, lruSize default 1024, prefixMatchInfoProducerName: :41,53-61)",
+    "max-score-picker": "pkg/epp/framework/plugins/scheduling/picker/maxscore/picker.go:42",
+    "single-profile-handler": "pkg/epp/framework/plugins/scheduling/profilehandler/single/single_profile_handler.go:31",
+    "decode-filter / prefill-filter / encode-filter": "pkg/epp/framework/plugins/scheduling/filter/bylabel/role_filter.go:29-33",
+    "label-selector-filter": "pkg/epp/framework/plugins/scheduling/filter/bylabel/selector.go:33",
+    "disagg-profile-handler": "pkg/epp/framework/plugins/scheduling/profilehandler/disagg/disagg_profile_handler.go:50",
+    "precise-prefix-cache-producer": "pkg/epp/framework/plugins/requesthandling/dataproducer/preciseprefixcache/producer.go:54",
+    "approx-prefix-cache-producer": "pkg/epp/framework/plugins/requesthandling/dataproducer/approximateprefix/constants/constants.go:22"
+   },
+   "removed_names": {
+    "value": [
+     "pd-profile-handler",
+     "by-label",
+     "by-label-selector",
+     "precise-prefix-cache-scorer",
+     "prefill-header-handler"
+    ],
+    "source": "llm-d v1.1.0 grep of *.go/*.yaml/*.md (no match)"
+   }
+  }
+ },
+ "platform_manifest_check_v0.3.0": {
+  "file": "deploy/components/inference-reference/manifests/inference-pool.yaml",
+  "result": {
+   "value": "valid at llm-d v0.3.0 / GIE v1.0.0: every plugin type exists (single-profile-handler, prefix-cache-scorer, kv-cache-utilization-scorer, queue-scorer, max-score-picker), prefix-cache-scorer params hashBlockSize 64 / maxPrefixBlocksToMatch 256 / lruCapacityPerServer 31250 are exactly the defaults, every pluginRef resolves, InferencePool v1 and InferenceObjective v1alpha2 fields and EPP flags exist",
+   "source": "deploy/components/inference-reference/manifests/inference-pool.yaml:5-60,116-123"
+  },
+  "notes": [
+   {
+    "value": "InferenceObjective priority 0 is the unset value and is never shed (only priority < 0 is sheddable at v1.0.0); the comment saying these requests 'are shed after lower-priority ones' overstates it",
+    "source": "deploy/components/inference-reference/manifests/inference-pool.yaml:22,28; GIE v1.0.0 pkg/epp/requestcontrol/director.go:169-172"
+   },
+   {
+    "value": "at llm-d v1.1.0 this config would not load: apiVersion inference.networking.x-k8s.io/v1alpha1 is replaced by llm-d.ai/v1alpha1|v1, and the prefix-cache-scorer params are rejected by the strict decoder",
+    "source": "deploy/components/inference-reference/manifests/inference-pool.yaml:39,44-47; llm-d v1.1.0 apix/config/v1alpha1/zz_generated.register.go:15; pkg/epp/framework/interface/plugin/registry.go:47"
+   }
+  ]
+ },
+ "lmcache": {
+  "latest_stable": {
+   "value": "v0.5.9",
+   "source": "git ls-remote https://github.com/LMCache/LMCache (highest vX.Y.Z tag)"
+  },
+  "v0.5.9_connector": {
+   "value": "main LMCache ships only the multiprocess connector LMCacheMPConnector (kv_connector_module_path lmcache.integration.vllm.lmcache_mp_connector); LMCacheConnectorV1 and the in-process YAML keys are not in the v0.5.9 tree; the legacy in-process engine moved to LMCache/LMCache_inprocess",
+   "source": "LMCache v0.5.9 lmcache/integration/vllm/lmcache_mp_connector.py:592; docs/source/getting_started/quickstart.rst:20-27; docs/source/getting_started/compatibility.rst:44-47"
+  },
+  "mp_server_chunk_size": {
+   "default": 256,
+   "source": "LMCache v0.5.9 lmcache/v1/multiprocess/config.py:52"
+  },
+  "inprocess": {
+   "connector": {
+    "value": "vLLM kv_connector 'LMCacheConnectorV1' imports lmcache.integration.vllm.vllm_v1_adapter, which the lmcache_inprocess wheel re-exports (implementation LMCacheConnectorV1Impl)",
+    "source": "LMCache_inprocess v0.1.0rc3 README.md:8-11; lmcache/integration/vllm/vllm_v1_adapter.py; lmcache/inprocess/integration/vllm/vllm_v1_adapter.py:450"
+   },
+   "install": {
+    "value": "pip install 'lmcache>=0.5.9.dev0' then lmcache_inprocess",
+    "source": "LMCache_inprocess v0.1.0rc3 README.md:22-25"
+   },
+   "config_keys": {
+    "chunk_size": {
+     "type": "int",
+     "default": 256
+    },
+    "local_cpu": {
+     "type": "bool",
+     "default": true
+    },
+    "max_local_cpu_size": {
+     "type": "float (GB)",
+     "default": 5.0
+    },
+    "local_disk": {
+     "type": "Optional[str]",
+     "default": null
+    },
+    "max_local_disk_size": {
+     "type": "float",
+     "default": 0.0
+    },
+    "remote_url": {
+     "type": "Optional[str]",
+     "default": null
+    },
+    "remote_serde": {
+     "type": "Optional[str]",
+     "default": "naive"
+    },
+    "source": "LMCache_inprocess v0.1.0rc3 lmcache/inprocess/v1/config.py:88-119"
+   },
+   "config_loading": {
+    "value": "YAML via LMCACHE_CONFIG_FILE, or env vars LMCACHE_<KEY upper-case>",
+    "source": "LMCache_inprocess v0.1.0rc3 lmcache/inprocess/v1/config.py:982,1073; lmcache/inprocess/v1/config_base.py:224"
+   },
+   "stability": {
+    "value": "only release-candidate tags exist (v0.1.0rc1-rc3); no stable tag",
+    "source": "git ls-remote https://github.com/LMCache/LMCache_inprocess"
+   }
+  }
+ },
+ "unverified": [
+  "Whether vLLM's bundled LMCacheConnectorV1 works with LMCache 0.5.9 without lmcache_inprocess (vLLM source not inspected here)",
+  "Gateway (Envoy Gateway) extension-manager behaviour for InferencePool"
+ ]
+}

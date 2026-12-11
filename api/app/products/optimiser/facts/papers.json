@@ -1,0 +1,319 @@
+{
+  "retrieved": "2026-12-11",
+  "page_numbering": "PDF page index (1-based) of the arXiv PDF as downloaded",
+  "papers": [
+    {
+      "id": "2309.06180",
+      "title": "Efficient Memory Management for Large Language Model Serving with PagedAttention",
+      "claim": "2-4x throughput vs FasterTransformer and Orca at the same latency",
+      "status": "VERIFIED",
+      "quote": "Our evaluations show that vLLM improves the throughput of popular LLMs by 2-4× with the same level of latency compared to the state-of-the-art systems, such as FasterTransformer and Orca.",
+      "page": 1,
+      "url": "https://arxiv.org/pdf/2309.06180"
+    },
+    {
+      "id": "2309.06180",
+      "title": "Efficient Memory Management for Large Language Model Serving with PagedAttention",
+      "claim": "Existing systems use only 20.4%-38.2% of KV cache memory for token states",
+      "status": "VERIFIED",
+      "quote": "Indeed, our profiling results in Fig. 2 show that only 20.4% - 38.2% of the KV cache memory is used to store the actual token states in the existing systems.",
+      "page": 2,
+      "url": "https://arxiv.org/pdf/2309.06180"
+    },
+    {
+      "id": "2309.06180",
+      "title": "Efficient Memory Management for Large Language Model Serving with PagedAttention",
+      "claim": "Near-zero KV waste (<4%)",
+      "status": "VERIFIED",
+      "quote": "vLLM, an LLM serving system that achieves (1) near-zero waste in KV cache memory ... [Figure 2 bar: vLLM 96.3% token states]",
+      "page": 1,
+      "url": "https://arxiv.org/pdf/2309.06180",
+      "note": "No sentence states '<4%'; Figure 2 (p2) shows vLLM using 96.3% of KV memory for token states, i.e. 3.7% waste."
+    },
+    {
+      "id": "2211.10438",
+      "title": "SmoothQuant: Accurate and Efficient Post-Training Quantization for Large Language Models",
+      "claim": "Up to 1.56x speedup and 2x memory reduction",
+      "status": "VERIFIED",
+      "quote": "We demonstrate up to 1.56× speedup and 2× memory reduction for LLMs with negligible loss in accuracy.",
+      "page": 1,
+      "url": "https://arxiv.org/pdf/2211.10438"
+    },
+    {
+      "id": "2211.10438",
+      "title": "SmoothQuant: Accurate and Efficient Post-Training Quantization for Large Language Models",
+      "claim": "Migration strength alpha default 0.5",
+      "status": "VERIFIED",
+      "quote": "The migration strength α = 0.5 is a general sweet spot for all the OPT and BLOOM models, and α = 0.75 for GLM-130B since its activations are more difficult to quantize",
+      "page": 5,
+      "url": "https://arxiv.org/pdf/2211.10438",
+      "note": "0.5 is the sweet spot for OPT/BLOOM, not a universal default: GLM-130B uses 0.75 and the paper's Llama-2/Mistral/Mixtral/Falcon table (p7) lists α 0.6-0.9, found by grid search."
+    },
+    {
+      "id": "2306.00978",
+      "title": "AWQ: Activation-aware Weight Quantization for On-Device LLM Compression and Acceleration",
+      "claim": "Protecting 1% of salient weights",
+      "status": "VERIFIED",
+      "quote": "Protecting only 1% salient weights can greatly reduce quantization error.",
+      "page": 1,
+      "url": "https://arxiv.org/pdf/2306.00978",
+      "note": "Section 3 also gives 0.1%-1% (p2)."
+    },
+    {
+      "id": "2306.00978",
+      "title": "AWQ: Activation-aware Weight Quantization for On-Device LLM Compression and Acceleration",
+      "claim": "Group size 128 typical",
+      "status": "VERIFIED",
+      "quote": "We used a group size of 128 throughout the work, except otherwise specified.",
+      "page": 7,
+      "url": "https://arxiv.org/pdf/2306.00978"
+    },
+    {
+      "id": "2306.00978",
+      "title": "AWQ: Activation-aware Weight Quantization for On-Device LLM Compression and Acceleration",
+      "claim": "~3x speedup over FP16 with TinyChat",
+      "status": "VERIFIED",
+      "quote": "With kernel fusion and platform-aware weight packing, TinyChat offers more than 3× speedup over the Huggingface FP16 implementation on both desktop and mobile GPUs.",
+      "page": 1,
+      "url": "https://arxiv.org/pdf/2306.00978",
+      "note": "p2: 'we consistently observe a 3.2-3.3× average speedup compared to the FP16 implementation by Huggingface'."
+    },
+    {
+      "id": "2210.17323",
+      "title": "GPTQ: Accurate Post-Training Quantization for Generative Pre-trained Transformers",
+      "claim": "175B in about 4 GPU hours at 3-4 bits",
+      "status": "VERIFIED",
+      "quote": "Specifically, GPTQ can quantize GPT models with 175 billion parameters in approximately four GPU hours, reducing the bitwidth down to 3 or 4 bits per weight, with negligible accuracy degradation relative to the uncompressed baseline.",
+      "page": 1,
+      "url": "https://arxiv.org/pdf/2210.17323"
+    },
+    {
+      "id": "2210.17323",
+      "title": "GPTQ: Accurate Post-Training Quantization for Generative Pre-trained Transformers",
+      "claim": "Speedups 3.25x A100 / 4.5x A6000",
+      "status": "VERIFIED",
+      "quote": "We show experimentally that these improvements can be leveraged for end-to-end inference speedups over FP16, of around 3.25x when using high-end GPUs (NVIDIA A100) and 4.5x when using more cost-effective ones (NVIDIA A6000).",
+      "page": 1,
+      "url": "https://arxiv.org/pdf/2210.17323",
+      "note": "Measured on 3-bit OPT-175B (Table 6, p8: 3.24x / 4.53x), batch 1, comparing 1 A100 vs 5 A100s and 2 A6000 vs 8 A6000."
+    },
+    {
+      "id": "2411.02355",
+      "title": "\"Give Me BF16 or Give Me Death\"? Accuracy-Performance Trade-Offs in LLM Quantization",
+      "claim": "FP8 W8A8 essentially lossless",
+      "status": "VERIFIED",
+      "quote": "W8A8-FP quantization is essentially lossless, preserving the uncompressed model's accuracy across all benchmarks, often within the evaluation's margin of error.",
+      "page": 2,
+      "url": "https://arxiv.org/pdf/2411.02355"
+    },
+    {
+      "id": "2411.02355",
+      "title": "\"Give Me BF16 or Give Me Death\"? Accuracy-Performance Trade-Offs in LLM Quantization",
+      "claim": "INT8 W8A8 1-3% degradation",
+      "status": "VERIFIED",
+      "quote": "W8A8-INT quantization exhibits only a modest accuracy degradation of 1–3% per task on average, far lower than the 10%+ drops reported in prior work",
+      "page": 2,
+      "url": "https://arxiv.org/pdf/2411.02355"
+    },
+    {
+      "id": "2411.02355",
+      "title": "\"Give Me BF16 or Give Me Death\"? Accuracy-Performance Trade-Offs in LLM Quantization",
+      "claim": "INT4 W4A16 competitive",
+      "status": "VERIFIED",
+      "quote": "(3) INT4 weightonly (W4A16-INT) is more competitive than expected, rivaling 8-bit quantization.",
+      "page": 1,
+      "url": "https://arxiv.org/pdf/2411.02355"
+    },
+    {
+      "id": "2411.02355",
+      "title": "\"Give Me BF16 or Give Me Death\"? Accuracy-Performance Trade-Offs in LLM Quantization",
+      "claim": "Lowest recovery figures",
+      "status": "VERIFIED",
+      "quote": "The lowest task recovery occurs on TruthfulQA, reaching 96.88% for W4A16-INT at 8B and ∼98.5% for larger models (see Appendix Table 10).",
+      "page": 5,
+      "url": "https://arxiv.org/pdf/2411.02355",
+      "note": "Same page, Leaderboard V2: 'we observe the lowest per-task recovery for 8-bit FP quantization at 98.44% on BBH (70B) and for 8-bit INT at 97.8% on MMLU-Pro (405B). Notably, W4A16-INT models demonstrate superior recovery over W8A8-INT, with a minimum accuracy retention of 98% for the 8B model on IFEval.' Averages (V1): 8-bit 99.75%, W4A16 99.36%."
+    },
+    {
+      "id": "2411.02355",
+      "title": "\"Give Me BF16 or Give Me Death\"? Accuracy-Performance Trade-Offs in LLM Quantization",
+      "claim": "Deployment: W4A16 for synchronous/low batch, W8A8 for asynchronous continuous batching",
+      "status": "VERIFIED",
+      "quote": "Our analysis provides clear deployment recommendations: W4A16 is the most cost-efficient for synchronous setups, while W8A8 dominates in asynchronous continuous batching.",
+      "page": 1,
+      "url": "https://arxiv.org/pdf/2411.02355",
+      "note": "The paper says 'synchronous' (one query at a time), not 'low batch'; p9 adds W4A16 remains more efficient at low latency in async mode."
+    },
+    {
+      "id": "2305.13245",
+      "title": "GQA: Training Generalized Multi-Query Transformer Models from Multi-Head Checkpoints",
+      "claim": "Uptraining with 5% of pre-training compute",
+      "status": "VERIFIED",
+      "quote": "We (1) propose a recipe for uptraining existing multi-head language model checkpoints into models with MQA using 5% of original pre-training compute",
+      "page": 1,
+      "url": "https://arxiv.org/pdf/2305.13245"
+    },
+    {
+      "id": "2305.13245",
+      "title": "GQA: Training Generalized Multi-Query Transformer Models from Multi-Head Checkpoints",
+      "claim": "Quality close to MHA, speed close to MQA",
+      "status": "VERIFIED",
+      "quote": "We show that uptrained GQA achieves quality close to multi-head attention with comparable speed to MQA.",
+      "page": 1,
+      "url": "https://arxiv.org/pdf/2305.13245"
+    },
+    {
+      "id": "1911.02150",
+      "title": "Fast Transformer Decoding: One Write-Head is All You Need",
+      "claim": "Decoder speedup figures",
+      "status": "VERIFIED",
+      "quote": "Table 2 row: multi-head | 13.2 | 1.7 + 46 | 2.0 + 203 ; multi-query | 13.0 | 1.5 + 3.8 | 1.6 + 32 (TPUv2-microseconds per output token; training, inference enc.+dec., beam-4 enc.+dec.)",
+      "page": 8,
+      "url": "https://arxiv.org/pdf/1911.02150",
+      "note": "Paper gives no headline ratio. Derived: incremental decoder 46 -> 3.8 us/token (~12x); beam-4 decoder 203 -> 32 (~6.3x). WMT14 EN-DE, batch 1024, TPUv2. Text p7: 'each incremental step of the decoder took 47ms' vs 'the decoder took 3.9ms per step'."
+    },
+    {
+      "id": "2405.04434",
+      "title": "DeepSeek-V2: A Strong, Economical, and Efficient Mixture-of-Experts Language Model",
+      "claim": "KV cache reduced 93.3%; max generation throughput 5.76x",
+      "status": "VERIFIED",
+      "quote": "Compared with DeepSeek 67B, DeepSeek-V2 achieves significantly stronger performance, and meanwhile saves 42.5% of training costs, reduces the KV cache by 93.3%, and boosts the maximum generation throughput to 5.76 times.",
+      "page": 1,
+      "url": "https://arxiv.org/pdf/2405.04434",
+      "note": "Comparison is whole model vs DeepSeek 67B (dense, GQA), not MLA alone vs MHA."
+    },
+    {
+      "id": "2401.09670",
+      "title": "DistServe: Disaggregating Prefill and Decoding for Goodput-optimized Large Language Model Serving",
+      "claim": "Goodput definition",
+      "status": "VERIFIED",
+      "quote": "an effective LLM serving system should balance these needs and maximize per-GPU goodput, defined as the maximum request rate that can be served adhering to the SLO attainment goal (say, 90%) for each GPU provisioned – higher per-GPU goodput directly translates into lower cost per query.",
+      "page": 2,
+      "url": "https://arxiv.org/pdf/2401.09670"
+    },
+    {
+      "id": "2401.09670",
+      "title": "DistServe: Disaggregating Prefill and Decoding for Goodput-optimized Large Language Model Serving",
+      "claim": "7.4x more requests or 12.6x tighter SLO",
+      "status": "VERIFIED",
+      "quote": "Our evaluations show that on various popular LLMs, applications, and latency requirements, DistServe can serve 7.4× more requests or 12.6× tighter SLO, compared to state-of-the-art systems, while staying within latency constraints for > 90% of requests.",
+      "page": 1,
+      "url": "https://arxiv.org/pdf/2401.09670"
+    },
+    {
+      "id": "2403.02310",
+      "title": "Taming Throughput-Latency Tradeoff in LLM Inference with Sarathi-Serve",
+      "claim": "Capacity gains: 2.6x Mistral-7B on 1 A100; 3.7x Yi-34B on 2 A100; Falcon-180B",
+      "status": "VERIFIED",
+      "quote": "For Mistral-7B on single A100 GPUs, we achieve 2.6× higher serving capacity and up to 3.7× higher serving capacity for the Yi-34B model on two A100 GPUs as compared to vLLM. When used with pipeline parallelism on Falcon180B, Sarathi-Serve provides up to 5.6× gain in the end-toend serving capacity.",
+      "page": 1,
+      "url": "https://arxiv.org/pdf/2403.02310",
+      "note": "The given ID 2403.02369 is WRONG (it is 'A Multi-agent Reinforcement Learning Study of Evolution of Communication...'). Correct ID 2403.02310, confirmed by the arxiv.org/abs/2403.02310 title. usenix.org (OSDI'24 page) was blocked by the proxy."
+    },
+    {
+      "id": "2312.07104",
+      "title": "SGLang: Efficient Execution of Structured Language Model Programs",
+      "claim": "Up to 6.4x throughput",
+      "status": "VERIFIED",
+      "quote": "Experiments show that SGLang achieves up to 6.4× higher throughput compared to state-of-the-art inference systems on various large language and multi-modal models",
+      "page": 1,
+      "url": "https://arxiv.org/pdf/2312.07104"
+    },
+    {
+      "id": "2503.01840",
+      "title": "EAGLE-3: Scaling up Inference Acceleration of Large Language Models via Training-Time Test",
+      "claim": "Up to 6.5x speedup; 1.38x throughput at batch 64 in SGLang",
+      "status": "VERIFIED",
+      "quote": "The results show that EAGLE-3 achieves a speedup ratio up to 6.5x, with about 1.4x improvement over EAGLE-2. In the SGLang framework, EAGLE3 achieves a 1.38x throughput improvement at a batch size of 64.",
+      "page": 1,
+      "url": "https://arxiv.org/pdf/2503.01840",
+      "note": "Typical range 3.0x-6.5x vs autoregressive (p7). p3 rounds the SGLang figure to 40%."
+    },
+    {
+      "id": "2401.10774",
+      "title": "Medusa: Simple LLM Inference Acceleration Framework with Multiple Decoding Heads",
+      "claim": "Medusa-1 2.2x",
+      "status": "VERIFIED",
+      "quote": "Our experiments demonstrate that MEDUSA-1 can achieve over 2.2× speedup without compromising generation quality",
+      "page": 1,
+      "url": "https://arxiv.org/pdf/2401.10774"
+    },
+    {
+      "id": "2401.10774",
+      "title": "Medusa: Simple LLM Inference Acceleration Framework with Multiple Decoding Heads",
+      "claim": "Medusa-2 2.3-3.6x",
+      "status": "DIFFERENT",
+      "quote": "while MEDUSA-2 further improves the speedup to 2.3-2.8×.",
+      "page": 1,
+      "url": "https://arxiv.org/pdf/2401.10774",
+      "note": "Correct headline: 2.3-2.8x. 3.62x is only the best single MT-Bench category ('Extraction') for Vicuna-7B (p7: 'The \"Extraction\" category shows the highest speedup at 3.62×')."
+    },
+    {
+      "id": "2406.18665",
+      "title": "RouteLLM: Learning to Route LLMs with Preference Data",
+      "claim": "Cost reduction over 2x",
+      "status": "VERIFIED",
+      "quote": "Evaluations on public benchmarks show that our approach can reduce costs by over 2 times without sacrificing response quality.",
+      "page": 1,
+      "url": "https://arxiv.org/pdf/2406.18665"
+    },
+    {
+      "id": "2406.18665",
+      "title": "RouteLLM: Learning to Route LLMs with Preference Data",
+      "claim": "85% cost reduction on MT Bench",
+      "status": "NOT FOUND",
+      "quote": "Our routers exhibit strong performance on MT Bench when trained on Darena, with further improvement when the dataset is augmented with Djudge, reducing costs by up to 75% as compared to the random router.",
+      "page": 7,
+      "url": "https://arxiv.org/pdf/2406.18665",
+      "note": "No 85% figure in the paper. Paper's figures: up to 75% vs random router on MT Bench (p7); Table 6 (p9) cost saving ratio vs GPT-4 of 3.66x on MT Bench at CPT(50%) (95% GPT-4 quality), 'cost savings of up to 3.66x'."
+    },
+    {
+      "id": "2407.00079",
+      "title": "Mooncake: A KVCache-centric Disaggregated Architecture for LLM Serving",
+      "claim": "75% more requests; up to 525% in simulation",
+      "status": "VERIFIED",
+      "quote": "Compared to the baseline method, Mooncake can achieve up to a 525% increase in throughput in certain simulated scenarios while adhering to SLOs. Under real workloads, Mooncake's innovative architecture enables Kimi to handle 75% more requests.",
+      "page": 1,
+      "url": "https://arxiv.org/pdf/2407.00079"
+    },
+    {
+      "id": "2403.19708",
+      "title": "Cost-Efficient Large Language Model Serving for Multi-turn Conversations with CachedAttention",
+      "claim": "TTFT -87%, prefill throughput 7.8x, cost -70%",
+      "status": "VERIFIED",
+      "quote": "Extensive experimental results demonstrate that CachedAttention significantly decreases the time to the first token (TTFT) by up to 87%, improves the prompt prefilling throughput by up to 7.8× for multi-turn conversations, and reduces the end-to-end inference cost by up to 70%.",
+      "page": 1,
+      "url": "https://arxiv.org/pdf/2403.19708",
+      "note": "2407.21118 is NOT CachedAttention (it is 'Palu: KV-Cache Compression with Low-Rank Projection'); correct ID is 2403.19708."
+    },
+    {
+      "id": "2412.19437",
+      "title": "DeepSeek-V3 Technical Report",
+      "claim": "MTP second-token acceptance 85-90%, 1.8x TPS",
+      "status": "VERIFIED",
+      "quote": "Based on our evaluation, the acceptance rate of the second token prediction ranges between 85% and 90% across various generation topics, demonstrating consistent reliability. This high acceptance rate enables DeepSeek-V3 to achieve a significantly improved decoding speed, delivering 1.8 times TPS (Tokens Per Second).",
+      "page": 35,
+      "url": "https://arxiv.org/pdf/2412.19437"
+    },
+    {
+      "id": "2501.01005",
+      "title": "FlashInfer: Efficient and Customizable Attention Engine for LLM Inference Serving",
+      "claim": "29-69% inter-token latency reduction",
+      "status": "VERIFIED",
+      "quote": "compared to state-of-the-art LLM serving solutions, FlashInfer achieve 29-69% inter-token-latency reduction compared to compiler backends for LLM serving benchmark, 28-30% latency reduction for long-context inference, and 13-17% speedup for LLM serving with parallel generation.",
+      "page": 1,
+      "url": "https://arxiv.org/pdf/2501.01005",
+      "note": "Baseline is compiler (Triton) backends, per p8."
+    },
+    {
+      "id": "2407.08608",
+      "title": "FlashAttention-3: Fast and Accurate Attention with Asynchrony and Low-precision",
+      "claim": "740 TFLOPs FP16 (75% utilisation), ~1.2 PFLOPs FP8",
+      "status": "VERIFIED",
+      "quote": "We demonstrate that our method, FlashAttention-3, achieves speedup on H100 GPUs by 1.5-2.0× with FP16 reaching up to 740 TFLOPs/s (75% utilization), and with FP8 reaching close to 1.2 PFLOPs/s.",
+      "page": 1,
+      "url": "https://arxiv.org/pdf/2407.08608",
+      "note": "Forward pass, H100 SXM5."
+    }
+  ]
+}
