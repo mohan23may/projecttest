@@ -159,7 +159,9 @@ def test_inference_user_can_call_but_not_create(client, project, live):         
     assert r.status_code == 403 and r.json()["error"]["code"] == "role_not_allowed"
     assert deploy(client, project, live["id"], catalogue_version(client, project, headers=DEV)["id"], headers=APP).status_code == 403
     assert client.delete(f"/v1/endpoints/{live['id']}", params=q(project), headers=APP).status_code == 403
-    assert client.post("/v1/api-keys", params=q(project), json={"name": "x"}, headers=APP).status_code == 403
+    # an inference user may now hold an inference key of their own (scope needs `use`; tests/test_roles_duties.py)
+    key = client.post("/v1/api-keys", params=q(project), json={"name": "x"}, headers=APP)
+    assert key.status_code == 201 and key.json()["scopes"] == ["inference"]
 
 
 def test_developers_see_only_their_own_keys(client, project):

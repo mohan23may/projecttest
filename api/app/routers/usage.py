@@ -87,5 +87,13 @@ def export(project_id: str | None = None, start: datetime | None = Query(default
 
 @router.get("/prices")
 def prices(user=Depends(current_user), db: Session = Depends(get_db)):
-    """The rate card from the billing platform, as last synced. Contract customers see none (SPEC.md 17.5)."""
-    return svc.rate_card(db, db.get(models.Organisation, user.organisation_id))
+    """The rate card from the billing platform, as last synced (prices come only from the BillingAdapter). It follows
+    the billing mode: contract customers see none (SPEC.md 17.5). It follows the role: organisation admins and members
+    who can create billable resources (`create` in some project of their organisation) see it; inference users and
+    viewers, who cannot spend, do not (403)."""
+    org = db.get(models.Organisation, user.organisation_id)
+    if not user.is_org_admin:
+        projects = db.scalars(select(models.Project).where(models.Project.organisation_id == org.id))
+        if not any("create" in perm.allowed_actions(db, user, p, None) for p in projects):
+            perm.deny("role_not_allowed", "Prices are shown to organisation admins and members who can create resources")
+    return svc.rate_card(db, org)
