@@ -6,7 +6,7 @@ const TEST = process.argv.includes("--test");
 const META = JSON.parse(fs.readFileSync("chapters.json", "utf8"));
 const scenes = JSON.parse(fs.readFileSync("scenes.json", "utf8")).filter((s) => s[3] === CH);
 const durs = fs.existsSync("durations.json") ? JSON.parse(fs.readFileSync("durations.json", "utf8")) : {};
-const PAD = 0.6;
+const PAD = 0.8;   // seconds the screen holds after each scene's narration
 (async () => {
   const outDir = TEST ? `test/${CH}` : `raw/${CH}`;
   fs.rmSync(outDir, { recursive: true, force: true }); fs.mkdirSync(outDir, { recursive: true });
@@ -48,7 +48,8 @@ const PAD = 0.6;
   const text = async (loc) => (await (loc ?? page.locator("body")).first().innerText()).replace(/\s+/g, " ");
   const need = async (...items) => { const t = await text(page.locator("body")); for (const n of items) if (!(n instanceof RegExp ? n.test(t) : t.includes(n))) { console.log("MISMATCH", CH, String(n)); facts["MISMATCH " + n] = 1; } };
   const kpi = (label) => page.locator("p", { hasText: new RegExp(`^${label}$`) }).first().locator("xpath=following-sibling::p[1]").innerText();
-  const overlay = async (n, title, card) => page.evaluate(([n, title, card]) => {
+  const meta = META[CH];
+  const overlay = async (n, title, card) => page.evaluate(([n, title, card, meta]) => {
     let c = document.getElementById("demo-caption");
     if (!c) { c = document.createElement("div"); c.id = "demo-caption"; document.body.appendChild(c); }
     c.style.cssText = "position:fixed;right:10px;bottom:8px;z-index:2147483646;pointer-events:none;background:rgba(30,27,75,.92);color:#e0e7ff;font:600 11.5px/1.2 system-ui,sans-serif;padding:5px 10px;border-radius:8px;border:1px solid rgba(129,140,248,.5);letter-spacing:.01em;max-width:520px";
@@ -56,10 +57,18 @@ const PAD = 0.6;
     if (card) {
       const d = document.createElement("div"); d.id = "demo-card";
       d.style.cssText = "position:fixed;inset:0;z-index:2147483645;display:flex;flex-direction:column;align-items:center;justify-content:center;background:linear-gradient(135deg,#0f172a,#312e81);color:white;font-family:system-ui,sans-serif;transition:opacity .6s ease;pointer-events:none";
-      d.innerHTML = `<div style="font:600 18px system-ui;letter-spacing:.2em;color:#a5b4fc;text-transform:uppercase">${/^([A-Z]|\d+)$/.test(n) ? "Chapter " + n : n}</div><div style="font:700 52px system-ui;margin-top:14px;text-align:center;max-width:1100px">${title}</div><div style="font:400 17px system-ui;margin-top:22px;color:#c7d2fe">AI Cloud console · all capabilities · simulated back ends</div>`;
+      d.innerHTML = `<div style="font:600 18px system-ui;letter-spacing:.2em;color:#a5b4fc;text-transform:uppercase">${/^([A-Z]|\d+)$/.test(n) ? "Chapter " + n : n}</div><div style="font:700 52px system-ui;margin-top:14px;text-align:center;max-width:1100px">${title}</div><div style="font:italic 400 24px/1.4 system-ui;margin-top:28px;color:#c7d2fe;max-width:1000px;text-align:center">${meta.sub ?? ""}</div>`;
       document.body.appendChild(d);
     }
-  }, [n, title, card]);
+  }, [n, title, card, meta]);
+  // the scene's caption, a lower third: one short line per scene
+  const note = async (t) => page.evaluate((t) => {
+    let c = document.getElementById("demo-note");
+    if (!c) { c = document.createElement("div"); c.id = "demo-note"; document.body.appendChild(c); }
+    c.style.cssText = "position:fixed;left:50%;transform:translateX(-50%);bottom:44px;z-index:2147483646;pointer-events:none;background:rgba(30,27,75,.95);color:#fff;font:600 24px/1.3 system-ui,sans-serif;padding:12px 26px;border-radius:14px;border:1px solid rgba(129,140,248,.7);max-width:1000px;text-align:center;box-shadow:0 10px 30px rgba(0,0,0,.3)";
+    c.textContent = t;
+  }, t);
+  const unnote = async () => page.evaluate(() => document.getElementById("demo-note")?.remove());
   const uncard = async () => { await page.evaluate(() => { const d = document.getElementById("demo-card"); if (d) { d.style.opacity = "0"; setTimeout(() => d.remove(), 700); } }); };
   const projs = await api("GET", "/v1/projects");
   const ids = Object.fromEntries(projs.map((p) => [p.name, p.id]));
@@ -68,22 +77,23 @@ const PAD = 0.6;
     await page.getByRole("heading", { name: /projects/i }).first().waitFor({ timeout: 15000 }); await settle();
   };
   const clockAt = async (min) => { await page.clock.setFixedTime(new Date(Date.parse("2026-12-09T11:30:00Z") + min * 60000)); };
-  const X = { clockAt, page, api, settle, go, sleep, moveXY, moveTo, click, type, scrollTo, mScroll, top, fact, text, need, kpi, ids, signIn, durs, uncard, cursor };
+  const X = { note, unnote, clockAt, page, api, settle, go, sleep, moveXY, moveTo, click, type, scrollTo, mScroll, top, fact, text, need, kpi, ids, signIn, durs, uncard, cursor };
   const A = require(`./ch/${CH}.cjs`)(X);
-  const meta = META[CH];
   if (A.prep) await A.prep();
   await cursor();
   await overlay(meta.n, meta.title, true);
   await sleep(300);
   const log = [];
   let first = true;
-  for (const [sid, title, , , act] of scenes) {
+  for (const [sid, title, line, , act] of scenes) {
     const start = Date.now();
     let err = null;
     if (first) { setTimeout(() => {}, 0); }
     try {
-      if (first) { await sleep(2600); await uncard(); await sleep(400); first = false; }
+      // a card-only chapter (opening and end cards) keeps its card; others show it for meta.card seconds
+      if (first) { first = false; if (!meta.cardOnly) { await sleep((meta.card ?? 1.4) * 1000); await uncard(); await sleep(300); } }
       await overlay(meta.n, meta.title, false);
+      if (!meta.cardOnly) await note(title);
       await A[act]();
     } catch (e) { err = String(e.message).split("\n")[0]; console.log("ERR", sid, err); }
     const need = (TEST && process.env.FAST ? 0 : ((durs[sid] ?? 2) + PAD) * 1000) - (Date.now() - start);

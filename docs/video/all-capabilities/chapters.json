@@ -1,46 +1,11 @@
 {
- "plan": {
-  "n": "Planning",
-  "title": "How an organisation plans before it signs in"
- },
- "contract": {
-  "n": "1",
-  "title": "Contract sign-off and allocated capacity"
- },
- "open": {
-  "n": "2",
-  "title": "Projects, roles and quotas"
- },
- "a2": {
-  "n": "3",
-  "title": "Compute and bare metal"
- },
- "f": {
-  "n": "4",
-  "title": "Forecast: pipeline, demand and supply"
- },
- "b": {
-  "n": "5",
-  "title": "Training (LLMOps)"
- },
- "c": {
-  "n": "6",
-  "title": "Inference with vLLM and llm-d"
- },
- "d": {
-  "n": "7",
-  "title": "Tokenisation: serverless tokens and the gateway"
- },
- "e": {
-  "n": "8",
-  "title": "Insights"
- },
- "g": {
-  "n": "9",
-  "title": "The platform assistant, end to end"
- },
- "h": {
-  "n": "10",
-  "title": "Close: safety model and what is simulated"
- }
+ "goal": { "n": "1", "title": "The goal", "card": 5, "sub": "“We need GPUs to fine-tune and serve our model. Start small, scale on demand, and keep costs visible.” · Acme AI" },
+ "onboard": { "n": "2", "title": "Onboard the organisation", "card": 3.5, "sub": "“Sign the contract, then give each of us the access we need, and no more.”" },
+ "bm": { "n": "3", "title": "Rent bare metal", "card": 3.5, "sub": "“We want whole GPU servers, for a set window, and to know they will be there.”" },
+ "project": { "n": "4", "title": "Set up a project", "card": 3.5, "sub": "“Give our team a project with a quota, and show us how busy the GPUs are.”" },
+ "train": { "n": "5", "title": "Train", "card": 3.5, "sub": "“Fine-tune a base model on our data, watch it run, and keep the best result.”" },
+ "serve": { "n": "6", "title": "Serve with inference as a service", "card": 3.5, "sub": "“Put the model behind an endpoint, tuned for our traffic, and call it with a key.”" },
+ "scale": { "n": "7", "title": "Scale", "card": 3.5, "sub": "“Traffic is growing: more replicas, smarter routing, and more GPUs.”" },
+ "cost": { "n": "8", "title": "Cost and governance", "card": 3.5, "sub": "“Show us what we used, what we are billed, and who holds which key.”" },
+ "end": { "n": "AI Cloud", "title": "Bare metal → platform → inference as a service, on one platform", "cardOnly": true, "sub": "Acme AI’s journey, played on the console’s sample tenant · every back end simulated · figures from mock adapters" }
 }
