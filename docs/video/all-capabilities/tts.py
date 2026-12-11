@@ -1,6 +1,7 @@
 import json, re, subprocess, sys
-REP = [(r"acme-train-2", "acme train 2"), (r"acme-train", "acme train"), (r"acme-sft", "acme S F T"), (r"acme-llm", "acme L L M"), (r"acme-chat", "acme chat"),
- (r"acme-code", "acme code"), (r"acme-app", "acme app"), (r"route/acme", "route slash acme"), (r"ddp-run", "D D P run"), (r"risk-train", "risk train"),
+REP = [(r"harbour-train-2", "harbour train 2"), (r"harbour-sft", "harbour S F T"), (r"harbour-llm", "harbour L L M"), (r"route/harbour", "route slash harbour"), (r"\bharbour-(\w+)", r"harbour \1"),
+ (r"fee-maths-grpo", "fee maths G R P O"), (r"support-chats", "support chats"), (r"h100-01", "H 100, oh 1"), (r"node\.H100\.bare_metal", "node H 100 bare metal"), (r"node\.H200\.bare_metal", "node H 200 bare metal"),
+ (r"\bW8A8\b", "W 8 A 8"), (r"\bFOCUS 1\.4\b", "focus 1.4"), (r"\bCSV\b", "C S V"), (r"\bSKU\b", "S K U"), (r"\bPyTorch DDP\b", "Pie Torch D D P"), (r"(\d) × (H\d00)", r"\1 \2"), (r"\bW\b", "watts"), (r"(\d) ms\b", r"\1 milliseconds"), (r"(\d)%", r"\1 percent"), (r"\b1M\b", "1 million"), (r"\b(\d+) GB\b", r"\1 gigabytes"), (r"\bLLMOps\b", "L L M ops"), (r"ddp-run", "D D P run"), (r"risk-train", "risk train"),
  (r"gpu-pool", "GPU pool"), (r"\bKueue\b", "Kyoo"), (r"\bvLLM\b", "V L L M"), (r"\bDCGM's\b", "D C G M's"), (r"\bDCGM\b", "D C G M"), (r"\bSM-active\b", "S M active"), (r"\bSM\b", "S M"),
  (r"\bTrainJob\b", "Train Job"), (r"\bLLMOps\b", "L L M ops"), (r"\bXid\b", "X I D"), (r"\bAPI\b", "A P I"), (r"\bH100\b", "H 100"), (r"\bH200\b", "H 200"), (r"\bB200\b", "B 200"),
  (r"\b14\.2K\b", "14.2 thousand"), (r"\b11\.6K\b", "11.6 thousand"), (r"\b12\.1K\b", "12.1 thousand"), (r"\bUSD ([\d,.]+)", r"\1 US dollars"), (r"\$([\d,.]+)", r"\1 dollars"),

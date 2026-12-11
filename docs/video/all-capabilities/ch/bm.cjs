@@ -10,7 +10,7 @@ module.exports = (X) => {
     order: async () => {
       await click(page.getByRole("button", { name: "Order servers" }).first(), 400);
       const s = page.getByRole("dialog", { name: "Order bare-metal servers" });
-      await type(s.locator("#bmname"), "acme-train");
+      await type(s.locator("#bmname"), "harbour-train");
       await moveTo(s.locator("#bmgpu")); fact("skus", (await s.locator("#bmgpu option").allInnerTexts()).join("|"));
       await s.locator("#bmgpu").selectOption("H100"); await sleep(500);
       await moveTo(s.locator("#bmimage")); await s.locator("#bmimage").selectOption({ index: 1 }); await sleep(400);
@@ -73,6 +73,13 @@ module.exports = (X) => {
       fact("cohort", (await text(pre)).match(/cohort: \S+/)?.[0] ?? "none");
       await scrollTo(pre.getByText(/cohort/).first(), 400, 500);
       await moveTo(pre.getByText(/cohort/).first());
+    },
+    outcome: async () => {
+      await go(ML + "/capacity?tab=quotas");
+      const r = page.getByRole("table", { name: "Reservations" });
+      await scrollTo(page.getByText("Reservations", { exact: true }).last(), 300, 600);
+      fact("bm-outcome", await text(page.locator("main")).then((t) => t.slice(0, 1500)));
+      await moveTo(page.getByText(/1 Jan/).last());
     },
   };
 };

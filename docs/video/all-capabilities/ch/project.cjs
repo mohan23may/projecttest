@@ -8,7 +8,7 @@ module.exports = (X) => {
     prep: async () => { await require("./prep.cjs")(X, "/projects"); },
     create: async () => {
       await scrollTo(page.getByText("New project", { exact: true }), 90, 500);
-      await type(page.locator("#pname"), "acme-llm");
+      await type(page.locator("#pname"), "harbour-llm");
       { const q = page.locator("#pquota"); await moveTo(q); await q.click(); await page.keyboard.press("Control+A"); await q.pressSequentially("8", { delay: 40 }); }
       await moveTo(page.getByText(/in your plan/).first()); await sleep(400);
       await click(page.getByRole("button", { name: "Create", exact: true }), 1000);
@@ -45,6 +45,13 @@ module.exports = (X) => {
       fact("usage", await text(page.locator("main")).then((t) => t.slice(0, 700)));
       await moveTo(page.getByText(/^Data as of/).first()); await sleep(500);
       for (const k of ["GPU-hours", "Tokens"]) { await moveTo(page.getByText(k, { exact: true }).first()); await sleep(500); }
+    },
+    outcome: async () => {
+      await go("/projects");
+      const row = page.getByRole("row", { name: /harbour-llm/ }).first();
+      await scrollTo(row, 500, 700);
+      fact("project-outcome", await text(row));
+      await moveTo(row);
     },
   };
 };

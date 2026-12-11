@@ -40,7 +40,7 @@ module.exports = (X) => {
     create: async () => {
       await cont(); await top();
       await scrollTo(page.locator("#dn"), 300, 300);
-      await type(page.locator("#dn"), "acme-chat");
+      await type(page.locator("#dn"), "harbour-chat");
       await moveTo(page.getByText(/vllm-endpoint chart/).first()); await sleep(400);
       await click(page.getByRole("button", { name: "Create deployment" }), 800);
       fact("created", await text(page.locator("main")).then((t) => t.slice(0, 400)));
@@ -76,7 +76,7 @@ module.exports = (X) => {
     },
     apply: async () => {
       await scrollTo(tid("opt-apply"), 400, 700);
-      await type(tid("opt-apply-name"), "acme-code");
+      await type(tid("opt-apply-name"), "harbour-code");
       await click(tid("opt-apply").getByRole("button"), 800);
       await tid("opt-apply-link").waitFor();
       fact("applied", await text(tid("opt-applied")));
@@ -86,15 +86,15 @@ module.exports = (X) => {
       await go(SA + "/gateway?tab=keys");
       await page.addStyleTag({ content: '[role="dialog"] pre { filter: blur(7px) }' });
       await click(page.getByRole("button", { name: "Create API key" }).first(), 400);
-      await type(page.locator("#kname"), "acme-app");
+      await type(page.locator("#kname"), "harbour-app");
       await click(page.getByRole("button", { name: "Create key" }), 800);
       const d = page.getByRole("dialog").first();
       secret = (await d.innerText()).match(/sk-[A-Za-z0-9_-]{8,}/)?.[0] ?? "";
       fact("secret-found", !!secret);
       await moveTo(d.getByText(/Copy your API key/).first()); await sleep(800);
       await click(page.getByRole("button", { name: "Done" }), 500);
-      fact("keys", await text(page.getByRole("row", { name: /acme-app/ })));
-      await moveTo(page.getByRole("row", { name: /acme-app/ }));
+      fact("keys", await text(page.getByRole("row", { name: /harbour-app/ })));
+      await moveTo(page.getByRole("row", { name: /harbour-app/ }));
     },
     playground: async () => {
       await go(SA + "/playground?tab=chat");
@@ -112,6 +112,10 @@ module.exports = (X) => {
       await click(page.getByTestId("pg-reasoning").last().locator("summary"), 400);
       fact("reasoning", await text(page.getByTestId("pg-reasoning").last()));
       await moveTo(page.getByTestId("pg-logprob-tokens").last());
+    },
+    outcome: async () => {
+      await moveTo(page.getByTestId("pg-reasoning").last()); await sleep(400);
+      await moveTo(page.locator("#pg-key").or(page.getByText(/this tab only/)).first());
     },
   };
 };

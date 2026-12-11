@@ -46,5 +46,8 @@ module.exports = (X) => {
       fact("hidden", await text(tid("rate-card-hidden")));
       await moveTo(tid("rate-card-hidden"));
     },
+    outcome: async () => {
+      await moveTo(page.getByText(/rate card is shown/).first());
+    },
   };
 };

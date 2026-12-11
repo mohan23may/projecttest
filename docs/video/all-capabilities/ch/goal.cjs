@@ -1,4 +1,4 @@
-// 1. The goal: Acme AI's need, and the three ways to consume AI Cloud (bare metal, platform, inference as a service).
+// 0. The goal: Harbour Bank's need, and the three ways to consume AI Cloud (bare metal, platform, inference as a service).
 module.exports = (X) => {
   const { page, click, moveTo, sleep, settle, fact, text, scrollTo, go, ids } = X;
   const { tid } = require("./lib.cjs")(X);
@@ -21,6 +21,9 @@ module.exports = (X) => {
       await click(page.getByRole("button", { name: "Continue" }), 400);
       fact("tiers", await text(page.locator("main")).then((t) => t.slice(0, 900)));
       for (const n of [/^Self-managed on bare metal/, /^Dedicated/, /^Serverless/]) { await moveTo(page.getByRole("radio", { name: n })); await sleep(900); }
+    },
+    outcome: async () => {
+      await moveTo(page.getByText(/You can move up a tier later/).first());
     },
   };
 };
