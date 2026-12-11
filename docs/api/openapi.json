@@ -52,6 +52,123 @@
         "title": "ApiKeyIn",
         "type": "object"
       },
+      "ApplyIn": {
+        "additionalProperties": false,
+        "properties": {
+          "context": {
+            "anyOf": [
+              {
+                "maximum": 524288.0,
+                "minimum": 256.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Context"
+          },
+          "gpu": {
+            "anyOf": [
+              {
+                "pattern": "^(H100|H200|B200)$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gpu"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 2,
+                "pattern": "^[A-Za-z0-9][\\w./-]*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "name": {
+            "maxLength": 40,
+            "minLength": 2,
+            "pattern": "^[a-z0-9][a-z0-9-]*$",
+            "title": "Name",
+            "type": "string"
+          },
+          "output_tokens": {
+            "anyOf": [
+              {
+                "maximum": 100000.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Output Tokens"
+          },
+          "prompt_tokens": {
+            "anyOf": [
+              {
+                "maximum": 1000000.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prompt Tokens"
+          },
+          "rpm": {
+            "anyOf": [
+              {
+                "maximum": 1000000.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rpm"
+          },
+          "slo": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/app__products__optimiser__routes__SloIn"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "tier": {
+            "default": "dedicated",
+            "pattern": "^(dedicated|shared)$",
+            "title": "Tier",
+            "type": "string"
+          },
+          "workload": {
+            "pattern": "^(chat|rag|agents|batch|code|long_context|embeddings)$",
+            "title": "Workload",
+            "type": "string"
+          }
+        },
+        "required": [
+          "workload",
+          "name"
+        ],
+        "title": "ApplyIn",
+        "type": "object"
+      },
       "AskIn": {
         "additionalProperties": false,
         "properties": {
@@ -404,6 +521,16 @@
       },
       "CreateIn": {
         "properties": {
+          "engine_settings": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EngineSettingsIn"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "gpu_type": {
             "anyOf": [
               {
@@ -1033,6 +1160,65 @@
           "name"
         ],
         "title": "EndpointIn",
+        "type": "object"
+      },
+      "EngineSettingsIn": {
+        "additionalProperties": false,
+        "description": "vLLM engine settings for a dedicated or shared deployment (the optimiser's recommended flags), rendered through\nthe chart (engine.maxNumSeqs, maxNumBatchedTokens, kvCacheDtype, maxModelLen). Lower bounds and choices are the\npinned vLLM v0.35.0's (optimiser facts vllm.json); upper bounds are platform limits.",
+        "properties": {
+          "kv_cache_dtype": {
+            "anyOf": [
+              {
+                "maxLength": 32,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kv Cache Dtype"
+          },
+          "max_model_len": {
+            "anyOf": [
+              {
+                "maximum": 524288.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Model Len"
+          },
+          "max_num_batched_tokens": {
+            "anyOf": [
+              {
+                "maximum": 524288.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Num Batched Tokens"
+          },
+          "max_num_seqs": {
+            "anyOf": [
+              {
+                "maximum": 4096.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Num Seqs"
+          }
+        },
+        "title": "EngineSettingsIn",
         "type": "object"
       },
       "EntitlementsIn": {
@@ -2834,6 +3020,109 @@
         "title": "RackIn",
         "type": "object"
       },
+      "RecommendIn": {
+        "additionalProperties": false,
+        "properties": {
+          "context": {
+            "anyOf": [
+              {
+                "maximum": 524288.0,
+                "minimum": 256.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Context"
+          },
+          "gpu": {
+            "anyOf": [
+              {
+                "pattern": "^(H100|H200|B200)$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gpu"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 2,
+                "pattern": "^[A-Za-z0-9][\\w./-]*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "output_tokens": {
+            "anyOf": [
+              {
+                "maximum": 100000.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Output Tokens"
+          },
+          "prompt_tokens": {
+            "anyOf": [
+              {
+                "maximum": 1000000.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prompt Tokens"
+          },
+          "rpm": {
+            "anyOf": [
+              {
+                "maximum": 1000000.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rpm"
+          },
+          "slo": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/app__products__optimiser__routes__SloIn"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "workload": {
+            "pattern": "^(chat|rag|agents|batch|code|long_context|embeddings)$",
+            "title": "Workload",
+            "type": "string"
+          }
+        },
+        "required": [
+          "workload"
+        ],
+        "title": "RecommendIn",
+        "type": "object"
+      },
       "ReconcileIn": {
         "properties": {
           "day": {
@@ -3121,41 +3410,6 @@
           "accept_terms"
         ],
         "title": "SignupIn",
-        "type": "object"
-      },
-      "SloIn": {
-        "additionalProperties": false,
-        "properties": {
-          "itl_ms": {
-            "maximum": 10000.0,
-            "minimum": 1.0,
-            "title": "Itl Ms",
-            "type": "integer"
-          },
-          "ref": {
-            "default": "",
-            "maxLength": 64,
-            "title": "Ref",
-            "type": "string"
-          },
-          "scope": {
-            "pattern": "^(project|tier|key)$",
-            "title": "Scope",
-            "type": "string"
-          },
-          "ttft_ms": {
-            "maximum": 600000.0,
-            "minimum": 10.0,
-            "title": "Ttft Ms",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "scope",
-          "ttft_ms",
-          "itl_ms"
-        ],
-        "title": "SloIn",
         "type": "object"
       },
       "SlurmClusterIn": {
@@ -3877,6 +4131,16 @@
       },
       "app__products__deploy__routes__PlanIn": {
         "properties": {
+          "engine_settings": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EngineSettingsIn"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "gpu_type": {
             "anyOf": [
               {
@@ -3969,6 +4233,41 @@
         "title": "ScaleIn",
         "type": "object"
       },
+      "app__products__gateway__routes__SloIn": {
+        "additionalProperties": false,
+        "properties": {
+          "itl_ms": {
+            "maximum": 10000.0,
+            "minimum": 1.0,
+            "title": "Itl Ms",
+            "type": "integer"
+          },
+          "ref": {
+            "default": "",
+            "maxLength": 64,
+            "title": "Ref",
+            "type": "string"
+          },
+          "scope": {
+            "pattern": "^(project|tier|key)$",
+            "title": "Scope",
+            "type": "string"
+          },
+          "ttft_ms": {
+            "maximum": 600000.0,
+            "minimum": 10.0,
+            "title": "Ttft Ms",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "scope",
+          "ttft_ms",
+          "itl_ms"
+        ],
+        "title": "SloIn",
+        "type": "object"
+      },
       "app__products__inference__control__ReservationIn": {
         "properties": {
           "model": {
@@ -3988,6 +4287,39 @@
           "tokens_per_minute"
         ],
         "title": "ReservationIn",
+        "type": "object"
+      },
+      "app__products__optimiser__routes__SloIn": {
+        "additionalProperties": false,
+        "properties": {
+          "itl_p95_ms": {
+            "anyOf": [
+              {
+                "maximum": 10000.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Itl P95 Ms"
+          },
+          "ttft_p95_ms": {
+            "anyOf": [
+              {
+                "maximum": 600000.0,
+                "minimum": 10.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ttft P95 Ms"
+          }
+        },
+        "title": "SloIn",
         "type": "object"
       },
       "app__products__platform__schemas__ReservationIn": {
@@ -7520,7 +7852,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/SloIn"
+                "$ref": "#/components/schemas/app__products__gateway__routes__SloIn"
               }
             }
           },
@@ -13579,6 +13911,169 @@
         "summary": "Register Version",
         "tags": [
           "models"
+        ]
+      }
+    },
+    "/v1/optimiser/apply": {
+      "post": {
+        "description": "Creates the recommended deployment through the deploy path (POST /v1/deployments): a registered library model,\nvLLM, the recommended GPU, precision, speculative decoding and engine flags. Recomputed here, never taken from the\ncaller.",
+        "operationId": "apply_v1_optimiser_apply_post",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Authorization",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplyIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Apply",
+        "tags": [
+          "optimiser"
+        ]
+      }
+    },
+    "/v1/optimiser/recommend": {
+      "post": {
+        "operationId": "recommend_v1_optimiser_recommend_post",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Authorization",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecommendIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Recommend",
+        "tags": [
+          "optimiser"
+        ]
+      }
+    },
+    "/v1/optimiser/workloads": {
+      "get": {
+        "description": "Public facts only: the presets and their bases; nothing about the caller's organisation.",
+        "operationId": "workloads_v1_optimiser_workloads_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Authorization",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Workloads",
+        "tags": [
+          "optimiser"
         ]
       }
     },

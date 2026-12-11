@@ -107,9 +107,25 @@ class TelemetryAdapter(Protocol):
     # Time per output token of one vLLM endpoint (vllm:inter_token_latency_seconds, labels namespace and model_name as
     # the vllm-endpoint chart's PodMonitor scrapes them): {"itl_p50_ms", "itl_p95_ms"}, or None without samples.
     def token_latency(self, namespace: str, model: str, start: float, end: float) -> dict | None: ...
+    # Speculative decoding of one vLLM endpoint over the window, from vLLM's counters (SPEC_METRICS):
+    # {"acceptance_rate", "mean_acceptance_length", "draft_tokens", "accepted_tokens"}, or None without drafts.
+    def spec_decode(self, namespace: str, model: str, start: float, end: float) -> dict | None: ...
 
 
 ITL_METRIC = "vllm:inter_token_latency_seconds"
+# vLLM v0.35.0 vllm/v1/spec_decode/metrics.py:200-208 (Prometheus adds _total to counters):
+#   acceptance rate        = rate(accepted_tokens_total) / rate(draft_tokens_total)
+#   mean acceptance length = 1 + rate(accepted_tokens_total) / rate(drafts_total)
+SPEC_METRICS = {"accepted": "vllm:spec_decode_num_accepted_tokens_total",
+                "draft_tokens": "vllm:spec_decode_num_draft_tokens_total",
+                "drafts": "vllm:spec_decode_num_drafts_total"}
+
+
+def spec_summary(accepted: float, draft_tokens: float, drafts: float) -> dict | None:
+    if draft_tokens <= 0 or drafts <= 0:
+        return None
+    return {"acceptance_rate": round(accepted / draft_tokens, 4), "mean_acceptance_length": round(1 + accepted / drafts, 3),
+            "draft_tokens": int(draft_tokens), "accepted_tokens": int(accepted)}
 
 
 def _h(*parts) -> float:
@@ -207,6 +223,12 @@ class MockTelemetry:
         """A fixed inter-token latency per endpoint: p50 12 to 30 ms, p95 1.7 times that."""
         p50 = round(12 + 18 * _h("itl", namespace, model))
         return {"itl_p50_ms": p50, "itl_p95_ms": round(p50 * 1.7)}
+
+    def spec_decode(self, namespace, model, start, end):
+        """Fixed counts per endpoint: 3 draft tokens per draft, 40% to 75% of them accepted."""
+        drafts = 100_000
+        accepted = round(drafts * 3 * (0.40 + 0.35 * _h("spec", namespace, model)))
+        return spec_summary(accepted, drafts * 3, drafts)
 
     def gpus(self, target, at):
         hour = int(at // HOUR * HOUR)
@@ -340,6 +362,18 @@ class PrometheusTelemetry:
                 return None
             out[key] = round(float(v) * 1000)
         return out
+
+    def spec_decode(self, namespace, model, start, end):
+        sel = f'namespace="{namespace}",model_name="{model}"'
+        window = max(60, int(end - start))
+        v = {}
+        for key, metric in SPEC_METRICS.items():
+            res = self.query(f"sum(increase({metric}{{{sel}}}[{window}s]))", end)
+            x = res[0]["value"][1] if res else "NaN"
+            if x in ("NaN", "+Inf", "-Inf"):
+                return None
+            v[key] = float(x)
+        return spec_summary(v["accepted"], v["draft_tokens"], v["drafts"])
 
 
 _instance = None

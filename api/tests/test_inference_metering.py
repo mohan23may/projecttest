@@ -108,3 +108,31 @@ def test_prefix_cache_is_per_deployment_and_keeps_no_text(client, project, clock
     assert r["usage"]["prompt_tokens_details"]["cached_tokens"] == 0
     stored = [h for hashes in sv.get_serving().prefix_cache.values() for h in hashes]
     assert stored and all(len(h) == 64 and "hospital" not in h for h in stored)
+
+
+def test_cache_saving_is_priced_by_the_billing_adapter(client, project, clock):
+    """`saved` = cached input tokens x (input price - cached input price), both from the BillingAdapter; null with a
+    reason where the tokens carry no per-token price (a dedicated endpoint, billed by GPU time)."""
+    from app.adapters.billing import get_billing
+    ep, key = traffic(client, project, clock)
+    collect(client)
+    window = {"from": "2026-12-01T00:00:00Z", "to": "2026-12-31T00:00:00Z"}
+    stats = {x["resource_id"]: x for x in client.get(f"{BASE}/cache-stats", params=q(project, **window), headers=DEV).json()["items"]}
+    s = stats[f"serverless:{LLAMA}"]
+    lines = client.get("/v1/usage", params=q(project, **window), headers=DEV).json()["lines"]
+    cached_skus: dict[str, float] = {}
+    for l in lines:
+        if l["resource_id"] == f"serverless:{LLAMA}" and l["sku"].endswith(".cache_read_input_tokens"):
+            cached_skus[l["sku"]] = cached_skus.get(l["sku"], 0) + l["quantity"]
+    assert cached_skus and sum(cached_skus.values()) == s["cache_read_input_tokens"]
+    billing, org = get_billing(), org_id(client)
+    expected = Decimal("0")
+    for sku, qty in cached_skus.items():
+        pin = billing.price_for(org, sku.rsplit(".", 1)[0] + ".input_tokens")
+        pc = billing.price_for(org, sku)
+        expected += Decimal(qty) * (pin.unit_price / pin.units_per_pricing_unit - pc.unit_price / pc.units_per_pricing_unit)
+    assert s["saved"] == float(expected.quantize(Decimal("0.000001"))) and s["saved"] > 0
+    assert s["currency"] == "USD" and s["saved_reason"] is None
+    d = stats[ep["id"]]
+    if d["cache_read_input_tokens"]:
+        assert d["saved"] is None and "GPU time" in d["saved_reason"]

@@ -286,3 +286,46 @@ def test_chart_choice_lists_match_the_facts():
     ranks = " ".join(map(str, chart.vllm_lora_ranks()))
     assert f"(list {ranks})" in tpl
 
+
+def test_deployment_metrics_show_speculative_acceptance(client, project):
+    """Acceptance rate = accepted / draft tokens (vLLM v1/spec_decode/metrics.py:200), through the telemetry adapter,
+    only on deployments with speculative decoding."""
+    from app.adapters.telemetry import SPEC_METRICS, MockTelemetry
+
+    from .conftest import OTHER
+    pid = {"project_id": project["id"]}
+    items = client.get("/v1/models", params={**pid, "source": "catalogue", "limit": 100}, headers=ADMIN).json()["items"]
+    version = next(m for m in items if m["name"] == "llama-3.1-8b-instruct")["latest_version"]["id"]
+    d = client.post("/v1/deployments", params=pid, headers=ADMIN, json={
+        "name": "spec-8b", "source": {"kind": "model_version", "id": version}, "tier": "dedicated", "gpu_type": "H100",
+        "speculative": {"method": "ngram", "num_speculative_tokens": 3}}).json()
+    m = client.get(f"/v1/deployments/{d['id']}/metrics", params=pid, headers=ADMIN).json()
+    want = MockTelemetry().spec_decode(d["serving"]["namespace"], d["serving"]["release"], 0, 1)
+    assert m["speculative"] == {"method": "ngram", "metrics": list(SPEC_METRICS.values()), **want}
+    assert want["acceptance_rate"] == round(want["accepted_tokens"] / want["draft_tokens"], 4)
+    assert 0.4 <= want["acceptance_rate"] <= 0.75 and want == MockTelemetry().spec_decode(
+        d["serving"]["namespace"], d["serving"]["release"], 5, 9)                  # deterministic
+    assert client.get(f"/v1/deployments/{d['id']}/metrics", params=pid, headers=OTHER).status_code == 404
+    plain = client.post("/v1/deployments", params=pid, headers=ADMIN, json={
+        "name": "plain-8b", "source": {"kind": "model_version", "id": version}, "tier": "dedicated", "gpu_type": "H100"}).json()
+    assert client.get(f"/v1/deployments/{plain['id']}/metrics", params=pid, headers=ADMIN).json()["speculative"] is None
+
+
+def test_prometheus_spec_decode_query():
+    import httpx
+    from app.adapters.telemetry import PrometheusTelemetry
+    seen = []
+    values = {"accepted_tokens_total": "600", "draft_tokens_total": "1000", "drafts_total": "250"}
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        q = req.url.params["query"]
+        seen.append(q)
+        v = next(x for k, x in values.items() if f"spec_decode_num_{k}" in q)
+        return httpx.Response(200, json={"status": "success", "data": {"result": [{"metric": {}, "value": [1, v]}]}})
+    t = PrometheusTelemetry(url="http://prom.test", transport=httpx.MockTransport(handler), token="")
+    assert t.spec_decode("tenant-a", "chat-8b", 0, 3600) == {"acceptance_rate": 0.6, "mean_acceptance_length": 3.4,
+                                                             "draft_tokens": 1000, "accepted_tokens": 600}
+    assert 'sum(increase(vllm:spec_decode_num_accepted_tokens_total{namespace="tenant-a",model_name="chat-8b"}[3600s]))' in seen
+    empty = PrometheusTelemetry(url="http://prom.test", token="", transport=httpx.MockTransport(
+        lambda r: httpx.Response(200, json={"status": "success", "data": {"result": []}})))
+    assert empty.spec_decode("tenant-a", "chat-8b", 0, 3600) is None

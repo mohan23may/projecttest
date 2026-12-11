@@ -5,14 +5,14 @@ from datetime import datetime, timezone
 from types import SimpleNamespace
 
 from fastapi import APIRouter, Depends, Query
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from ... import models, permissions as perm
 from ...adapters.gateway import get_gateway
 from ...adapters.serving import get_serving
-from ...adapters.telemetry import ITL_METRIC, get_telemetry
+from ...adapters.telemetry import ITL_METRIC, SPEC_METRICS, get_telemetry
 from ...auth import current_user
 from ...db import get_db
 from ...routers.common import audit
@@ -65,6 +65,26 @@ class SpeculativeIn(BaseModel):
     draft_model: str | None = Field(default=None, min_length=3, max_length=300, pattern=r"^[A-Za-z0-9][\w./:-]*$")
 
 
+class EngineSettingsIn(BaseModel):
+    """vLLM engine settings for a dedicated or shared deployment (the optimiser's recommended flags), rendered through
+    the chart (engine.maxNumSeqs, maxNumBatchedTokens, kvCacheDtype, maxModelLen). Lower bounds and choices are the
+    pinned vLLM v0.35.0's (optimiser facts vllm.json); upper bounds are platform limits."""
+    model_config = {"extra": "forbid"}
+    max_num_seqs: int | None = Field(default=None, ge=1, le=4096)
+    # Below 10^6: Helm prints larger numbers in exponent form (1e+06), which vLLM would not parse.
+    max_num_batched_tokens: int | None = Field(default=None, ge=1, le=524_288)
+    kv_cache_dtype: str | None = Field(default=None, max_length=32)
+    max_model_len: int | None = Field(default=None, ge=1, le=524_288)
+
+    @field_validator("kv_cache_dtype")
+    @classmethod
+    def _kv_choice(cls, v):
+        from ..optimiser import facts
+        if v is not None and v not in facts.engine_arg("vllm", "kv_cache_dtype")["choices"]:
+            raise ValueError("kv_cache_dtype must be one of vLLM v0.35.0's --kv-cache-dtype choices")
+        return v
+
+
 class PlanIn(BaseModel):
     project_id: str | None = None
     source: SourceIn
@@ -73,6 +93,7 @@ class PlanIn(BaseModel):
     gpu_type: str | None = Field(default=None, pattern="^(H100|H200|B200)$")
     precision: str | None = Field(default=None, pattern="^(bf16|fp8|nvfp4|mxfp4)$")
     speculative: SpeculativeIn | None = None
+    engine_settings: EngineSettingsIn | None = None
 
 
 class CreateIn(PlanIn):
@@ -171,9 +192,18 @@ def _plan(db: Session, project: models.Project, body: PlanIn, name: str) -> tupl
             perm.deny("invalid_request", "EAGLE-3 speculative decoding needs a draft model", 422)
         if spec["method"] == "ngram" and spec["draft_model"]:
             perm.deny("invalid_request", "N-gram speculative decoding uses no draft model", 422)
+    eng = body.engine_settings.model_dump(exclude_none=True) if body.engine_settings else None
+    if eng:
+        if body.tier not in ("dedicated", "shared") or source["engine"] != "vllm":
+            perm.deny("engine_settings_not_available", "Engine settings apply to dedicated and shared vLLM deployments only", 422)
+        from ..optimiser import facts
+        arch = facts.model_arch(source.get("library_model") or source.get("id") or "") or facts.model_arch(
+            (source.get("name") or "").rsplit("-v", 1)[0])
+        if eng.get("max_model_len") and arch and arch.get("max_context") and eng["max_model_len"] > arch["max_context"]:
+            perm.deny("invalid_request", f"max_model_len is above the model's context ({arch['max_context']})", 422)
     try:
         p = planner.plan(source=source, tier=body.tier, load=body.load.model_dump(), org_id=project.organisation_id,
-                         gpu_type=gpu, precision=body.precision, speculative=spec)
+                         gpu_type=gpu, precision=body.precision, speculative=spec, engine_settings=eng)
     except ValueError as e:
         perm.deny("too_large", str(e), 422)
     p["manifests"], p["serving"] = _render(db, project, body.tier, name, source, p)
@@ -327,6 +357,12 @@ def deployment_metrics(deployment_id: str, project_id: str, days: int = Query(de
         end = time.time()
         tl = get_telemetry().token_latency(s["namespace"], s["release"], end - days * 86400, end)
     out["engine_latency"] = None if tl is None else {"metric": ITL_METRIC, **tl}
+    # Speculative decoding acceptance (vLLM's spec_decode counters), only for deployments that use it.
+    sd = None
+    if s is not None and (d.plan or {}).get("speculative"):
+        sd = get_telemetry().spec_decode(s["namespace"], s["release"], end - days * 86400, end)
+    out["speculative"] = None if sd is None else {"method": d.plan["speculative"].get("method"),
+                                                  "metrics": list(SPEC_METRICS.values()), **sd}
     return {"days": days, "deployment_id": d.id, **out}
 
 

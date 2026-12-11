@@ -123,16 +123,46 @@ def reconcile(db: Session, org_id: str, project_ids: set[str], start: datetime, 
 
 
 def cache_stats(org_id: str, project_id: str, start: datetime, end: datetime) -> list[dict]:
-    """A1.14: prompt-cache hit rate per resource (endpoint, adapter, serverless model, reservation) from metered tokens."""
+    """A1.14: prompt-cache hit rate per resource (endpoint, adapter, serverless model, reservation) from metered tokens,
+    and what the cache saved: cached input tokens x (input price - cached input price), both read from the
+    BillingAdapter for the same SKU. `saved` is null with a reason when either price is not available (for example a
+    dedicated endpoint billed by GPU time, whose token SKUs carry no price)."""
     from ...adapters.metering import get_metering
     acc: dict[str, dict] = {}
+    cached: dict[str, dict[str, int]] = {}
     for line in get_metering().token_usage(org_id, start, end).lines:
         if line.project_id != project_id or line.meter not in ("input_tokens", "cache_read_input_tokens"):
             continue
         a = acc.setdefault(line.resource_id, {"resource_id": line.resource_id, "input_tokens": 0, "cache_read_input_tokens": 0})
         a[line.meter] += int(line.quantity)
+        if line.meter == "cache_read_input_tokens":
+            by_sku = cached.setdefault(line.resource_id, {})
+            by_sku[line.sku] = by_sku.get(line.sku, 0) + int(line.quantity)
     out = []
     for a in acc.values():
         total = a["input_tokens"] + a["cache_read_input_tokens"]
-        out.append({**a, "prompt_tokens": total, "hit_rate": round(a["cache_read_input_tokens"] / total, 4) if total else 0.0})
+        out.append({**a, "prompt_tokens": total, "hit_rate": round(a["cache_read_input_tokens"] / total, 4) if total else 0.0,
+                    **_cache_saving(org_id, cached.get(a["resource_id"], {}))})
     return sorted(out, key=lambda x: x["resource_id"])
+
+
+def _cache_saving(org_id: str, cached: dict[str, int]) -> dict:
+    """Prices come from the BillingAdapter only; the platform never invents one."""
+    if not cached:
+        return {"saved": 0.0, "currency": None, "saved_reason": None}
+    from ...adapters.billing import get_billing
+    billing, saved, currency = get_billing(), Decimal("0"), None
+    for sku, tokens in cached.items():
+        input_sku = sku.rsplit(".", 1)[0] + ".input_tokens"
+        try:
+            pin, pcached = billing.price_for(org_id, input_sku), billing.price_for(org_id, sku)
+        except NotImplementedError:
+            return {"saved": None, "currency": None, "saved_reason": "The billing platform is not connected, so no price is available"}
+        if pin.unit_price <= 0 or pin.pricing_unit == "unit" or pcached.pricing_unit == "unit" or pin.currency != pcached.currency:
+            return {"saved": None, "currency": None,
+                    "saved_reason": f"No per-token input price for {input_sku} (billed another way, for example by GPU time)"}
+        per_in = pin.unit_price / pin.units_per_pricing_unit
+        per_cached = pcached.unit_price / pcached.units_per_pricing_unit
+        saved += Decimal(tokens) * (per_in - per_cached)
+        currency = pin.currency
+    return {"saved": float(saved.quantize(Decimal("0.000001"))), "currency": currency, "saved_reason": None}

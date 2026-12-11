@@ -1,0 +1,21 @@
+tenant: org-parity
+model:
+  servedName: batch-8b
+  uri: s3://models/meta-llama/Llama-3.1-8B-Instruct
+gpu:
+  product: NVIDIA-H200
+engine:
+  maxModelLen: 16384
+  maxNumSeqs: 1024
+  maxNumBatchedTokens: 16384
+  quantization: fp8
+  kvCacheDtype: fp8
+lora:
+  enabled: true
+  maxLoras: 8
+  maxLoraRank: 64
+  runtimeUpdates: true
+streamer:
+  enabled: true
+autoscaling:
+  maxReplicas: 2
