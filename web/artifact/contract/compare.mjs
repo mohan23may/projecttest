@@ -129,6 +129,7 @@ const FT = (v, id, path = "") => `/v1/workloads/fine-tunes/${id}${path}`;
 // ------------------------------------------------------------------ the sequence
 
 const P = (v) => ({ project_id: v.lab });
+const SA = (v) => ({ project_id: v.sa });
 // YYYY-MM, `offset` months from this one.
 const month = (offset) => { const d = new Date(); const i = d.getUTCFullYear() * 12 + d.getUTCMonth() + offset;
   return `${String(Math.floor(i / 12)).padStart(4, "0")}-${String((i % 12) + 1).padStart(2, "0")}`; };
@@ -719,6 +720,31 @@ const steps = [
     { name: `POST assistant ask: ${q}`, run: (s, v) => s.send("POST", "/v1/assistant/ask", { json: { project_id: v.lab, question: q, page, workflow_id: "onboard-data" } }),
       same: (b) => b?.options && [b.kind, b.answer, b.step_id, b.options.map((o) => o.id), b.citations.map((c) => c.id)] })),
   { name: "POST assistant ask 422", run: (s, v) => s.send("POST", "/v1/assistant/ask", { json: { project_id: v.lab, question: "hi", workflow_id: "launch-rockets" } }) },
+
+  // Roles and duties (routers/models.py, api_keys.py, usage.py): approval needs manage and a second person, inference
+  // users create inference keys, the rate card follows the role.
+  { name: "POST /v1/projects duties", run: (s, v) => s.send("POST", "/v1/projects", { json: { name: "duties", gpu_quota: 0, services: ["models", "inference"],
+      grants: [{ principal_type: "group", principal_id: v.groups["ML engineering"], role: "developer" },
+        { principal_type: "group", principal_id: v.groups["Applications"], role: "inference_user" }] } }), save: (v, b) => { v.sa = b.id; } },
+  { name: "POST model own (duties)", run: (s, v) => s.send("POST", "/v1/models", { params: SA(v), json: { name: "mine-duties", base_model: "meta-llama/Llama-3.1-8B-Instruct" } }), save: (v, b) => { v.dutyModel = b.id; } },
+  { name: "POST model version own (duties)", run: (s, v) => s.send("POST", `/v1/models/${v.dutyModel}/versions`, { params: SA(v), json: { artifact_uri: "s3://b/duties" } }), save: (v, b) => { v.dutyVersion = b.id; } },
+  { name: "POST approve own version (separation of duties)", run: (s, v) => s.send("POST", `/v1/model-versions/${v.dutyVersion}/approve`, { params: SA(v) }), same: (b) => b?.error?.code },
+  { name: "POST approve as dev (needs manage)", run: (s, v) => s.send("POST", `/v1/model-versions/${v.dutyVersion}/approve`, { as: "dev", params: SA(v) }), same: (b) => b?.error?.code },
+  { name: "POST reject as dev (needs manage)", run: (s, v) => s.send("POST", `/v1/model-versions/${v.dutyVersion}/reject`, { as: "dev", params: SA(v) }), same: (b) => b?.error?.code },
+  { name: "POST reject own version", run: (s, v) => s.send("POST", `/v1/model-versions/${v.dutyVersion}/reject`, { params: SA(v) }), same: (b) => b?.stage },
+  { name: "POST api-key as app user (inference scope)", run: (s, v) => s.send("POST", "/v1/api-keys", { as: "app", params: SA(v), json: { name: "app-key", scopes: ["inference"] } }), same: (b) => b?.scopes ?? b?.error?.code },
+  { name: "POST api-key unknown scope", run: (s, v) => s.send("POST", "/v1/api-keys", { as: "app", params: SA(v), json: { name: "app-key2", scopes: ["manage"] } }) },
+  { name: "GET /v1/prices as app user", run: (s) => s.send("GET", "/v1/prices", { as: "app" }), same: (b) => b?.error?.code ?? "card" },
+  { name: "GET /v1/prices as dev", run: (s) => s.send("GET", "/v1/prices", { as: "dev" }), same: (b) => b?.error?.code ?? "card" },
+  // Project quota (routers/projects.py, docs/CAPACITY-LEDGER.md) and the one capacity ledger.
+  { name: "PATCH project quota as dev", run: (s, v) => s.send("PATCH", `/v1/projects/${v.mylab}/quota`, { as: "dev", json: { gpu_quota: 9 } }), same: (b) => b?.error?.code },
+  { name: "PATCH project quota (other org)", run: (s, v) => s.send("PATCH", `/v1/projects/${v.mylab}/quota`, { as: "other", json: { gpu_quota: 9 } }), same: (b) => b?.error?.code },
+  { name: "PATCH project quota over the free quota", run: (s, v) => s.send("PATCH", `/v1/projects/${v.mylab}/quota`, { json: { gpu_quota: 100000 } }), same: (b) => b?.error?.code },
+  { name: "PATCH project quota 422", run: (s, v) => s.send("PATCH", `/v1/projects/${v.mylab}/quota`, { json: { gpu_quota: -1, extra: 1 } }) },
+  { name: "PATCH project quota", run: (s, v) => s.send("PATCH", `/v1/projects/${v.mylab}/quota`, { json: { gpu_quota: 7 } }), same: (b) => b && [b.gpu_quota, b.in_use] },
+  { name: "PATCH project quota below use", run: (s, v) => s.send("PATCH", `/v1/projects/${v.lab}/quota`, { json: { gpu_quota: 0 } }), same: (b) => b?.error?.code ?? b?.gpu_quota },
+  { name: "POST bare-metal B200 (no pool)", run: (s, v) => s.send("POST", "/v1/bare-metal", { params: P(v), json: { name: "b200-pool", gpu_type: "B200", nodes: 1 } }), same: (b) => b?.error?.code },
+  { name: "GET contract in use by project", run: (s) => s.send("GET", "/v1/platform/contract"), same: (b) => b?.in_use?.projects?.map((p) => [p.name, p.in_use]) },
 ];
 
 // ------------------------------------------------------------------ run

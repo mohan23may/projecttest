@@ -108,7 +108,9 @@ export const toYaml = (docs: any[]) => docs.map((d, i) => (i ? "---\n" : "") + d
 // ------------------------------------------------------------------ templates.py
 
 const GPU_RESOURCE = "nvidia.com/gpu", GPU_LABEL = "nvidia.com/gpu.product";
-const GPU_PRODUCTS: Row = { H200: "NVIDIA-H200", H100: "NVIDIA-H100-80GB-HBM3", B200: "NVIDIA-B200" };
+const GPU_PRODUCTS: Row = { H200: "NVIDIA-H200", H100: "NVIDIA-H100-80GB-HBM3", B200: "NVIDIA-B200", L40S: "NVIDIA-L40S" };
+const RUNTIME_PATCH_MANAGER = "console.platform.example/templates";   // owner of the console's TrainJob runtime patch
+const GPU_TOLERATION = { key: GPU_RESOURCE, operator: "Exists", effect: "NoSchedule" };
 export const CATALOGUE = [
   { key: "pytorch-ddp", name: "PyTorch DDP", kind: "TrainJob", framework: "pytorch",
     description: "Data-parallel training with torch.distributed (DDP) on Kubeflow Trainer",
@@ -135,7 +137,10 @@ const trainjob = (t: Row, p: Row) => ({
   spec: { suspend: true, runtimeRef: { apiGroup: "trainer.kubeflow.org", kind: "ClusterTrainingRuntime", name: "torch-distributed" },
     trainer: { image: p.image, command: [...p.command], numNodes: p.nodes, resourcesPerNode: resources(p.gpus_per_node),
       env: [{ name: "NCCL_DEBUG", value: "WARN" }, ...(t.key === "pytorch-fsdp" ? [{ name: "FSDP_SHARDING_STRATEGY", value: "FULL_SHARD" }] : [])] },
-    podSpecOverrides: [{ targetJobs: [{ name: "node" }], nodeSelector: { [GPU_LABEL]: GPU_PRODUCTS[p.gpu_type] ?? p.gpu_type } }] } });
+    // Trainer v2.4.0 runtimePatches (kubeflow/trainer@v2.4.0 pkg/apis/trainer/v1alpha1/trainjob_types.go:124, :329-347)
+    runtimePatches: [{ manager: RUNTIME_PATCH_MANAGER, trainingRuntimeSpec: { template: { spec: {
+      replicatedJobs: [{ name: "node", template: { spec: { template: { spec: {
+        nodeSelector: { [GPU_LABEL]: GPU_PRODUCTS[p.gpu_type] ?? p.gpu_type } } } } } }] } } } }] } });
 const rayPod = (p: Row, gpus: number, role: string) => ({ spec: { containers: [{ name: `ray-${role}`, image: p.image, resources: resources(gpus, 8, 64) }],
   ...(gpus ? { nodeSelector: { [GPU_LABEL]: GPU_PRODUCTS[p.gpu_type] ?? p.gpu_type } } : {}) } });
 const rayjob = (_t: Row, p: Row) => ({
@@ -171,15 +176,20 @@ const KAPI = "kueue.x-k8s.io/v1beta1";
 export const PRIORITY_CLASSES: Record<string, number> = { low: 100, normal: 1000, high: 10000 };
 const cqName = (projectId: string) => `cq-${projectId.replace(/-/g, "").slice(0, 12)}`;
 const LOCAL_QUEUE = "default";
+const KUEUE_COHORT = "gpu-pool";
+const kquota = (name: string, amount: number | string) => ({ name, nominalQuota: amount, borrowingLimit: 0, lendingLimit: amount });
 function kueueRender(projectId: string, namespace: string, gpuType: string, quota: number): Row[] {
   const flavor = `gpu-${gpuType.toLowerCase()}`;
   return [
-    { apiVersion: KAPI, kind: "ResourceFlavor", metadata: { name: flavor }, spec: { nodeLabels: { [GPU_LABEL]: GPU_PRODUCTS[gpuType] ?? gpuType } } },
+    { apiVersion: KAPI, kind: "ResourceFlavor", metadata: { name: flavor },
+      spec: { nodeLabels: { [GPU_LABEL]: GPU_PRODUCTS[gpuType] ?? gpuType }, tolerations: [{ ...GPU_TOLERATION }] } },
+    // In cohort gpu-pool: lends its idle quota (lendingLimit = quota), never borrows (borrowingLimit 0), takes lent
+    // capacity back by preemption (kubernetes-sigs/kueue@v0.17.8 apis/kueue/v1beta1/clusterqueue_types.go:79,235-259,483).
     { apiVersion: KAPI, kind: "ClusterQueue", metadata: { name: cqName(projectId), labels: { "console/project-id": projectId } },
-      spec: { namespaceSelector: { matchLabels: { "kubernetes.io/metadata.name": namespace } }, queueingStrategy: "BestEffortFIFO",
-        preemption: { withinClusterQueue: "Never", reclaimWithinCohort: "Never" },
+      spec: { cohort: KUEUE_COHORT, namespaceSelector: { matchLabels: { "kubernetes.io/metadata.name": namespace } }, queueingStrategy: "BestEffortFIFO",
+        preemption: { withinClusterQueue: "Never", reclaimWithinCohort: "Any" },
         resourceGroups: [{ coveredResources: ["cpu", "memory", GPU_RESOURCE], flavors: [{ name: flavor, resources: [
-          { name: "cpu", nominalQuota: quota * 16 }, { name: "memory", nominalQuota: `${quota * 160}Gi` }, { name: GPU_RESOURCE, nominalQuota: quota }] }] }] } },
+          kquota("cpu", quota * 16), kquota("memory", `${quota * 160}Gi`), kquota(GPU_RESOURCE, quota)] }] }] } },
     { apiVersion: KAPI, kind: "LocalQueue", metadata: { name: LOCAL_QUEUE, namespace }, spec: { clusterQueue: cqName(projectId) } },
     ...Object.entries(PRIORITY_CLASSES).map(([name, value]) => ({ apiVersion: KAPI, kind: "WorkloadPriorityClass", metadata: { name }, value,
       description: `${name} priority for batch jobs` })),
@@ -611,7 +621,7 @@ function wsSettings(project: Row) {
 function wsStart(project: Row, w: Row) {
   const running = where("wl_workspaces", (x) => x.organisation_id === project.organisation_id && x.project_id === project.id && x.status !== "stopped" && x.id !== w.id)
     .reduce((n, x) => n + x.gpus, 0);
-  if (w.gpus && Sv.gpusInUse(project) + running + w.gpus > project.gpu_quota) deny("quota_exceeded", "The workspace needs more GPUs than the project has left");
+  if (w.gpus && !Sv.fits(project, running + w.gpus, "workload")) deny("quota_exceeded", "The workspace needs more GPUs than the project has left");
   const now = wall();
   hub().servers[`${w.hub_user}|${w.name}`] = { started: now, last_activity: now, options: { profile: w.profile, image: IMAGES.find((i) => i.key === w.image)!.image }, stopped: false };
   const st = hubStatus(w.hub_user, w.name);

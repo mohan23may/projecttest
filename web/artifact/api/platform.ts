@@ -5,7 +5,7 @@ import * as A from "./adapters";
 import { bool, deny, dict, int, iso, list, obj, opt, def, parseTime, pyList, Req, Router, Row, round, sortedStrings, str, uuid,
   Schema, hexToken } from "./core";
 import { sha256 } from "./hash";
-import { canonical, keyId as signingKeyId, sign as signPayload, verify as verifySignature } from "./baremetal";
+import { canonical, keyHistory, sign as signPayload, verifyWith } from "./baremetal";
 import * as P from "./perm";
 import * as Sv from "./services";
 import { ad, byId, find, insert, mclock, remove, S, tbl, where } from "./state";
@@ -248,7 +248,7 @@ function sovereignty(orgId: string, projectId: string | null): Row | undefined {
   return rows.find((r) => r.project_id === null) ?? rows.find((r) => projectId !== null && r.project_id === projectId);
 }
 
-function place(orgId: string, projectId: string | null, regionId: string | null, sku: Row | null = null): [string, string] {
+export function place(orgId: string, projectId: string | null, regionId: string | null, sku: Row | null = null): [string, string] {
   regionId = regionId || cat.default_region;
   const region = catRegion(regionId!);
   if (!region || region.status === "retired") deny("invalid_request", `Unknown region ${regionId}`, 422);
@@ -262,12 +262,12 @@ function place(orgId: string, projectId: string | null, regionId: string | null,
   return [regionId!, regionId!];
 }
 
-function allocate(orgId: string, projectId: string, kind: string, resourceId: string, region: string, gpuType: string, gpus: number,
+export function allocate(orgId: string, projectId: string, kind: string, resourceId: string, region: string, gpuType: string, gpus: number,
                   billingSku: string, at: number, preemptible = false) {
   return insert("platform_allocations", { id: uuid(), organisation_id: orgId, project_id: projectId, resource_kind: kind, resource_id: resourceId,
     region, gpu_type: gpuType, gpus, preemptible, billing_sku: billingSku, started_at: at, ended_at: null });
 }
-function endAllocation(orgId: string, resourceId: string, at: number) {
+export function endAllocation(orgId: string, resourceId: string, at: number) {
   for (const a of where("platform_allocations", (x) => x.organisation_id === orgId && x.resource_id === resourceId && x.ended_at === null)) a.ended_at = at;
 }
 
@@ -350,7 +350,7 @@ function quotaDelta(orgId: string, region: string, gpuType: string, gpus: number
 
 const fmtG = (n: number) => String(n);
 
-function check(org: Row, region: string, gpuType: string, gpus: number, kind = "on_demand"): Row[] {
+export function check(org: Row, region: string, gpuType: string, gpus: number, kind = "on_demand"): Row[] {
   const [limit, scope] = tenantQuota(org, gpuType);
   if (tenantHeld(org.id, scope === "all" ? null : gpuType) + quotaDelta(org.id, region, gpuType, gpus, kind) > limit)
     deny("quota_exceeded", `${fmtG(gpus)} ${gpuType} GPUs would exceed the tenant quota of ${limit}`);
@@ -381,7 +381,12 @@ function reservedHeadroom(orgId: string, region: string, gpuType: string) {
   return h.reserved - h.in_use;
 }
 
-function preempt(victims: Row[]) {
+// The project's GPU quota, from the one capacity ledger (services.projectLedger, docs/CAPACITY-LEDGER.md).
+function requireProjectQuota(project: Row, gpus: number, kind: "cluster" | "workload" | "direct") {
+  if (gpus > 0 && !Sv.fits(project, gpus, kind)) deny("quota_exceeded", `${gpus} more GPUs would exceed the project quota of ${project.gpu_quota}`);
+}
+
+export function preempt(victims: Row[]) {
   const at = now();
   for (const a of victims) {
     const i = find("platform_instances", (x) => x.id === a.resource_id && x.organisation_id === a.organisation_id);
@@ -637,6 +642,7 @@ export function register(R: Router) {
     if (find("clusters", (c) => c.organisation_id === u.organisation_id && c.name === body.name && c.status !== "deleted"))
       deny("already_exists", "A cluster with this name exists", 409);
     const [region, cp] = place(u.organisation_id, project.id, body.region, sku);
+    requireProjectQuota(project, nodes * shape.gpus_per_node, "cluster");
     const org = byId("organisations", u.organisation_id)!;
     preempt(check(org, region, shape.gpu_type, nodes * shape.gpus_per_node));
     const c = insert("clusters", { id: uuid(), organisation_id: org.id, name: body.name, type: shape.type, gpu_type: shape.gpu_type,
@@ -681,7 +687,10 @@ export function register(R: Router) {
     if (!(shape.min_nodes <= body.nodes && body.nodes <= shape.max_nodes)) deny("invalid_request", `${shape.id} takes ${shape.min_nodes} to ${shape.max_nodes} nodes`, 422);
     if (body.nodes === d.node_count) return clusterOut(c, d);
     const org = byId("organisations", u.organisation_id)!;
-    if (body.nodes > d.node_count) preempt(check(org, d.region, c.gpu_type, (body.nodes - d.node_count) * d.gpus_per_node));
+    if (body.nodes > d.node_count) {
+      requireProjectQuota(project, (body.nodes - d.node_count) * d.gpus_per_node, "cluster");
+      preempt(check(org, d.region, c.gpu_type, (body.nodes - d.node_count) * d.gpus_per_node));
+    }
     cScale(d.external_id, body.nodes);
     const at = now();
     endAllocation(org.id, c.id, at);
@@ -761,6 +770,7 @@ export function register(R: Router) {
     const [region] = place(u.organisation_id, project.id, body.region, sku);
     const org = byId("organisations", u.organisation_id)!;
     const gpus = gpusHeld(sku);
+    requireProjectQuota(project, gpus, "direct");
     if (sku.pricing === "reserved" && reservedHeadroom(org.id, region, sku.gpu_type) < gpus)
       deny("no_reservation", `Reserved SKUs need a reservation with free ${sku.gpu_type} GPUs in ${region}`, 409);
     preempt(check(org, region, sku.gpu_type, gpus, sku.pricing === "preemptible" ? "preemptible" : "on_demand"));
@@ -895,6 +905,7 @@ export function register(R: Router) {
     for (const a of where("platform_allocations", (x) => x.organisation_id === org.id && x.ended_at === null)) heldBy[a.project_id] = (heldBy[a.project_id] ?? 0) + a.gpus;
     const projects = where("projects", (p) => p.organisation_id === org.id).sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
     const allocated = projects.reduce((n, p) => n + (p.gpu_quota ?? 0), 0);
+    const [inUseTotal, inUseProjects] = Sv.organisationInUse(org.id);
     return {
       order: order ? contractOrderOut(order, org) : null,
       committed: committedOf(org),
@@ -902,7 +913,8 @@ export function register(R: Router) {
         pools: sortedStrings(Object.keys(reserved)).map((k) => ({ region: k.split("|")[0], gpu_type: k.split("|")[1], gpus: reserved[k] })) },
       allocated_to_projects: { gpus: allocated, projects: projects.map((p) => ({ id: p.id, name: p.name, gpu_quota: p.gpu_quota, held: round(heldBy[p.id] ?? 0, 2) })) },
       unallocated: org.gpu_quota_total - allocated,
-      in_use: { gpus: round(pools.reduce((n, p) => n + p.in_use + p.preemptible, 0), 2), pools },
+      // one ledger (docs/CAPACITY-LEDGER.md): per project max(cluster, workloads) + direct; `pools` is the regional pool view
+      in_use: { gpus: inUseTotal, projects: inUseProjects, pools },
       sign_off: order ? signOffOut(signOffOf(org.id, order.id)) : null,
     };
   });
@@ -934,10 +946,14 @@ export function register(R: Router) {
     if (!s) return { valid: false, reason: "not_signed", signature_valid: false, terms_match: false };
     let signed: Row = {};
     try { signed = JSON.parse(s.payload); } catch { /* an unreadable payload does not verify */ }
-    const signatureValid = s.key_id === signingKeyId() && verifySignature(s.payload, s.signature) && signed.terms_sha256 === s.terms_sha256;
+    const history = keyHistory();
+    const known = history.some((k) => k.key_id === s.key_id);
+    const signatureValid = known && verifyWith(s.key_id, s.payload, s.signature) && signed.terms_sha256 === s.terms_sha256;
     const termsMatch = s.terms_sha256 === termsSha(contractTerms(org, order));
-    return { valid: signatureValid && termsMatch, reason: signatureValid && termsMatch ? null : !signatureValid ? "signature_invalid" : "terms_changed",
-      signature_valid: signatureValid, terms_match: termsMatch, key_id: s.key_id, signed_at: iso(s.signed_at) };
+    const reason = signatureValid && termsMatch ? null : !known ? "unknown_key" : !signatureValid ? "signature_invalid" : "terms_changed";
+    const status = history.find((k) => k.key_id === s.key_id)?.status ?? "unknown";
+    return { valid: signatureValid && termsMatch, reason, signature_valid: signatureValid, terms_match: termsMatch, key_id: s.key_id,
+      key_status: status, key_history: history, signed_at: iso(s.signed_at) };
   });
   R.get(`${B}/orders`, (r) => {
     const u = user(r);
@@ -998,6 +1014,7 @@ export function register(R: Router) {
     const sku = catSku(body.sku_id);
     if (!sku || sku.product !== "confidential_ai") deny("invalid_request", `Unknown enclave SKU ${body.sku_id}`, 422);
     const [region] = place(u.organisation_id, project.id, body.region, sku);
+    requireProjectQuota(project, 1, "direct");
     const org = byId("organisations", u.organisation_id)!;
     preempt(check(org, region, sku.gpu_type, 1));
     const e = insert("platform_enclaves", { id: uuid(), organisation_id: org.id, project_id: project.id, name: body.name, sku_id: sku.id, region,

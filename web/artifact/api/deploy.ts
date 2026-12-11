@@ -873,7 +873,7 @@ function registerScaling(R: Router) {
     if (body.min_replicas > body.max_replicas) deny("invalid_request", "min_replicas is more than max_replicas", 422);
     const e = byId("endpoints", d.endpoint_id)!;
     const extra = (body.max_replicas - e.max_replicas) * e.gpus_per_replica;
-    if (extra > 0 && Sv.gpusInUse(project) + extra > project.gpu_quota)
+    if (extra > 0 && !Sv.fits(project, extra, "workload"))
       deny("quota_exceeded", "The new maximum needs more GPUs than the project has left", 403);
     const before = { min_replicas: e.min_replicas, max_replicas: e.max_replicas };
     e.min_replicas = body.min_replicas; e.max_replicas = body.max_replicas;

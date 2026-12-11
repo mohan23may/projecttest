@@ -348,8 +348,8 @@ export function actualCost(orgId: string, gpuType: string, gpuSeconds: number): 
 
 // ------------------------------------------------------------------ trainer.py (Kubeflow Trainer v2 TrainJob manifests)
 
-const TRAINING_RUNTIME = "torch-distributed", IMAGE_LLAMAFACTORY = "registry.aicloud.example/trainers/llamafactory:0.9.3",
-  IMAGE_TRL = "registry.aicloud.example/trainers/trl-grpo:0.24", S3_SECRET = "training-s3", HF_SECRET = "hf-token", GATEWAY_SECRET = "aicloud-gateway-key";
+const TRAINING_RUNTIME = "torch-distributed", IMAGE_LLAMAFACTORY = "registry.aicloud.example/trainers/llamafactory:0.9.5",
+  IMAGE_TRL = "registry.aicloud.example/trainers/trl-grpo:1.20.0", S3_SECRET = "training-s3", HF_SECRET = "hf-token", GATEWAY_SECRET = "aicloud-gateway-key";
 const STAGE: Row = { sft: "sft", distillation: "sft", vision_sft: "sft", dpo: "dpo", pretrain: "pt" };
 const jobName = (s: Row) => "ft-" + s.job_id.replace(/-/g, "").slice(0, 16);
 const micro = (s: Row) => (["dpo", "rft", "vision_sft"].includes(s.objective) ? 1 : 2);
@@ -390,7 +390,7 @@ function datasetInfo(s: Row): Row {
 }
 function trlGrpoConfig(s: Row): Row {
   const hp = s.hyperparams;
-  const cfg: Row = { model_name_or_path: modelPath(s), trust_remote_code: false, torch_dtype: "bfloat16", dataset_name: "/workspace/data/train.jsonl",
+  const cfg: Row = { model_name_or_path: modelPath(s), trust_remote_code: false, dtype: "bfloat16", dataset_name: "/workspace/data/train.jsonl",
     output_dir: "/workspace/output", learning_rate: hp.learning_rate, num_train_epochs: hp.epochs, lr_scheduler_type: "cosine", warmup_ratio: hp.warmup_ratio,
     per_device_train_batch_size: hp.num_generations, gradient_accumulation_steps: Math.max(1, Math.floor(hp.batch_size / (hp.num_generations * Math.max(s.gpu_count, 1)))),
     num_generations: hp.num_generations, beta: hp.kl_coef, max_completion_length: hp.max_completion_length, temperature: hp.temperature, use_vllm: true,

@@ -8,6 +8,7 @@ import { b64, ed25519PublicKey, ed25519Sign, ed25519Verify, fromB64, randomBytes
 import * as P from "./perm";
 import { hostLocation } from "./fleet";
 import * as Sv from "./services";
+import * as Pl from "./platform";
 import { ad, byId, find, insert, mclock, where } from "./state";
 
 const SERVICE = "bare_metal";
@@ -50,6 +51,9 @@ export function sign(payload: Row): [string, string, string] {
 export function verify(text: string, signature: string): boolean {
   try { return ed25519Verify(pubRaw(), utf8(text), fromB64(signature)); } catch { return false; }
 }
+// Key rotation (signing.py): the in-browser API has one key and no retired keys, so the history is the current key.
+export const keyHistory = (): Row[] => [{ key_id: keyId(), status: "current" }];
+export const verifyWith = (kid: string, text: string, signature: string) => kid === keyId() && verify(text, signature);
 
 // ------------------------------------------------------------------ mock adapters
 
@@ -396,6 +400,7 @@ function release(alloc: Row) {
     sanitise(h, alloc.organisation_id, alloc.id);
   }
   alloc.status = "released"; alloc.released_at = at;
+  Pl.endAllocation(alloc.organisation_id, alloc.id, at);     // the pool and tenant-quota record (bare_metal kind)
 }
 
 const hostsOf = (alloc: Row) => hostsByName(where("bm_hosts", (h) => h.allocation_id === alloc.id && h.organisation_id === alloc.organisation_id));
@@ -612,7 +617,7 @@ const SHA256 = "^[a-f0-9]{64}$";
 const NAME63 = "^[a-z0-9][a-z0-9-]*$";
 const BareMetalIn = obj({ name: str({ min: 2, max: 63, pattern: NAME63 }), gpu_type: str({ pattern: "^(H200|H100|B200)$" }),
   nodes: int({ ge: 1, le: 64 }), image_id: opt(str()), term: def(str({ pattern: "^(on_demand|reserved|committed)$" }), "on_demand"),
-  term_months: def(int({ ge: 0, le: 60 }), 0) });
+  term_months: def(int({ ge: 0, le: 60 }), 0), region: opt(str({ max: 32 })) });
 const imageFields = { name: str({ min: 2, max: 63, pattern: "^[a-z0-9][a-z0-9.-]*$" }), os: str({ min: 2, max: 63 }),
   url: str({ min: 8, max: 500, pattern: "^(https|oci)://" }), checksum_sha256: str({ pattern: SHA256 }), supported_server_types: list(str(), { min: 1 }) };
 const ImageIn = obj(imageFields);
@@ -682,9 +687,12 @@ export function registerCore(R: Router, commit: () => void) {
     r.check();
     const project = P.require(user, pid, "create", SERVICE);
     const wanted = body.nodes * GPUS_PER_NODE;
-    if (Sv.gpusInUse(project) + wanted > project.gpu_quota)
+    // One capacity ledger (docs/CAPACITY-LEDGER.md): the project quota, then the tenant quota and the regional pool.
+    if (!Sv.fits(project, wanted, "direct"))
       deny("quota_exceeded", `${wanted} GPUs would exceed the project quota of ${project.gpu_quota}`);
     const org = byId("organisations", user.organisation_id)!;
+    const [region] = Pl.place(org.id, project.id, body.region ?? null);
+    const victims = Pl.check(org, region, body.gpu_type, wanted);
     let a: Row;
     try {
       a = provision(org, project, body.name, body.gpu_type, body.nodes, body.image_id, body.term, body.term_months, user.email, commit);
@@ -692,8 +700,10 @@ export function registerCore(R: Router, commit: () => void) {
       if (e instanceof BareMetalError) deny(e.code, e.message, e.status);
       throw e;
     }
+    if (victims.length) Pl.preempt(victims);
+    Pl.allocate(org.id, project.id, "bare_metal", a.id, region, a.gpu_type, wanted, `node.${a.gpu_type}.bare_metal`, now());
     P.audit(user, "bare_metal.allocate", a.id, { after: { gpu_type: a.gpu_type, nodes: a.nodes, image_id: a.image_id, term: a.term,
-      hosts: hostsOf(a).map((h) => h.id) } });
+      region, hosts: hostsOf(a).map((h) => h.id) } });
     return allocationOut(a);
   }, 201);
   R.del("/v1/bare-metal/{allocation_id}", (r) => {
@@ -712,7 +722,7 @@ export function register(R: Router) {
   const C = "/v1/bare-metal", I = "/v1/internal/bare-metal";
   R.get(`${C}/signing-key`, (r) => {
     P.currentUser(r);
-    return { algorithm: "Ed25519", key_id: keyId(), public_key_pem: publicPem() };
+    return { algorithm: "Ed25519", key_id: keyId(), public_key_pem: publicPem(), key_history: keyHistory() };
   });
   R.get(`${C}/images`, (r) => {
     const { user, pid } = projectQ(r); r.check();
@@ -774,7 +784,7 @@ export function register(R: Router) {
     const project = P.require(user, pid, "read", SERVICE);
     const x = report(user, project, r.params.report_id);
     if (x.signature === null) return { valid: false, reason: "not_signed_yet", status: x.status };
-    return { valid: x.key_id === keyId() && verify(x.payload, x.signature), key_id: x.key_id, accepted_at: iso(x.accepted_at) };
+    return { valid: verifyWith(x.key_id, x.payload, x.signature), key_id: x.key_id, accepted_at: iso(x.accepted_at), key_history: keyHistory() };
   });
   const sanitisation = (user: Row, project: Row, id: string) => {
     const ids = new Set(where("bare_metal_allocations", (a) => a.organisation_id === user.organisation_id && a.project_id === project.id).map((a) => a.id));
@@ -791,7 +801,7 @@ export function register(R: Router) {
     const { user, pid } = projectQ(r); r.check();
     const project = P.require(user, pid, "read", SERVICE);
     const x = sanitisation(user, project, r.params.report_id);
-    return { valid: x.key_id === keyId() && verify(x.payload, x.signature), key_id: x.key_id };
+    return { valid: verifyWith(x.key_id, x.payload, x.signature), key_id: x.key_id, key_history: keyHistory() };
   });
   R.get(`${C}/{allocation_id}`, (r) => {
     const { user, pid } = projectQ(r); r.check();

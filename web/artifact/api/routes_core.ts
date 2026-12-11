@@ -79,6 +79,8 @@ function freeQuota(org: Row, exclude: string | null = null) {
   return org.gpu_quota_total - where("projects", (p) => p.organisation_id === org.id && p.id !== exclude).reduce((n, p) => n + p.gpu_quota, 0);
 }
 
+const ProjectQuotaIn = obj({ gpu_quota: int({ ge: 0, le: 100000 }) }, { forbid: true });
+
 const settingsOut = (s: Row) => ({ require_eval_gate: s.require_eval_gate, auto_approve: s.auto_approve,
   default_eval_suite: s.default_eval_suite, max_regression: s.max_regression });
 
@@ -269,6 +271,28 @@ export function register(R: Router) {
     P.audit(user, "project.settings", project.id, { before, after: settingsOut(s) });
     return { ...projectOut(project), settings: settingsOut(s) };
   });
+  // PATCH /v1/projects/{id}/quota (docs/CAPACITY-LEDGER.md): organisation admins only; at most what the organisation
+  // has unallocated plus the project's current quota; not below what the project holds now or its Kueue queue quota.
+  R.patch("/v1/projects/{project_id}/quota", (r) => {
+    const user = P.currentUser(r);
+    const body = r.body(ProjectQuotaIn);
+    r.check();
+    P.requireOrgAdmin(user);
+    const project = P.require(user, r.params.project_id, "read");
+    const org = byId("organisations", user.organisation_id)!;
+    const free = freeQuota(org, project.id);
+    if (body.gpu_quota > free) deny("quota_exceeded", `The organisation has ${free} GPUs to allocate to this project`);
+    const held = Sv.ledgerInUse(Sv.projectLedger(project));
+    if (body.gpu_quota < held) deny("quota_below_use", `The project holds ${held} GPUs now; release some before lowering its quota`, 409);
+    const queue = find("wl_queue_settings", (q) => q.organisation_id === org.id && q.project_id === project.id);
+    if (queue && body.gpu_quota < queue.gpu_quota) deny("quota_below_queue", `The project's Kueue queue has ${queue.gpu_quota} GPUs; lower it first`, 409);
+    const before = project.gpu_quota;
+    if (body.gpu_quota !== before) {
+      project.gpu_quota = body.gpu_quota;
+      P.audit(user, "project.quota", project.id, { before: { gpu_quota: before }, after: { gpu_quota: body.gpu_quota }, held });
+    }
+    return { ...projectOut(project), gpu_quota_free: freeQuota(org), in_use: Sv.ledgerOut(Sv.projectLedger(project)) };
+  });
   R.put("/v1/projects/{project_id}/services", (r) => {
     const user = P.currentUser(r);
     const body = r.body(ServicesIn);
@@ -427,20 +451,24 @@ export function register(R: Router) {
     return { ...versionOut(v), model: { id: m.id, name: m.name, source: m.source },
       lineage: { base_model: m.base_model, dataset_id: v.dataset_id, job_id: v.job_id, evaluation_id: v.eval_id, endpoints } };
   });
-  const stageChange = (change: (v: Row, s: Row) => void) => (r: Req) => {
+  // Approve and reject are decisions: they need `manage`, and the approver may not be the version's author (separation
+  // of duties). Archive needs `create` (routers/models.py).
+  const stageChange = (change: (v: Row, s: Row) => void, action = "create", notAuthor = false) => (r: Req) => {
     const user = P.currentUser(r);
     const projectId = r.q("project_id");
     r.check();
-    const project = P.require(user, projectId, "create", "models");
+    const project = P.require(user, projectId, action, "models");
     const v = Sv.getVersion(project, r.params.version_id);
     if (!v) deny("not_found", "Model version not found", 404);
+    if (notAuthor && v.created_by === user.email)
+      deny("separation_of_duties", "The author of a model version cannot approve it; ask another project admin");
     const before = v.stage;
     try { change(v, Sv.settingsFor(project)); } catch (e) { Sv.raise(e); }
     P.audit(user, "model_version.stage", v.id, { before, after: v.stage });
     return versionOut(v);
   };
-  R.post("/v1/model-versions/{version_id}/approve", stageChange((v, s) => Sv.approve(v, s)));
-  R.post("/v1/model-versions/{version_id}/reject", stageChange((v) => Sv.reject(v)));
+  R.post("/v1/model-versions/{version_id}/approve", stageChange((v, s) => Sv.approve(v, s), "manage", true));
+  R.post("/v1/model-versions/{version_id}/reject", stageChange((v) => Sv.reject(v), "manage"));
   R.post("/v1/model-versions/{version_id}/archive", stageChange((v) => Sv.archive(v)));
 
   // endpoints.py
@@ -516,6 +544,7 @@ export function register(R: Router) {
   });
 
   // api_keys.py
+  const SCOPE_ACTION: Record<string, string> = { inference: "use" };
   const isManager = (user: Row, project: Row, services: string[]) => services.some((s) => P.can(user, project, "manage", s));
   R.get("/v1/api-keys", (r) => {
     const user = P.currentUser(r);
@@ -532,9 +561,12 @@ export function register(R: Router) {
     const projectId = r.q("project_id");
     const body = r.body(ApiKeyIn);
     r.check();
-    const [project] = P.requireAny(user, projectId, "create", SERVICES);
-    const unknown = body.scopes.filter((s: string) => s !== "inference");
+    // A key carries only scopes whose action its creator holds: `inference` calls models and needs `use`.
+    const unknown = body.scopes.filter((s: string) => !(s in SCOPE_ACTION));
     if (unknown.length || !body.scopes.length) deny("invalid_request", `Unknown scopes: ${pyList(sortedStrings(new Set(unknown)))}`, 422);
+    const [project] = P.requireAny(user, projectId, "read", SERVICES);
+    for (const scope of sortedStrings(new Set(body.scopes as string[])))
+      if (!SERVICES.some((s) => P.can(user, project, SCOPE_ACTION[scope], s))) deny("role_not_allowed", `Your role does not allow keys with the '${scope}' scope`);
     const scopes = sortedStrings(new Set(body.scopes));
     const created = A.gwCreateKey(project.organisation_id, project.id, body.name, scopes);
     const k = insert("api_keys", { id: uuid(), organisation_id: project.organisation_id, project_id: project.id, name: body.name,
@@ -758,9 +790,14 @@ export function register(R: Router) {
     if (format === "focus") headers["x-focus-version"] = Sv.FOCUS_VERSION;
     return { status: 200, text: csv(rows, columns), contentType: "text/csv; charset=utf-8", headers };
   });
+  // The rate card follows the billing mode (contract customers see none) and the role: organisation admins and members
+  // who can create billable resources see it; inference users and viewers do not (routers/usage.py).
   R.get("/v1/prices", (r) => {
     const user = P.currentUser(r);
-    return Sv.rateCard(byId("organisations", user.organisation_id)!);
+    const org = byId("organisations", user.organisation_id)!;
+    if (!user.is_org_admin && !where("projects", (p) => p.organisation_id === org.id).some((p) => P.allowedActions(user, p, null).has("create")))
+      deny("role_not_allowed", "Prices are shown to organisation admins and members who can create resources");
+    return Sv.rateCard(org);
   });
 
 }

@@ -20,16 +20,44 @@ export const SERVING_STAGES = ["approved", "canary", "live"];
 
 export const chooseRouting = (maxReplicas: number, requested: string | null) => requested || (maxReplicas > 1 ? "dynamo" : "direct");
 
-export function gpusInUse(project: Row): number {
-  let n = 0;
-  for (const e of where("endpoints", (e) => e.organisation_id === project.organisation_id && e.project_id === project.id &&
-    e.type !== "serverless" && e.status !== "deleted")) n += e.max_replicas * e.gpus_per_replica;
-  for (const j of where("training_jobs", (j) => j.organisation_id === project.organisation_id && j.project_id === project.id &&
-    ["queued", "running"].includes(j.status))) n += j.gpu_count;
-  for (const a of where("bare_metal_allocations", (a) => a.organisation_id === project.organisation_id && a.project_id === project.id &&
-    a.status === "allocated")) n += a.nodes * a.gpus_per_node;
-  return n;
+// One capacity ledger (app/services/capacity.py, docs/CAPACITY-LEDGER.md): in_use = max(cluster, workloads) + direct.
+// cluster: platform clusters (platform_allocations kind cluster); workloads: dedicated and batch endpoints and queued or
+// running training jobs, which run on those clusters; direct: instances, enclaves and allocated bare-metal nodes (the
+// bare_metal platform_allocations row is for pool accounting and is not counted again).
+export type Ledger = { cluster: number; workloads: number; direct: number };
+const r2 = (x: number) => Math.round(x * 100) / 100;
+export const ledgerInUse = (l: Ledger) => Math.max(l.cluster, l.workloads) + l.direct;
+export const ledgerOut = (l: Ledger) => ({ cluster_gpus: r2(l.cluster), workload_gpus: r2(l.workloads), direct_gpus: r2(l.direct), in_use: r2(ledgerInUse(l)) });
+export function projectLedger(project: Row): Ledger {
+  const org = project.organisation_id, pid = project.id;
+  let workloads = 0, direct = 0, cluster = 0;
+  for (const e of where("endpoints", (e) => e.organisation_id === org && e.project_id === pid && e.type !== "serverless" && e.status !== "deleted"))
+    workloads += e.max_replicas * e.gpus_per_replica;
+  for (const j of where("training_jobs", (j) => j.organisation_id === org && j.project_id === pid && ["queued", "running"].includes(j.status)))
+    workloads += j.gpu_count;
+  for (const a of where("bare_metal_allocations", (a) => a.organisation_id === org && a.project_id === pid && a.status === "allocated"))
+    direct += a.nodes * a.gpus_per_node;
+  for (const a of where("platform_allocations", (a) => a.organisation_id === org && a.project_id === pid && a.ended_at == null)) {
+    if (a.resource_kind === "cluster") cluster += a.gpus;
+    else if (a.resource_kind !== "bare_metal") direct += a.gpus;
+  }
+  return { cluster, workloads, direct };
 }
+export function fits(project: Row, gpus: number, kind: "cluster" | "workload" | "direct"): boolean {
+  const l = projectLedger(project);
+  const after = { cluster: l.cluster + (kind === "cluster" ? gpus : 0), workloads: l.workloads + (kind === "workload" ? gpus : 0),
+    direct: l.direct + (kind === "direct" ? gpus : 0) };
+  return ledgerInUse(after) <= project.gpu_quota;
+}
+export function organisationInUse(orgId: string): [number, Row[]] {
+  const rows: Row[] = [];
+  for (const p of where("projects", (p) => p.organisation_id === orgId).sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))) {
+    const l = projectLedger(p);
+    if (ledgerInUse(l)) rows.push({ project_id: p.id, name: p.name, ...ledgerOut(l) });
+  }
+  return [r2(rows.reduce((t, r) => t + r.in_use, 0)), rows];
+}
+export const gpusInUse = (project: Row): number => ledgerInUse(projectLedger(project));
 
 export const hasCluster = (project: Row) => where("project_clusters", (pc) => pc.project_id === project.id).length > 0;
 
@@ -39,7 +67,7 @@ export function createEndpoint(project: Row, user: Row, body: Row): Row {
     if (!hasCluster(project))
       throw new LifecycleError(409, "no_cluster", "Dedicated and batch endpoints need a cluster attached to the project (SPEC.md 15.2)");
     if (!body.gpu_type) throw new LifecycleError(422, "invalid_request", "gpu_type is required for dedicated and batch endpoints");
-    if (gpusInUse(project) + body.max_replicas * body.gpus_per_replica > project.gpu_quota)
+    if (!fits(project, body.max_replicas * body.gpus_per_replica, "workload"))
       throw new LifecycleError(403, "quota_exceeded", "The endpoint needs more GPUs than the project has left");
   }
   const routing = chooseRouting(body.max_replicas, body.routing ?? null);
@@ -242,7 +270,7 @@ export function trainSubmit(project: Row, user: Row, body: Row, hyperparams: Row
   if (bv.kind !== "full") throw new LifecycleError(422, "invalid_request", "Fine-tune from a full model, not from a LoRA adapter");
   const bm = byId("models", bv.model_id)!;
   const base = baseOf(bm, bv);
-  if (gpusInUse(project) + body.gpu_count > project.gpu_quota)
+  if (!fits(project, body.gpu_count, "workload"))
     throw new LifecycleError(403, "quota_exceeded", "The job needs more GPUs than the project has left");
   let output = find("models", (m) => m.organisation_id === project.organisation_id && m.project_id === project.id && m.name === body.output_model_name);
   if (!output) output = createModel(project, user, { name: body.output_model_name, source: "fine_tuned", base_model: base,
