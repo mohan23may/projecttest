@@ -11,3 +11,4 @@ local-data/
 web/artifact/dist/
 .env.sso
 /api/.venv
+/docs/video/*.mp4.chapters.json
