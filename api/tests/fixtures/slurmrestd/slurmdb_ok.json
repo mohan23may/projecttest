@@ -1,0 +1,10 @@
+{
+  "meta": {
+    "plugin": {"type": "openapi/slurmdbd", "name": "Slurm OpenAPI slurmdbd", "data_parser": "data_parser/v0.0.40", "accounting_storage": "accounting_storage/slurmdbd"},
+    "client": {"source": "[10.0.0.5]:51330", "user": "slurm", "group": "slurm"},
+    "command": [],
+    "slurm": {"version": {"major": "25", "micro": "9", "minor": "05"}, "release": "25.05.9", "cluster": "lab"}
+  },
+  "errors": [],
+  "warnings": []
+}

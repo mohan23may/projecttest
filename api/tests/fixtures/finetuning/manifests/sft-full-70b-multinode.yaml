@@ -80,7 +80,7 @@ spec:
     kind: ClusterTrainingRuntime
     name: torch-distributed
   trainer:
-    image: registry.aicloud.example/trainers/llamafactory:0.9.3
+    image: registry.aicloud.example/trainers/llamafactory:0.9.5
     command:
     - aicloud-train
     args:

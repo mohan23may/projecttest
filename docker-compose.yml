@@ -67,12 +67,18 @@ services:
     profiles: ["sso"]
     build: ./api
     command: >
-      sh -c "alembic upgrade head && python scripts/sso_local_seed.py &&
-             uvicorn app.main:app --host 0.0.0.0 --port 8000"
+      sh -c "python scripts/make_signing_key.py /data/signing.pem && alembic upgrade head &&
+             python scripts/sso_local_seed.py && uvicorn app.main:app --host 0.0.0.0 --port 8000"
     environment:
       DATABASE_URL: sqlite:////data/console-sso.db
+      # Outside AUTH_MODE=mock the API refuses to start without a signing key file; this one lives on the volume.
+      BAREMETAL_SIGNING_KEY_FILE: /data/signing.pem
       AUTH_MODE: oidc
       ENVIRONMENT: dev
+      # The local realm has no level-of-authentication flow: Keycloak sends acr "1" for a fresh sign-in and "0" for a
+      # reused SSO session (keycloak@26.8.2 AcrProtocolMapper.java:109),
+      # so contract accept, reservations and invoices ask for a fresh sign-in here (docs/SECURITY.md).
+      ORG_ADMIN_MIN_LOA: "1"
       OIDC_ISSUER: http://localhost:8080/realms/platform
       OIDC_DISCOVERY_URL: http://keycloak:8080/realms/platform/.well-known/openid-configuration
       OIDC_AUDIENCE: console-api

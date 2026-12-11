@@ -1,15 +1,20 @@
 """TelemetryAdapter (programme F.6 and A1.23): per-GPU metrics as NVIDIA's DCGM exporter publishes them to Prometheus.
 
-Metric definitions used by the fleet product (app/products/fleet):
+Metric definitions used by the fleet product (app/products/fleet). Names are dcgm-exporter 4.10.0's
+(`DCGM_METRIC_SCHEME=units`, the default), checked against NVIDIA/dcgm-exporter@4.10.0 etc/default-counters.csv:
 
-- **busy** is `DCGM_FI_PROF_SM_ACTIVE`, the share of cycles in which a streaming multiprocessor had at least one warp
-  resident, averaged over the GPU's SMs. `DCGM_FI_DEV_GPU_UTIL` is the share of time *any* kernel ran, so one small
-  kernel keeps it at 100% while most of the chip is idle: it overstates how busy a GPU is and is reported beside SM
-  active, never used for "busy". When SM active is not collected (dcgm-exporter 4.x ships it commented out in
-  `default-counters.csv`; enable it in the counters ConfigMap), `DCGM_FI_PROF_GR_ENGINE_ACTIVE` is the fall-back.
-- tensor active: `DCGM_FI_PROF_PIPE_TENSOR_ACTIVE`; memory: `DCGM_FI_DEV_FB_USED` / (`FB_USED` + `FB_FREE`), MiB;
-  power: `DCGM_FI_DEV_POWER_USAGE`, W; temperature: `DCGM_FI_DEV_GPU_TEMP`, C; Xid: `DCGM_FI_DEV_XID_ERRORS` holds the
-  value of the *last* Xid, so errors are counted as `changes()` of that gauge over the window.
+- **busy** is SM active, `DCGM_FI_PROF_SM_UTIL_RATIO` (DCGM field 1002, called `DCGM_FI_PROF_SM_ACTIVE` before 4.x;
+  :156, shipped commented out and enabled by deploy/components/dcgm-exporter/values.yaml): the share of cycles in
+  which a streaming multiprocessor had at least one warp resident, averaged over the GPU's SMs.
+  `DCGM_FI_DEV_GPU_UTIL_RATIO` (:47) is the share of time *any* kernel ran, so one small kernel keeps it at 1.0 while
+  most of the chip is idle: it overstates how busy a GPU is and is reported beside SM active, never used for "busy".
+  When SM active has no samples, `DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO` (:155) is the fall-back.
+- tensor active: `DCGM_FI_PROF_TENSOR_UTIL_RATIO` (:158); memory: `DCGM_FI_DEV_FB_USED_BYTES` / (used +
+  `DCGM_FI_DEV_FB_FREE_BYTES`) (:76-77); power: `DCGM_FI_DEV_BOARD_POWER_WATTS` (:25); temperature:
+  `DCGM_FI_DEV_GPU_TEMP_CELSIUS` (:17); Xid: `DCGM_FI_DEV_XID_ERROR` (:53) holds the value of the *last* Xid, so
+  errors are counted as `changes()` of that gauge over the window.
+- `classic` reads the pre-4.10 names (`DCGM_FI_DEV_GPU_UTIL` in %, `DCGM_FI_DEV_FB_USED` in MiB, ...) for older
+  exporters only; with 4.10.0 it matches no series.
 - Labels: `gpu` (index), `UUID`, `Hostname`, `modelName`, and `namespace`, `pod`, `container` from the exporter's
   Kubernetes pod mapping. Federated series carry `cluster` (the Rafay cluster id).
 
@@ -77,9 +82,9 @@ class GpuTarget:
 @dataclass
 class Point:
     """Hourly average over a target's GPUs (temperature: the hottest GPU; xid: events in the hour)."""
-    util: float          # DCGM_FI_DEV_GPU_UTIL as a ratio
-    sm: float            # DCGM_FI_PROF_SM_ACTIVE
-    tensor: float        # DCGM_FI_PROF_PIPE_TENSOR_ACTIVE
+    util: float          # DCGM_FI_DEV_GPU_UTIL_RATIO
+    sm: float            # SM active: DCGM_FI_PROF_SM_UTIL_RATIO (field 1002)
+    tensor: float        # DCGM_FI_PROF_TENSOR_UTIL_RATIO
     mem: float           # FB used / (used + free)
     power_w: float       # per GPU
     temp_c: float
@@ -249,6 +254,8 @@ class MockTelemetry:
 
 # --------------------------------------------------------------------------------------------- Prometheus (real)
 
+# `units`: dcgm-exporter 4.10.0 (etc/default-counters.csv line numbers in the module docstring). `classic`: older
+# exporters only.
 METRICS = {
     "classic": {"util": "DCGM_FI_DEV_GPU_UTIL", "sm": "DCGM_FI_PROF_SM_ACTIVE", "gr": "DCGM_FI_PROF_GR_ENGINE_ACTIVE",
                 "tensor": "DCGM_FI_PROF_PIPE_TENSOR_ACTIVE", "fb_used": "DCGM_FI_DEV_FB_USED",

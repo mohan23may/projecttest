@@ -20,9 +20,14 @@ kyverno-clusterpolicies kyverno/kyverno/v1.14.1/config/crds/kyverno/kyverno.io_c
 chaos-mesh chaos-mesh/chaos-mesh/v2.7.2/manifests/crd.yaml
 kserve-inferenceservices kserve/kserve/v0.21.0/config/crd/full/serving.kserve.io_inferenceservices.yaml
 eso-bundle external-secrets/external-secrets/v0.17.0/deploy/crds/bundle.yaml
-kueue-clusterqueues kubernetes-sigs/kueue/v0.12.2/config/components/crd/bases/kueue.x-k8s.io_clusterqueues.yaml
-kueue-localqueues kubernetes-sigs/kueue/v0.12.2/config/components/crd/bases/kueue.x-k8s.io_localqueues.yaml
-kueue-resourceflavors kubernetes-sigs/kueue/v0.12.2/config/components/crd/bases/kueue.x-k8s.io_resourceflavors.yaml
+kueue-clusterqueues kubernetes-sigs/kueue/v0.17.8/config/components/crd/bases/kueue.x-k8s.io_clusterqueues.yaml
+kueue-localqueues kubernetes-sigs/kueue/v0.17.8/config/components/crd/bases/kueue.x-k8s.io_localqueues.yaml
+kueue-resourceflavors kubernetes-sigs/kueue/v0.17.8/config/components/crd/bases/kueue.x-k8s.io_resourceflavors.yaml
+kueue-cohorts kubernetes-sigs/kueue/v0.17.8/config/components/crd/bases/kueue.x-k8s.io_cohorts.yaml
+kueue-workloadpriorityclasses kubernetes-sigs/kueue/v0.17.8/config/components/crd/bases/kueue.x-k8s.io_workloadpriorityclasses.yaml
+trainer-trainjobs kubeflow/trainer/v2.4.0/manifests/base/crds/trainer.kubeflow.org_trainjobs.yaml
+trainer-clustertrainingruntimes kubeflow/trainer/v2.4.0/manifests/base/crds/trainer.kubeflow.org_clustertrainingruntimes.yaml
+kuberay-rayjobs ray-project/kuberay/v1.6.2/ray-operator/config/crd/bases/ray.io_rayjobs.yaml
 certmanager-clusterissuers cert-manager/cert-manager/v1.17.2/deploy/crds/crd-clusterissuers.yaml
 certmanager-issuers cert-manager/cert-manager/v1.17.2/deploy/crds/crd-issuers.yaml
 certmanager-certificates cert-manager/cert-manager/v1.17.2/deploy/crds/crd-certificates.yaml

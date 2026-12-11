@@ -391,7 +391,7 @@ def test_data_step_finishes_the_waiting_dataset_first(client, clock):
     assert data["options"][1]["title"].startswith("Register a new dataset") and not data["options"][1]["recommended"]
     assert decode(data["href"].split("draft=")[1])["d"]["mode"] == "complete"
     # Once nothing is waiting, registering from object storage is recommended again.
-    other = bank_project(client, services=("models", "k8s"), name="fresh-data")
+    other = bank_project(client, services=("models", "k8s"), name="fresh-data", quota=0)
     opts = step(plan(client, other), "data")["options"]
     assert [o["id"] for o in opts] == ["vast", "upload"] and opts[0]["recommended"]
 

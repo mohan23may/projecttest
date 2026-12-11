@@ -24,18 +24,10 @@ def choose_routing(max_replicas: int, requested: str | None) -> str:
     return "dynamo" if max_replicas > 1 else "direct"
 
 
-def gpus_in_use(db: Session, project: models.Project) -> int:
-    """GPUs held by the project's dedicated and batch endpoints, its queued or running training jobs and its bare-metal nodes."""
-    endpoints = select(func.coalesce(func.sum(models.Endpoint.max_replicas * models.Endpoint.gpus_per_replica), 0)).where(
-        models.Endpoint.organisation_id == project.organisation_id, models.Endpoint.project_id == project.id,
-        models.Endpoint.type != "serverless", models.Endpoint.status != "deleted")
-    jobs = select(func.coalesce(func.sum(models.TrainingJob.gpu_count), 0)).where(
-        models.TrainingJob.organisation_id == project.organisation_id, models.TrainingJob.project_id == project.id,
-        models.TrainingJob.status.in_(("queued", "running")))
-    bare_metal = select(func.coalesce(func.sum(models.BareMetalAllocation.nodes * models.BareMetalAllocation.gpus_per_node), 0)).where(
-        models.BareMetalAllocation.organisation_id == project.organisation_id, models.BareMetalAllocation.project_id == project.id,
-        models.BareMetalAllocation.status == "allocated")
-    return db.scalar(endpoints) + db.scalar(jobs) + db.scalar(bare_metal)
+def gpus_in_use(db: Session, project: models.Project) -> float:
+    """GPUs the project holds, from the one capacity ledger (app/services/capacity.py): max(cluster, workloads) + direct."""
+    from .capacity import project_ledger
+    return project_ledger(db, project).in_use
 
 
 def has_cluster(db: Session, project: models.Project) -> bool:
@@ -51,7 +43,8 @@ def create_endpoint(db: Session, serving: ServingAdapter, project: models.Projec
         if not body.gpu_type:
             raise LifecycleError(422, "invalid_request", "gpu_type is required for dedicated and batch endpoints")
         wanted = body.max_replicas * body.gpus_per_replica
-        if gpus_in_use(db, project) + wanted > project.gpu_quota:
+        from .capacity import fits
+        if not fits(db, project, wanted, "workload"):
             raise LifecycleError(403, "quota_exceeded", "The endpoint needs more GPUs than the project has left")
     routing = choose_routing(body.max_replicas, body.routing)
     endpoint = models.Endpoint(organisation_id=project.organisation_id, project_id=project.id, name=body.name, type=body.type,

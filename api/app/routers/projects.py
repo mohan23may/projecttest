@@ -7,7 +7,7 @@ from .. import models, permissions as perm, schemas
 from ..adapters.orchestration import OrchestrationAdapter, get_orchestration
 from ..auth import current_user
 from ..db import get_db
-from ..services import lifecycle
+from ..services import capacity, lifecycle
 
 router = APIRouter(prefix="/v1")
 
@@ -145,6 +145,35 @@ def patch_project(project_id: str, body: schemas.ProjectPatch, user=Depends(curr
     _audit(db, user, "project.settings", project.id, {"before": before, "after": _settings_out(settings)})
     db.commit()
     return {**_project_out(db, project), "settings": _settings_out(settings)}
+
+
+@router.patch("/projects/{project_id}/quota")
+def set_project_quota(project_id: str, body: schemas.ProjectQuotaIn, user=Depends(current_user), db: Session = Depends(get_db),
+                      orch: OrchestrationAdapter = Depends(get_orchestration)):
+    """Change a project's GPU quota (docs/CAPACITY-LEDGER.md). Organisation admins only. The new quota must fit what the
+    organisation has unallocated plus the project's current quota, and must not fall below what the project holds now
+    (the capacity ledger) or its Kueue queue quota. Recorded with the OrchestrationAdapter and in the audit log."""
+    perm.require_org_admin(user)
+    project = perm.require(db, user, project_id, "read")              # same tenant (404 otherwise)
+    org = db.get(models.Organisation, user.organisation_id)
+    free = _free_quota(db, org, exclude_project_id=project.id)
+    if body.gpu_quota > free:
+        perm.deny("quota_exceeded", f"The organisation has {free} GPUs to allocate to this project")
+    held = capacity.project_ledger(db, project).in_use
+    if body.gpu_quota < held:
+        perm.deny("quota_below_use", f"The project holds {held:g} GPUs now; release some before lowering its quota", 409)
+    from ..products.workloads.tables import QueueSettings
+    queue = db.scalar(select(QueueSettings).where(QueueSettings.organisation_id == org.id, QueueSettings.project_id == project.id))
+    if queue is not None and body.gpu_quota < queue.gpu_quota:
+        perm.deny("quota_below_queue", f"The project's Kueue queue has {queue.gpu_quota} GPUs; lower it first", 409)
+    before = project.gpu_quota
+    if body.gpu_quota != before:
+        orch.set_quota(project.rafay_project_id or project.id, body.gpu_quota)
+        project.gpu_quota = body.gpu_quota
+        _audit(db, user, "project.quota", project.id, {"before": {"gpu_quota": before}, "after": {"gpu_quota": body.gpu_quota},
+                                                      "held": held})
+    db.commit()
+    return {**_project_out(db, project), "gpu_quota_free": _free_quota(db, org), "in_use": capacity.project_ledger(db, project).out()}
 
 
 @router.put("/projects/{project_id}/services")

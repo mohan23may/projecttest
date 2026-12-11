@@ -1,7 +1,8 @@
 """API keys (SPEC.md 6, 15.3 and 17.2). The gateway creates and holds the secret; it is returned once and never stored here.
 
-Project admins see and revoke every key in the project. Developers create keys for themselves and see and revoke only
-their own. Inference users and viewers cannot create keys.
+Project admins see and revoke every key in the project. Other members see and revoke only their own. A key can only
+carry scopes whose action the creator holds (SCOPE_ACTION): the `inference` scope calls models and needs `use`, so
+inference users may create inference keys for themselves. Viewers (read only) cannot create keys.
 """
 from datetime import datetime, timezone
 
@@ -17,7 +18,8 @@ from .common import MAX_LIMIT, audit, page
 
 router = APIRouter(prefix="/v1")
 SERVICES = ["inference", "serverless"]
-ALLOWED_SCOPES = {"inference"}
+SCOPE_ACTION = {"inference": "use"}          # the action a scope needs; a key never carries more than its creator holds
+ALLOWED_SCOPES = set(SCOPE_ACTION)
 
 
 def key_out(k: models.ApiKey) -> dict:
@@ -42,10 +44,13 @@ def list_keys(project_id: str, limit: int = Query(default=50, ge=1, le=MAX_LIMIT
 @router.post("/api-keys", status_code=201)
 def create_key(project_id: str, body: schemas.ApiKeyIn, user=Depends(current_user), db: Session = Depends(get_db),
                gateway: GatewayAdapter = Depends(get_gateway)):
-    project, _ = perm.require_any(db, user, project_id, "create", SERVICES)
     unknown = set(body.scopes) - ALLOWED_SCOPES
     if unknown or not body.scopes:
         perm.deny("invalid_request", f"Unknown scopes: {sorted(unknown)}", 422)
+    project, _ = perm.require_any(db, user, project_id, "read", SERVICES)
+    for scope in sorted(set(body.scopes)):
+        if not any(perm.can(db, user, project, SCOPE_ACTION[scope], s) for s in SERVICES):
+            perm.deny("role_not_allowed", f"Your role does not allow keys with the '{scope}' scope")
     created = gateway.create_key(project.organisation_id, project.id, body.name, sorted(set(body.scopes)))
     key = models.ApiKey(organisation_id=project.organisation_id, project_id=project.id, name=body.name,
                         last_four=created.secret[-4:], scopes=sorted(set(body.scopes)), external_id=created.external_id,

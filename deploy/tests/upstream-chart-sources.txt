@@ -16,7 +16,9 @@ harbor goharbor/harbor-helm/v1.17.1
 keycloak codecentric/helm-charts/keycloakx-7.4.0/charts/keycloakx
 oauth2-proxy oauth2-proxy/manifests/oauth2-proxy-10.7.4/helm/oauth2-proxy
 oauth2-proxy-operator oauth2-proxy/manifests/oauth2-proxy-10.7.4/helm/oauth2-proxy
-kueue kubernetes-sigs/kueue/v0.12.2/charts/kueue
+kueue kubernetes-sigs/kueue/v0.17.8/charts/kueue
+kubeflow-trainer kubeflow/trainer/v2.4.0/charts/kubeflow-trainer
+kuberay-operator ray-project/kuberay/v1.6.2/helm-chart/kuberay-operator
 keda kedacore/charts/v2.21.1/keda
 lws kubernetes-sigs/lws/v1.1.0/charts/lws
 argo-rollouts argoproj/argo-helm/argo-rollouts-2.39.6/charts/argo-rollouts

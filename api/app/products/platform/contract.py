@@ -3,7 +3,7 @@
 GET /v1/platform/contract reads the tenant Order (E1) with the capacity it commits; POST .../accept records the
 organisation admin's sign-off over a SHA-256 of the order's terms, signed with the platform key that signs
 bare-metal acceptance reports (products/baremetal/signing.py); POST .../verify checks that signature against the
-terms as they are now. No prices are returned: amounts stay in the billing views, read through the BillingAdapter.
+terms as they are now, with the key the sign-off names (current or retired) and returns the key history. No prices are returned: amounts stay in the billing views, read through the BillingAdapter.
 Every query filters by the caller's organisation.
 """
 import hashlib
@@ -16,9 +16,10 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from ... import models as core, permissions as perm
-from ...auth import current_user
+from ...auth import current_user, step_up_org_admin
 from ...db import get_db
 from ...routers.common import audit
+from ...services import capacity
 from ..baremetal import signing
 from . import models as pm, placement
 from .catalogue import get_catalogue
@@ -106,6 +107,7 @@ def contract(user=Depends(current_user), db: Session = Depends(get_db)):
     projects = db.scalars(select(core.Project).where(core.Project.organisation_id == org.id).order_by(core.Project.name)).all()
     allocated = int(db.scalar(select(func.coalesce(func.sum(core.Project.gpu_quota), 0))
                               .where(core.Project.organisation_id == org.id)))
+    in_use_total, in_use_projects = capacity.organisation_in_use(db, org.id)
     sign_off = _sign_off(db, org.id, order.id) if order is not None else None
     db.commit()
     return {
@@ -117,16 +119,18 @@ def contract(user=Depends(current_user), db: Session = Depends(get_db)):
                                   "projects": [{"id": p.id, "name": p.name, "gpu_quota": p.gpu_quota,
                                                 "held": round(held_by_project.get(p.id, 0.0), 2)} for p in projects]},
         "unallocated": org.gpu_quota_total - allocated,
-        "in_use": {"gpus": round(sum(p["in_use"] + p["preemptible"] for p in pools), 2), "pools": pools},
+        # one ledger (docs/CAPACITY-LEDGER.md): per project max(cluster, workloads) + direct, which counts bare metal,
+        # training jobs and dedicated endpoints once; `pools` is the regional pool view of platform_allocations
+        "in_use": {"gpus": in_use_total, "projects": in_use_projects, "pools": pools},
         "sign_off": sign_off_out(sign_off),
     }
 
 
 @router.post("/accept")
-def accept(user=Depends(current_user), db: Session = Depends(get_db)):
+def accept(user=Depends(step_up_org_admin), db: Session = Depends(get_db)):
     """Records the admin's sign-off of the current terms. Calling it again returns the same sign-off; if the terms
-    changed since, it is refused with 409 and the stored sign-off stays as it was."""
-    perm.require_org_admin(user)
+    changed since, it is refused with 409 and the stored sign-off stays as it was. Needs step-up authentication
+    (`acr` at ORG_ADMIN_MIN_LOA) with single sign-on."""
     org = db.get(core.Organisation, user.organisation_id)
     order = _require_order(db, org.id)
     digest = terms_sha256(terms(db, org, order))
@@ -157,9 +161,18 @@ def verify(user=Depends(current_user), db: Session = Depends(get_db)):
     s = _sign_off(db, org.id, order.id)
     if s is None:
         return {"valid": False, "reason": "not_signed", "signature_valid": False, "terms_match": False}
-    signature_valid = (s.key_id == signing.key_id() and signing.verify(s.payload, s.signature)
+    history = signing.key_history()
+    known = any(k["key_id"] == s.key_id for k in history)
+    signature_valid = (known and signing.verify_with(s.key_id, s.payload, s.signature)
                        and json.loads(s.payload).get("terms_sha256") == s.terms_sha256)
     terms_match = s.terms_sha256 == terms_sha256(terms(db, org, order))
-    reason = None if signature_valid and terms_match else ("signature_invalid" if not signature_valid else "terms_changed")
+    if signature_valid and terms_match:
+        reason = None
+    elif not known:
+        reason = "unknown_key"           # signed with a key that is neither current nor listed as retired
+    else:
+        reason = "signature_invalid" if not signature_valid else "terms_changed"
+    status = next((k["status"] for k in history if k["key_id"] == s.key_id), "unknown")
     return {"valid": signature_valid and terms_match, "reason": reason, "signature_valid": signature_valid,
-            "terms_match": terms_match, "key_id": s.key_id, "signed_at": _iso(s.signed_at)}
+            "terms_match": terms_match, "key_id": s.key_id, "key_status": status, "key_history": history,
+            "signed_at": _iso(s.signed_at)}

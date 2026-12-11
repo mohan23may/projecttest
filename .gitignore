@@ -10,3 +10,4 @@ local-data/
 /web/node_modules
 web/artifact/dist/
 .env.sso
+/api/.venv

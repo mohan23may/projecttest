@@ -73,7 +73,7 @@ def deploy(client, project, endpoint_id, vid, headers=DEV, **body):
     return client.post(f"/v1/endpoints/{endpoint_id}/deploy", params=q(project), json={"model_version_id": vid, **body}, headers=headers)
 
 
-def approve(client, project, vid, headers=DEV):
+def approve(client, project, vid, headers=ADMIN):
     return client.post(f"/v1/model-versions/{vid}/approve", params=q(project), headers=headers)
 
 
@@ -254,10 +254,10 @@ def test_reject_and_archive(client, project, bot, endpoint, clock):
     deploy(client, project, endpoint["id"], bot["v1"]["id"])
     r = client.post(f"/v1/model-versions/{bot['v1']['id']}/archive", params=q(project), headers=DEV)
     assert r.status_code == 409 and r.json()["error"]["code"] == "version_in_use"
-    assert client.post(f"/v1/model-versions/{bot['v1']['id']}/reject", params=q(project), headers=DEV).json()["error"]["code"] == "invalid_stage"
+    assert client.post(f"/v1/model-versions/{bot['v1']['id']}/reject", params=q(project), headers=ADMIN).json()["error"]["code"] == "invalid_stage"
     client.delete(f"/v1/endpoints/{endpoint['id']}", params=q(project), headers=DEV)
     assert client.post(f"/v1/model-versions/{bot['v1']['id']}/archive", params=q(project), headers=DEV).json()["stage"] == "archived"
-    assert client.post(f"/v1/model-versions/{bot['v2']['id']}/reject", params=q(project), headers=DEV).json()["stage"] == "rejected"
+    assert client.post(f"/v1/model-versions/{bot['v2']['id']}/reject", params=q(project), headers=ADMIN).json()["stage"] == "rejected"
     r = client.post("/v1/evaluations", params=q(project), json={"model_version_id": bot["v2"]["id"],
                                                                  "baseline_version_id": catalogue(client, project)["id"]}, headers=DEV)
     assert r.json()["error"]["code"] == "invalid_stage"

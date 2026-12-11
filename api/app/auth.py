@@ -20,6 +20,11 @@ request authenticated that way must carry `X-Console-Request: 1`, which a cross-
 depth on top of SameSite=Lax). The first request of a Keycloak session (`sid`) is written to the audit log as
 `auth.sign_in`; `POST /v1/auth/sign-out` writes `auth.sign_out`.
 
+Organisation-admin actions that commit money or capacity (contract accept, reservations, invoices) use
+`step_up_org_admin`: with AUTH_MODE=oidc the token's `acr` must reach ORG_ADMIN_MIN_LOA (Keycloak step-up
+authentication), else 401 with `WWW-Authenticate: Bearer error="insufficient_user_authentication"` and the `acr_values`
+to ask for (OAuth 2.0 Step Up Authentication Challenge, RFC 9470 section 3). AUTH_MODE=mock does not check it.
+
 Operator routes (/v1/internal) take, outside mock mode, an access token from the Keycloak operator realm
 (`OPERATOR_OIDC_ISSUER`) with the realm role `OPERATOR_ROLE`; the shared `X-Operator-Key` is accepted only with
 AUTH_MODE=mock and is compared in constant time. Every state-changing operator request is written to
@@ -307,6 +312,41 @@ def current_user(request: Request, authorization: str = Header(default=""), db: 
         if user is None:
             raise HTTPException(401, detail={"code": "unauthenticated", "message": "Unknown user"})
     limiter.check(user.id, user.organisation_id)
+    return user
+
+
+# ------------------------------------------------------------------ step-up for organisation-admin actions
+
+def acr_level(acr) -> int | None:
+    """The level of authentication an `acr` claim stands for: a number as Keycloak sends it when no name maps to the
+    level, or a name from ACR_LOA_MAP. Unknown values have no level."""
+    if isinstance(acr, str) and acr.isdigit():
+        return int(acr)
+    if isinstance(acr, str) and isinstance(config.ACR_LOA_MAP.get(acr), int):
+        return config.ACR_LOA_MAP[acr]
+    return None
+
+
+def _acr_for(level: int) -> str:
+    names = sorted((v, k) for k, v in config.ACR_LOA_MAP.items() if isinstance(v, int) and v >= level)
+    return names[0][1] if names else str(level)
+
+
+def step_up_org_admin(request: Request, user: models.User = Depends(current_user)) -> models.User:
+    """An organisation admin whose sign-in reached the configured level of authentication (OIDC only)."""
+    if not user.is_org_admin:
+        raise HTTPException(403, detail={"code": "role_not_allowed", "message": "Organisation admin required"})
+    if config.AUTH_MODE != "oidc" or config.ORG_ADMIN_MIN_LOA <= 0:
+        return user
+    claims = getattr(request.state, "token_claims", None) or {}
+    level = acr_level(claims.get("acr"))
+    if level is None or level < config.ORG_ADMIN_MIN_LOA:
+        wanted = _acr_for(config.ORG_ADMIN_MIN_LOA)
+        raise HTTPException(
+            401, detail={"code": "step_up_required", "acr_values": wanted,
+                         "message": "Sign in again with a second factor to do this (step-up authentication)"},
+            headers={"WWW-Authenticate": f'Bearer error="insufficient_user_authentication", '
+                                         f'error_description="A stronger sign-in is required", acr_values="{wanted}"'})
     return user
 
 

@@ -40,7 +40,7 @@ amounts through the BillingAdapter. The console only formats numbers the API ret
 | | Cost per run, per 1M training tokens | GPU-hours × rate card; ÷ (trained tokens ÷ 10⁶) | BillingAdapter | Within the launch estimate | Programme |
 | | Eval win rate | judge wins ÷ all judged pairs, against the base model | Evaluation judge | At or above the run's minimum | Programme |
 | GPU fleet | Allocation | GPU-hours held ÷ GPU-hours available | Platform allocation records | ≥ 85% | Programme (`FLEET_TARGET_ALLOCATION_PCT`) |
-| | Utilisation | SM-active GPU-hours ÷ GPU-hours held | `DCGM_FI_PROF_SM_ACTIVE` | ≥ 70% | Programme (`FLEET_TARGET_UTILISATION_PCT`) |
+| | Utilisation | SM-active GPU-hours ÷ GPU-hours held | `DCGM_FI_PROF_SM_UTIL_RATIO` (dcgm-exporter 4.10.0; formerly `DCGM_FI_PROF_SM_ACTIVE`) | ≥ 70% | Programme (`FLEET_TARGET_UTILISATION_PCT`) |
 | | Idle cost | (held − busy GPU-hours) × rate card | DCGM and BillingAdapter | Release below 5% busy; rightsize between 5% and 20% | Programme (docs/FLEET.md) |
 | | Tokens and revenue per GPU-hour | tokens ÷ GPU-hours; token revenue ÷ GPU-hours | Gateway records; BillingAdapter | Above the GPU's rental price | Programme (section 14.6) |
 
@@ -76,8 +76,8 @@ serves a project's runs on the same measures. The code is `api/app/finetuning/me
   - other: evaluation passes, data-loading stalls and logging.
 - **GPU utilisation and memory.** These come from the TelemetryAdapter (DCGM) over the job's pods
   (`<job>-.*`) during the run's window:
-  - SM active (`DCGM_FI_PROF_SM_ACTIVE`);
-  - GPU util (`DCGM_FI_DEV_GPU_UTIL`);
+  - SM active (`DCGM_FI_PROF_SM_UTIL_RATIO`);
+  - GPU util (`DCGM_FI_DEV_GPU_UTIL_RATIO`);
   - tensor pipe active;
   - memory used;
   - per-GPU power and temperature.

@@ -1,0 +1,24 @@
+# Kubeflow Trainer v2.4.0 (section 3.5, A2.2, A2.6): the TrainJob controller and the `torch-distributed`
+# ClusterTrainingRuntime that the console's fine-tunes (api/app/finetuning/trainer.py) and PyTorch templates
+# (api/app/products/workloads/templates.py) reference. Kueue 0.17.8 admits TrainJobs (trainer.kubeflow.org/trainjob).
+# Every key checked against kubeflow/trainer@v2.4.0 charts/kubeflow-trainer/values.yaml (line numbers there).
+crds:                       # :25
+  enabled: true
+  keep: true
+# JobSet 0.13.0 as a subchart (Chart.yaml:26-29); Kueue's jobset.x-k8s.io/jobset integration uses the same CRDs.
+jobset:                     # :35
+  install: true
+manager:                    # :58
+  replicas: 2
+# `torch-distributed` only (files/runtimes/torch-distributed.yaml:15-17, replicated job `node` at :31); the other
+# runtimes need images this platform does not ship.
+runtimes:                   # :222
+  defaultEnabled: false     # :225
+  torchDistributed:         # :257
+    enabled: true
+# The data cache needs LeaderWorkerSet 0.8.0 as a subchart (Chart.yaml:30-35); the platform runs lws v1.1.0 as its own
+# component, so the cache stays off.
+dataCache:                  # :193
+  enabled: false
+prometheus:                 # :168
+  enabled: true

@@ -386,6 +386,8 @@ def release(db: Session, alloc: core.BareMetalAllocation) -> None:
         h.organisation_id = h.project_id = h.allocation_id = h.image_id = None
         sanitise(db, h, alloc.organisation_id, alloc.id)
     alloc.status, alloc.released_at = "released", at
+    from ..platform.placement import end_allocation
+    end_allocation(db, alloc.organisation_id, alloc.id, at)     # the pool and tenant-quota record (bare_metal kind)
 
 
 def hosts_of(db: Session, alloc: core.BareMetalAllocation) -> list[Host]:

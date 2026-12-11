@@ -1,3 +1,4 @@
+import json
 import os
 
 DATABASE_URL = os.getenv("DATABASE_URL", "sqlite:///./console.db")
@@ -72,7 +73,11 @@ BM_ATTESTATION_ADAPTER = os.getenv("BM_ATTESTATION_ADAPTER", "mock")  # mock | t
 BAREMETAL_MOCK_FLEET = os.getenv("BAREMETAL_MOCK_FLEET", "H200:8,H100:8,B200:4")
 # Ed25519 private key (PEM) that signs acceptance and sanitisation reports; created there if missing. Empty: a key made
 # per process (development only: reports signed before a restart no longer verify).
+# Ed25519 signing key for acceptance, sanitisation and contract sign-off (PKCS#8 PEM). Required outside AUTH_MODE=mock
+# (app/security.py); in mock mode a missing key is generated. Retired public keys (for verifying old signatures after a
+# rotation) go in BAREMETAL_SIGNING_PREVIOUS_KEYS_FILE (concatenated SubjectPublicKeyInfo PEM).
 BAREMETAL_SIGNING_KEY_FILE = os.getenv("BAREMETAL_SIGNING_KEY_FILE", "")
+BAREMETAL_SIGNING_PREVIOUS_KEYS_FILE = os.getenv("BAREMETAL_SIGNING_PREVIOUS_KEYS_FILE", "")
 # AI workloads (app/products/workloads, programme document section 8, A2.1 to A2.8).
 SLURM_ADAPTER = os.getenv("SLURM_ADAPTER", "mock")                 # mock | slurmrestd
 SLURM_REST_URL = os.getenv("SLURM_REST_URL", "http://localhost:6820")
@@ -117,6 +122,14 @@ OPERATOR_OIDC_AUDIENCE = os.getenv("OPERATOR_OIDC_AUDIENCE", "operator-api")
 OPERATOR_ROLE = os.getenv("OPERATOR_ROLE", "platform-operator")
 # If set, the operator token's `acr` must be one of these (comma-separated), e.g. the level Keycloak gives after MFA.
 OPERATOR_REQUIRED_ACR = [a.strip() for a in os.getenv("OPERATOR_REQUIRED_ACR", "").split(",") if a.strip()]
+# Step-up for organisation-admin actions (contract accept, reservations, invoices) with AUTH_MODE=oidc: the access
+# token's `acr` must reach ORG_ADMIN_MIN_LOA. Keycloak puts in `acr` the name that the realm's (or client's)
+# `acr.loa.map` gives the achieved level of authentication, else the level number itself
+# (keycloak/keycloak@26.8.2 AcrProtocolMapper.java:105-128; Constants.ACR_LOA_MAP "acr.loa.map" :206).
+# ACR_LOA_MAP mirrors that map (JSON, name -> level) so a named acr is compared as its level. 0 turns the check off;
+# the start-up guard refuses 0 in staging and production. Mock mode never checks (development sign-in has no acr).
+ORG_ADMIN_MIN_LOA = int(os.getenv("ORG_ADMIN_MIN_LOA", "2"))
+ACR_LOA_MAP = json.loads(os.getenv("ACR_LOA_MAP", '{"silver": 1, "gold": 2}'))
 # Per-user and per-organisation request limits on console API routes (token buckets; app/ratelimit.py). In-process:
 # with N API replicas the effective limit is up to N times these. 0 turns a limit off.
 RATE_LIMIT_USER_PER_MINUTE = float(os.getenv("RATE_LIMIT_USER_PER_MINUTE", "600"))
@@ -150,9 +163,10 @@ INFERENCE_APPROVED_LICENCES = [s.strip() for s in os.getenv(
 TELEMETRY_ADAPTER = os.getenv("TELEMETRY_ADAPTER", "mock")            # mock | prometheus (DCGM exporter metrics)
 PROMETHEUS_URL = os.getenv("PROMETHEUS_URL", "http://localhost:9090")
 PROMETHEUS_TOKEN_ENV = os.getenv("PROMETHEUS_TOKEN_ENV", "PROMETHEUS_TOKEN")   # NAME of the variable holding a bearer token
-# DCGM exporter metric names: classic (3.x and 4.x releases: DCGM_FI_DEV_GPU_UTIL, DCGM_FI_DEV_FB_USED, ...) or units
-# (the renamed set on the exporter's main branch: DCGM_FI_DEV_GPU_UTIL_RATIO, DCGM_FI_DEV_FB_USED_BYTES, ...).
-DCGM_METRIC_SCHEME = os.getenv("DCGM_METRIC_SCHEME", "classic")
+# DCGM exporter metric names: units (dcgm-exporter 4.10.0, the pinned chart: DCGM_FI_DEV_GPU_UTIL_RATIO,
+# DCGM_FI_DEV_FB_USED_BYTES, DCGM_FI_PROF_SM_UTIL_RATIO, ...) or classic (older exporters: DCGM_FI_DEV_GPU_UTIL,
+# DCGM_FI_DEV_FB_USED, ...; matches nothing at 4.10.0).
+DCGM_METRIC_SCHEME = os.getenv("DCGM_METRIC_SCHEME", "units")
 DCIM_ADAPTER = os.getenv("DCIM_ADAPTER", "mock")                      # mock | netbox (uses NETBOX_URL and NETBOX_TOKEN)
 DCIM_READINGS_ADAPTER = os.getenv("DCIM_READINGS_ADAPTER", "mock")    # mock | redfish (Chassis Power and Thermal per host)
 # Operator targets for the fleet utilisation view (programme 14.6: 70% utilisation is the planning case).
@@ -163,8 +177,10 @@ FLEET_GPU_COST_PER_HOUR = os.getenv("FLEET_GPU_COST_PER_HOUR", "H100=2.10,H200=2
 # Fine-tuning (docs/FINE-TUNING.md). TRAINING_ADAPTER=k8s submits Kubeflow Trainer v2 TrainJobs through KUBE_API_URL.
 TRAINING_NAMESPACE = os.getenv("TRAINING_NAMESPACE", "")             # empty: the project's namespace on its cluster
 TRAINING_RUNTIME = os.getenv("TRAINING_RUNTIME", "torch-distributed")   # ClusterTrainingRuntime the TrainJobs use
-TRAINING_IMAGE_LLAMAFACTORY = os.getenv("TRAINING_IMAGE_LLAMAFACTORY", "registry.aicloud.example/trainers/llamafactory:0.9.3")
-TRAINING_IMAGE_TRL = os.getenv("TRAINING_IMAGE_TRL", "registry.aicloud.example/trainers/trl-grpo:0.24")
+# Trainer images: the tag is the framework version they are built from (LLaMA-Factory v0.9.5, TRL v1.20.0; the
+# rendered configs are checked against those tags, app/finetuning/trainer.py). The images are not built here.
+TRAINING_IMAGE_LLAMAFACTORY = os.getenv("TRAINING_IMAGE_LLAMAFACTORY", "registry.aicloud.example/trainers/llamafactory:0.9.5")
+TRAINING_IMAGE_TRL = os.getenv("TRAINING_IMAGE_TRL", "registry.aicloud.example/trainers/trl-grpo:1.20.0")
 # NAMES of Kubernetes Secrets in the training namespace; their values never pass through the console.
 TRAINING_S3_SECRET = os.getenv("TRAINING_S3_SECRET", "training-s3")           # keys AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY
 TRAINING_HF_SECRET = os.getenv("TRAINING_HF_SECRET", "hf-token")              # key HF_TOKEN (optional)

@@ -67,7 +67,9 @@ additionalPrometheusRulesMap:
       - name: gpu
         rules:
           - alert: GPUXidErrors
-            expr: increase(DCGM_FI_DEV_XID_ERRORS[10m]) > 0
+            # dcgm-exporter 4.10.0 name (etc/default-counters.csv:53). The gauge holds the last Xid, so a new error is a
+            # change of the value, not an increase.
+            expr: changes(DCGM_FI_DEV_XID_ERROR[10m]) > 0
             labels: {severity: critical}
             annotations:
               summary: "GPU {{ $labels.gpu }} on {{ $labels.Hostname }} reported Xid {{ $value }}"

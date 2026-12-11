@@ -130,7 +130,7 @@ bash scripts/sso-local.sh down       # stop
 |---|---|
 | Keycloak 26.8.2 (dev mode) | http://localhost:8080; realms `platform` (customers) and `operators` imported from `deploy/local/keycloak` |
 | oauth2-proxy v7.15.6 | http://localhost:4180: the only address you open. Cookie `__Host-console`, PKCE, access token forwarded to the API |
-| API | `AUTH_MODE=oidc`, SQLite database migrated with `alembic upgrade head`, two tenants seeded by `api/scripts/sso_local_seed.py` |
+| API | `AUTH_MODE=oidc`, SQLite database migrated with `alembic upgrade head`, two tenants seeded by `api/scripts/sso_local_seed.py`. Outside mock mode the API refuses to start without a signing key: `api/scripts/make_signing_key.py` creates `/data/signing.pem` on the volume once (mode 0600) and `BAREMETAL_SIGNING_KEY_FILE` points at it. `ORG_ADMIN_MIN_LOA=1`: contract accept, reservations and invoices need a fresh sign-in (step-up, docs/SECURITY.md) |
 | Console | Built with `NEXT_PUBLIC_AUTH_MODE=oidc`: no development sign-in page, nothing in localStorage |
 | Secrets | Random, written by the script to `.env.sso` (git-ignored): Keycloak admin password, client secret, cookie secret, user passwords |
 

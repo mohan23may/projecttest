@@ -47,7 +47,7 @@ class Allocation(Base):
     id: Mapped[str] = mapped_column(String, primary_key=True, default=_id)
     organisation_id: Mapped[str] = mapped_column(ForeignKey("organisations.id"), index=True)
     project_id: Mapped[str] = mapped_column(String, index=True)
-    resource_kind: Mapped[str] = mapped_column(String)        # cluster | instance | enclave
+    resource_kind: Mapped[str] = mapped_column(String)        # cluster | instance | enclave | bare_metal
     resource_id: Mapped[str] = mapped_column(String, index=True)
     region: Mapped[str] = mapped_column(String)
     gpu_type: Mapped[str] = mapped_column(String)

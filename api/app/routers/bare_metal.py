@@ -4,7 +4,9 @@ and records them with the OrchestrationAdapter (app/products/baremetal/service.p
 (node-seconds) from the acceptance time, with no dependency on GPU metrics (16.4): the customer controls the
 operating system, so DCGM may not be running.
 
-Every node counts 8 GPUs against the project's GPU quota while it is allocated. More routes (detail, reboot, reimage,
+Every node counts 8 GPUs while it is allocated, in the one capacity ledger (docs/CAPACITY-LEDGER.md): against the
+project's GPU quota (app/services/capacity.py), the tenant quota and the regional pool (placement.check). The order
+writes a `platform_allocations` row of kind `bare_metal` so pool accounting and the contract see it. More routes (detail, reboot, reimage,
 accept, images, reports) are in app/products/baremetal/routes.py.
 """
 from fastapi import APIRouter, Depends, Query
@@ -16,7 +18,9 @@ from ..auth import current_user
 from ..db import get_db
 from ..products.baremetal import service as bm
 from ..products.baremetal.views import allocation_out as out
-from ..services import lifecycle
+from ..products.platform import placement
+from ..products.platform.catalogue import get_catalogue
+from ..services import capacity
 from .common import MAX_LIMIT, audit, page
 
 router = APIRouter(prefix="/v1")
@@ -46,17 +50,26 @@ def list_allocations(project_id: str, limit: int = Query(default=50, ge=1, le=MA
 def allocate(project_id: str, body: schemas.BareMetalIn, user=Depends(current_user), db: Session = Depends(get_db)):
     project = perm.require(db, user, project_id, "create", SERVICE)
     wanted = body.nodes * GPUS_PER_NODE
-    if lifecycle.gpus_in_use(db, project) + wanted > project.gpu_quota:
+    if not capacity.fits(db, project, wanted, "direct"):
         perm.deny("quota_exceeded", f"{wanted} GPUs would exceed the project quota of {project.gpu_quota}")
     org = db.get(models.Organisation, user.organisation_id)
+    cat = get_catalogue()
+    region, _ = placement.place(db, cat, org.id, project.id, body.region)
+    victims = placement.check(db, cat, org, region, body.gpu_type, wanted)     # tenant quota, then the regional pool
     try:
         a = bm.provision(db, org, project, body.name, body.gpu_type, body.nodes, body.image_id, body.term, body.term_months,
                          user.email)
     except bm.BareMetalError as e:
         db.rollback()
         perm.deny(e.code, e.message, e.status)
+    if victims:
+        from ..products.platform.routes import preempt
+        preempt(db, victims)
+    placement.allocate(db, org.id, project.id, "bare_metal", a.id, region, a.gpu_type, wanted,
+                       f"node.{a.gpu_type}.bare_metal", bm.now())
     audit(db, user, "bare_metal.allocate", a.id, {"after": {"gpu_type": a.gpu_type, "nodes": a.nodes, "image_id": a.image_id,
-                                                            "term": a.term, "hosts": [h.id for h in bm.hosts_of(db, a)]}})
+                                                            "term": a.term, "region": region,
+                                                            "hosts": [h.id for h in bm.hosts_of(db, a)]}})
     db.commit()
     return out(a)
 

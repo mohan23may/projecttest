@@ -49,6 +49,28 @@ narrowed to some of the project's services.
 | Inference user | read, use | Read only for platform resources |
 | Viewer | read | Read only |
 
+Specific rules on top of the table:
+
+- **Model approval.**
+  - Approving or rejecting a model version needs `manage` (project admins and organisation admins).
+  - The approver may not be the version's author (`separation_of_duties`, 403).
+  - Archiving needs `create`.
+  - A project with `auto_approve` on approves at registration, without a second person. Leave it off where separation of duties is required.
+- **API keys.** A key may carry only scopes whose action its creator holds.
+  - The only scope is `inference`, which needs `use`.
+  - Inference users can create inference keys for themselves. Viewers cannot.
+  - Project admins see and revoke every key in the project. Other members see and revoke only their own.
+- **Rate card (`GET /v1/prices`).**
+  - Contract customers get an empty card.
+  - Otherwise the card is shown to organisation admins and to members who can `create` in some project.
+  - Inference users and viewers get 403.
+- **Service accounts.**
+  - `RoleBinding.principal_type` mentions `service_account`, but no service-account model, credential or token exists.
+  - Grants accept `group` or `user` only. A `service_account` grant is refused with 422 (`api/tests/test_roles_duties.py`).
+  - Machine access is through project API keys.
+- **Project GPU quota.** Organisation admins change it with `PATCH /v1/projects/{id}/quota` (docs/CAPACITY-LEDGER.md).
+- **Step-up.** In OIDC mode, contract accept, reservations and invoices need a recent stronger sign-in (`acr`, docs/SECURITY.md).
+
 Sharon AI operations use operator routes (`/v1/internal/...`): orders, tenant quotas, the tenant sovereign flag,
 catalogue publishing, reconciliation runs and failure drills. With `AUTH_MODE=oidc` they take only an access token from
 the Keycloak operator realm (`OPERATOR_OIDC_ISSUER`, audience `operator-api`, realm role `platform-operator`; MFA for

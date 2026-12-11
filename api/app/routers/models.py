@@ -112,12 +112,17 @@ def get_version(version_id: str, project_id: str, user=Depends(current_user), db
                         "endpoints": [{"id": e.id, "name": e.name, "traffic_percent": e.traffic_percent} for e in serving]}}
 
 
-def _stage_change(version_id: str, project_id: str, user, db: Session, change) -> dict:
-    """Approve, reject or archive. Developers and project admins may change stages (SPEC.md 15.3)."""
-    project = perm.require(db, user, project_id, "create", SERVICE)
+def _stage_change(version_id: str, project_id: str, user, db: Session, change, action: str = "create",
+                  not_author: bool = False) -> dict:
+    """Approve, reject or archive (SPEC.md 15.3). Approve and reject are decisions: they need `manage` (project admins
+    and organisation admins), and the approver may not be the version's author (separation of duties). Archive needs
+    `create`."""
+    project = perm.require(db, user, project_id, action, SERVICE)
     version = reg.get_version(db, project, version_id)
     if version is None:
         perm.deny("not_found", "Model version not found", 404)
+    if not_author and version.created_by == user.email:
+        perm.deny("separation_of_duties", "The author of a model version cannot approve it; ask another project admin")
     before = version.stage
     try:
         change(db, version, lifecycle.settings_for(db, project))
@@ -130,13 +135,14 @@ def _stage_change(version_id: str, project_id: str, user, db: Session, change) -
 
 @router.post("/model-versions/{version_id}/approve")
 def approve(version_id: str, project_id: str, user=Depends(current_user), db: Session = Depends(get_db)):
-    """Needs a passed evaluation while the project's `require_eval_gate` is on."""
-    return _stage_change(version_id, project_id, user, db, lambda d, v, s: lifecycle.approve(d, v, s))
+    """Needs `manage`, an approver who is not the version's author, and a passed evaluation while the project's
+    `require_eval_gate` is on."""
+    return _stage_change(version_id, project_id, user, db, lambda d, v, s: lifecycle.approve(d, v, s), "manage", True)
 
 
 @router.post("/model-versions/{version_id}/reject")
 def reject(version_id: str, project_id: str, user=Depends(current_user), db: Session = Depends(get_db)):
-    return _stage_change(version_id, project_id, user, db, lambda d, v, s: lifecycle.reject(d, v))
+    return _stage_change(version_id, project_id, user, db, lambda d, v, s: lifecycle.reject(d, v), "manage")
 
 
 @router.post("/model-versions/{version_id}/archive")

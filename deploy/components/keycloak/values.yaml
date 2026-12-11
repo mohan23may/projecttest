@@ -1,5 +1,10 @@
 # Keycloak (F.3, section 3.8): identity broker federating customer identity providers. The realm, clients and
 # identity-provider links are managed by OpenTofu (infra/modules/keycloak); the console API validates its tokens.
+# One Keycloak version everywhere: 26.8.2, the same as the local stack (docker-compose.yml). The chart keycloakx 7.4.0
+# defaults to its appVersion 26.8.1 (codecentric/helm-charts@keycloakx-7.4.0 charts/keycloakx/Chart.yaml:4,
+# values.yaml:17-21, templates/statefulset.yaml:80 `.Values.image.tag | default .Chart.AppVersion`).
+image:
+  tag: "26.8.2"
 replicas: 2
 command:
   - /opt/keycloak/bin/kc.sh

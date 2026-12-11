@@ -132,7 +132,7 @@ assert [v["name"] for v in d["templating"]["list"]] == ["datasource", "model", "
 assert "operator" in d["tags"] and "tenant" not in d["tags"]
 exprs = [t["expr"] for p in d["panels"] for t in p.get("targets", [])]
 assert exprs and all('Hostname=~"$host"' in e for e in exprs)
-assert any("DCGM_FI_PROF_SM_ACTIVE" in e for e in exprs) and any("changes(DCGM_FI_DEV_XID_ERRORS" in e for e in exprs)
+assert any("DCGM_FI_PROF_SM_UTIL_RATIO" in e for e in exprs) and any("changes(DCGM_FI_DEV_XID_ERROR{" in e for e in exprs)
 print(len(d["panels"]), "panels,", len(exprs), "queries")
 EOF
 

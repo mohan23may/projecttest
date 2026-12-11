@@ -244,3 +244,46 @@ def test_rest_client_completed_state_and_errors():
         c.create_cluster(None)
     with pytest.raises(NotImplementedError, match="VAST"):
         sl.NotBuiltVast().create_volume("o", "p", "n", 1)
+
+
+# ------------------------------------------------------------------ Slurm account and QOS per tenant (project)
+
+def test_each_project_gets_its_own_account_and_gpu_qos(client, lab, rival, clock):
+    c = make_cluster(client, lab).json()
+    mock = sl.get_slurm()
+    t = sl.tenant_accounting("", lab["id"], 0)                                          # names depend on the project only
+    ext = next(k for k, v in mock.clusters.items() if v["spec"].cluster_id == c["id"])
+    calls = [x for x in mock.calls if x[0] == "ensure_tenant"]
+    assert len(calls) == 1 and calls[0][2] == t.account and calls[0][3] == t.qos
+    quota = client.get(f"/v1/projects/{lab['id']}", headers=ADMIN).json()["gpu_quota"]
+    assert mock.clusters[ext]["qos"] == {t.qos: {"gres/gpu": quota}}                     # GrpTRES = the project quota
+    job = submit(client, lab, c["id"]).json()
+    spec = mock.clusters[ext]["jobs"][job["slurm_job_id"]]["spec"]
+    assert (spec.account, spec.qos) == (t.account, t.qos)
+    assert (t.account, spec.user, t.qos) in mock.clusters[ext]["associations"]
+    # a job with no association to the account is refused, as slurmctld does with AccountingStorageEnforce=associations
+    with pytest.raises(sl.SlurmError):
+        mock.submit_job(ext, sl.SlurmJobSpec("x", "x", SCRIPT, "gpu", 1, 1, 10, "someone-else", t.account, t.qos))
+    # another tenant's project gets another account
+    assert sl.tenant_accounting("o", rival["id"], 0).account != t.account
+
+
+def test_rest_client_creates_qos_account_and_association_in_v0_0_40_shape():
+    v = "v0.0.40"
+    c, rec = rest_client({("POST", f"/slurmdb/{v}/qos/"): (200, "slurmdb_ok.json"),
+                          ("POST", f"/slurmdb/{v}/accounts/"): (200, "slurmdb_ok.json"),
+                          ("POST", f"/slurmdb/{v}/associations/"): (200, "slurmdb_ok.json"),
+                          ("POST", f"/slurm/{v}/job/submit"): (200, "job_submit.json")})
+    t = sl.TenantAccounting("pabc123", "pabc123-gpu", "org-1", 16)
+    c.ensure_tenant("x", t)
+    c.ensure_user("x", t, "dev-1a2b3c")
+    c.submit_job("x", sl.SlurmJobSpec("job-abc", "pretrain", SCRIPT, "gpu", 2, 8, 60, "dev-1a2b3c", t.account, t.qos))
+    bodies = [(r.url.path, json.loads(r.content)) for r in rec.requests]
+    assert bodies[0] == (f"/slurmdb/{v}/qos/", {"qos": [{"name": "pabc123-gpu", "description": "GPU quota of pabc123", "limits": {
+        "max": {"tres": {"total": [{"type": "gres", "name": "gpu", "count": 16}]}}}}]})
+    assert bodies[1] == (f"/slurmdb/{v}/accounts/", {"accounts": [{"name": "pabc123", "description": "console project",
+                                                                    "organization": "org-1"}]})
+    assert bodies[2] == (f"/slurmdb/{v}/associations/", {"associations": [{"account": "pabc123", "user": "dev-1a2b3c",
+                                                                            "qos": ["pabc123-gpu"], "default": {"qos": "pabc123-gpu"}}]})
+    job = bodies[3][1]["job"]
+    assert (job["account"], job["qos"]) == ("pabc123", "pabc123-gpu")

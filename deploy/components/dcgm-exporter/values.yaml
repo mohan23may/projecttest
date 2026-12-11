@@ -1,6 +1,56 @@
-# DCGM exporter (F.6, A1.24): GPU telemetry per GPU, labelled with the pod and namespace using the GPU (kubelet
+# DCGM exporter 4.10.0 (F.6, A1.24): GPU telemetry per GPU, labelled with the pod and namespace using the GPU (kubelet
 # pod-resources), which is how the per-tenant dashboard attributes GPU use to a tenant.
-arguments: ["-f", "/etc/dcgm-exporter/dcp-metrics-included.csv"]
+#
+# The metrics list. Chart 4.10.0 refuses `-f`/`--collectors` in `arguments` while it renders `config`
+# (NVIDIA/dcgm-exporter@4.10.0 deployment/templates/_helpers.tpl:509, `rejectSettingOverrides`), and `customMetrics`
+# is deprecated (deployment/values.yaml:355). The supported way is `config.metrics[].fields`: inline field
+# definitions, exactly one of `file` or `fields` per entry (internal/pkg/appconfig/file_v2.go:30-47, :282-283).
+# Helm replaces the whole `metrics` list, so the entry repeats the chart's `every` and `enrichment`
+# (deployment/values.yaml:42-54).
+#
+# The fields are every uncommented line of 4.10.0's etc/default-counters.csv, in order, plus
+# DCGM_FI_PROF_SM_UTIL_RATIO (SM active, the fleet's "busy" figure), which 4.10.0 ships commented out (:156). Names at
+# 4.10.0 carry their unit (_RATIO, _BYTES, _WATTS, _CELSIUS); the console reads them with DCGM_METRIC_SCHEME=units
+# (api/app/adapters/telemetry.py). Field 1002 (classic DCGM_FI_PROF_SM_ACTIVE) is DCGM_FI_PROF_SM_UTIL_RATIO in the
+# exporter's field table (internal/pkg/fieldexport/testdata/go_dcgm_fields.csv:454).
+config:
+  metrics:
+    - name: default
+      every: 30s
+      enrichment:
+        kubernetes: auto    # pod, namespace and container names
+        container: false
+        dra: false
+        hpc_jobs: false
+      fields:
+        - {name: DCGM_FI_DEV_SM_CLOCK_HERTZ, prometheus_type: gauge, help: "SM clock frequency in hertz."}  # default-counters.csv:6
+        - {name: DCGM_FI_DEV_MEMORY_CLOCK_HERTZ, prometheus_type: gauge, help: "Memory clock frequency in hertz."}  # default-counters.csv:7
+        - {name: DCGM_FI_DEV_MEMORY_TEMP_CELSIUS, prometheus_type: gauge, help: "Memory temperature (in C)."}  # default-counters.csv:16
+        - {name: DCGM_FI_DEV_GPU_TEMP_CELSIUS, prometheus_type: gauge, help: "GPU temperature (in C)."}  # default-counters.csv:17
+        - {name: DCGM_FI_DEV_BOARD_POWER_WATTS, prometheus_type: gauge, help: "Power draw (in W)."}  # default-counters.csv:25
+        - {name: DCGM_FI_DEV_GPU_ENERGY_JOULES_TOTAL, prometheus_type: counter, help: "GPU energy consumed since the driver was reloaded in joules."}  # default-counters.csv:29
+        - {name: DCGM_FI_DEV_PCIE_REPLAY_TOTAL, prometheus_type: counter, help: "Total number of PCIe retries."}  # default-counters.csv:41
+        - {name: DCGM_FI_DEV_GPU_UTIL_RATIO, prometheus_type: gauge, help: "GPU utilization as a ratio."}  # default-counters.csv:47
+        - {name: DCGM_FI_DEV_MEMORY_UTIL_RATIO, prometheus_type: gauge, help: "Memory utilization as a ratio."}  # default-counters.csv:48
+        - {name: DCGM_FI_DEV_ENC_UTIL_RATIO, prometheus_type: gauge, help: "Encoder utilization as a ratio."}  # default-counters.csv:49
+        - {name: DCGM_FI_DEV_DEC_UTIL_RATIO, prometheus_type: gauge, help: "Decoder utilization as a ratio."}  # default-counters.csv:50
+        - {name: DCGM_FI_DEV_XID_ERROR, prometheus_type: gauge, help: "Value of the last XID error encountered."}  # default-counters.csv:53
+        - {name: DCGM_FI_DEV_FB_CAPACITY_BYTES, prometheus_type: gauge, help: "Total framebuffer capacity in bytes."}  # default-counters.csv:75
+        - {name: DCGM_FI_DEV_FB_FREE_BYTES, prometheus_type: gauge, help: "Free framebuffer memory in bytes."}  # default-counters.csv:76
+        - {name: DCGM_FI_DEV_FB_USED_BYTES, prometheus_type: gauge, help: "Used framebuffer memory in bytes."}  # default-counters.csv:77
+        - {name: DCGM_FI_DEV_FB_RESERVED_BYTES, prometheus_type: gauge, help: "Reserved framebuffer memory in bytes."}  # default-counters.csv:78
+        - {name: DCGM_FI_DEV_NVLINK_THROUGHPUT_BYTES_PER_SECOND, prometheus_type: gauge, help: "Total NVLink throughput across all lanes in bytes per second."}  # default-counters.csv:112
+        - {name: DCGM_FI_DEV_VGPU_LICENSE_STATUS, prometheus_type: gauge, help: "vGPU License status"}  # default-counters.csv:134
+        - {name: DCGM_FI_DEV_ROW_REMAP_UNCORRECTABLE_TOTAL, prometheus_type: counter, help: "Number of remapped rows for uncorrectable errors"}  # default-counters.csv:138
+        - {name: DCGM_FI_DEV_ROW_REMAP_CORRECTABLE_TOTAL, prometheus_type: counter, help: "Number of remapped rows for correctable errors"}  # default-counters.csv:139
+        - {name: DCGM_FI_DEV_ROW_REMAP_FAILED, prometheus_type: gauge, help: "Whether remapping of rows has failed"}  # default-counters.csv:140
+        - {name: DCGM_FI_SYSTEM_DRIVER_VERSION, prometheus_type: label, help: "Driver Version"}  # default-counters.csv:143
+        - {name: DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO, prometheus_type: gauge, help: "Ratio of time the graphics engine is active."}  # default-counters.csv:155
+        - {name: DCGM_FI_PROF_SM_UTIL_RATIO, prometheus_type: gauge, help: "The ratio of cycles an SM has at least 1 warp assigned."}  # default-counters.csv:156 (commented out upstream; enabled here: SM active, DCGM field 1002)
+        - {name: DCGM_FI_PROF_TENSOR_UTIL_RATIO, prometheus_type: gauge, help: "Ratio of cycles the tensor (HMMA) pipe is active."}  # default-counters.csv:158
+        - {name: DCGM_FI_PROF_DRAM_UTIL_RATIO, prometheus_type: gauge, help: "Ratio of cycles the device memory interface is active sending or receiving data."}  # default-counters.csv:159
+        - {name: DCGM_FI_PROF_PCIE_TX_BYTES_PER_SECOND, prometheus_type: gauge, help: "The rate of data transmitted over the PCIe bus - including both protocol headers and data payloads - in bytes per second."}  # default-counters.csv:163
+        - {name: DCGM_FI_PROF_PCIE_RX_BYTES_PER_SECOND, prometheus_type: gauge, help: "The rate of data received over the PCIe bus - including both protocol headers and data payloads - in bytes per second."}  # default-counters.csv:164
 # Runs only on GPU nodes (label set by GPU feature discovery).
 nodeSelector:
   nvidia.com/gpu.present: "true"

@@ -20,6 +20,35 @@ Conventions:
 - Files that another agent is editing at the time of writing: `api/app/products/deploy/`, `deploy/charts/vllm-endpoint/`,
   `perf/lm_eval/` and `api/app/products/optimiser/`. Line numbers there may move.
 
+## Fix status (branch `claude/arch-fixes`, 11 December 2026)
+
+The audit text below is kept as found. This table records which gaps have been fixed since, with the commit and the
+test that shows the fix. "Open" means not fixed on this branch; the reason is given.
+
+| Gap | Status | Commit | Test |
+|---|---|---|---|
+| 4(e)4, 6(e)1 Kueue cannot admit TrainJob | Fixed: Kueue 0.17.8 (TrainJob integration, `kueue@v0.17.8 pkg/controller/jobs/trainjob/trainjob_controller.go:56`, runtimePatches `:289-304`), Kubeflow Trainer 2.4.0 and KubeRay 1.6.2 as platform apps | `0073c34` | `api/tests/test_platform_manifests.py` |
+| 4(e)5 RayJob not admitted, pytorchjob without operator | Fixed: `ray.io/rayjob`, `ray.io/raycluster` enabled, `kubeflow.org/pytorchjob` removed | `0073c34` | `test_platform_manifests.py::test_kueue_enables_trainjob_and_rayjob_integrations` |
+| 4(e)3, Top 5 Kueue cohort inert | Fixed: tenant ClusterQueues in cohort `gpu-pool`, `borrowingLimit: 0`, `lendingLimit` = quota, `reclaimWithinCohort: Any`; one flavor set | `0073c34` | `test_workloads_jobs.py`, `test_platform_manifests.py` |
+| 4(e)6 Kueue below v1beta2 | Kept below 0.21 on purpose: 0.17.8 serves v1beta1 and v1beta2 (storage v1beta2) | `0073c34` | — |
+| 6(e)2 `podSpecOverrides` | Fixed: `runtimePatches` (`trainer@v2.4.0 pkg/apis/trainer/v1alpha1/trainjob_types.go:124`, `:329-347`) | `0073c34` | `test_workloads_jobs.py` |
+| 6(e)3 TRL `torch_dtype` | Fixed: `dtype` (`trl@v1.20.0 trl/trainer/model_config.py:91`); TRL 1.20.0 and LLaMA-Factory 0.9.5 pinned (docs/FINE-TUNING.md) | `0073c34` | `test_finetuning_units.py::test_trainer_framework_pins_and_trl_dtype` |
+| 5(e)1-3 dcgm-exporter 4.10.0 | Fixed: `config.metrics[0].fields` (no `-f`), `DCGM_METRIC_SCHEME=units`, `DCGM_FI_PROF_SM_UTIL_RATIO` on; names from `default-counters.csv` | `6cf0a6d` | `test_fleet_dcim.py::test_prometheus_telemetry_reads_dcgm_exporter_4_10_names_by_default`, `test_platform_manifests.py` |
+| 1(e)2 Ephemeral signing key, no history | Fixed: the key file is required outside mock mode (startup guard and signer); retired keys in `BAREMETAL_SIGNING_PREVIOUS_KEYS_FILE`; verify returns `key_status` and `key_history`. No KMS adapter | `68bb0f8` | `test_contract.py` (rotation, unknown key), `test_security.py` (guard) |
+| 1(e)1 (step-up part), 2(e)5, 3(e)5 API never checks `acr` | Fixed: contract accept, reservations and invoices need `acr` ≥ `ORG_ADMIN_MIN_LOA` in OIDC mode (401 `step_up_required`, RFC 9470 header) | `a7c9fb2` | `test_security.py::test_step_up_*` |
+| 1(e)3, 4(e)2, Top 3 Two capacity ledgers | Fixed: one ledger (docs/CAPACITY-LEDGER.md); bare metal in tenant quota and pools; clusters, instances and enclaves in the project quota; contract `in_use` from the ledger | `33d1272` | `test_capacity_ledger.py` |
+| 1(e)4 Project quota frozen | Fixed: `PATCH /v1/projects/{id}/quota` (org admin, bounded, audited) | `33d1272` | `test_capacity_ledger.py::test_project_quota_change_*` |
+| 2(e)1 No separation of duties | Fixed: approve and reject need `manage`; the author cannot approve | `113c21c` | `test_roles_duties.py` |
+| 2(e)2 Inference users cannot create keys | Fixed: scope `inference` needs `use` | `113c21c` | `test_roles_duties.py`, `test_endpoints.py` |
+| 2(e)6 `/v1/prices` to anyone | Fixed: org admins and members with `create`; contract mode empty | `113c21c` | `test_roles_duties.py::test_prices_follow_the_role` |
+| 2(e)7 Service-account principals | Documented as not supported (no model or credential); grants refuse them | `113c21c` | `test_roles_duties.py::test_service_account_principals_are_refused` |
+| 2(e)3 UI hides the members form from project admins | Open: console change (`web/` out of scope for this branch) | — | — |
+| 2(e)5 Break-glass | Procedure written: docs/BREAK-GLASS.md (not code) | `ddc375c` | — |
+| 3(e)1 Keycloak version skew | Fixed: `image.tag: "26.8.2"` (chart keycloakx 7.4.0 defaults to 26.8.1) | `79d0a8a` | `scripts/check-chart-values.py` |
+| 3(e)2 oauth2-proxy v7.7.1 | No doc claimed v7.7.1; every pin and doc says v7.15.6 | — | — |
+| 4(e)1 No OS provisioner | Documented (docs/PROGRAMME-STATUS.md, Project B) with the unbuilt adapters | `ddc375c` | — |
+| 4(e)7 Slurm QOS and account | Fixed in the adapter and mock: one account and GPU QOS (GrpTRES) per project, association per user, jobs carry `account` and `qos` (`SchedMD/slurm@slurm-25-05-9-1` data_parser v0.0.40) | `95a892e` | `test_workloads_slurm.py::test_each_project_gets_*`, `::test_rest_client_creates_qos_*` |
+
 ## Upstream versions verified
 
 | Component | Platform pin (where) | Checked at | Result |

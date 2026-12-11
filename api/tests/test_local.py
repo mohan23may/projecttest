@@ -19,7 +19,7 @@ from app.adapters.local_runtime import LocalGateway, LocalServing, resolve
 from app.adapters.serving import EndpointSpec, Route
 from app.workers import reconciler
 
-from .conftest import DEV, OTHER
+from .conftest import ADMIN, DEV, OTHER
 
 FAKE_TRAINER = '''
 import argparse, json, pathlib
@@ -129,7 +129,7 @@ def test_train_deploy_and_chat_on_one_machine(client, project, local, monkeypatc
     assert cmd[cmd.index("--model") + 1] == "Qwen/Qwen2.5-0.5B-Instruct" and cmd[cmd.index("--max-steps") + 1] == "2"
 
     vid = job["model_version_id"]
-    assert client.post(f"/v1/model-versions/{vid}/approve", params=q(project), headers=DEV).status_code in (200, 409)
+    assert client.post(f"/v1/model-versions/{vid}/approve", params=q(project), headers=ADMIN).status_code in (200, 409)
     from app import models
     from app.db import SessionLocal
     with SessionLocal() as db:                          # the evaluation gate is tested in phase 4; skip it here
