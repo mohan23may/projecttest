@@ -31,10 +31,12 @@ export const NAV: NavGroup[] = [
       { key: "evaluations", label: "Evaluations", services: ["models"], legacy: "/evaluations" },
       { key: "promote", label: "Fine-tune and promote", services: ["models"], legacy: "/fine-tunes" },
     ] },
-    { label: "Model registry", href: "/registry", icon: "registry", description: "Your models, versions, adapters and lineage.", tabs: [
+    { label: "Model registry", href: "/registry", icon: "registry", description: "Your models, versions, adapters, lineage and the inference optimiser.", tabs: [
       { key: "models", label: "Models and versions", services: ["models"], legacy: "/models" },
       { key: "adapters", label: "LoRA adapters", services: ["inference"], legacy: "/adapters" },
       { key: "onboarding", label: "Onboarding runs", services: ["inference"], legacy: "/onboarding" },
+      // Build > Inference optimiser: a tab here (not a 17th entry), beside onboarding, which runs its quantisation recipe.
+      { key: "optimiser", label: "Inference optimiser", services: ["inference"], legacy: "/optimiser" },
     ] },
   ] },
   { group: "Deploy", entries: [

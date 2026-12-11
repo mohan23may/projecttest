@@ -809,6 +809,26 @@ let current = "start";
       return `${a} vs ${b}`;
     });
 
+    // vLLM request surface from the playground: the sliders reach the engine (the mock echoes the sampling it got),
+    // token log probabilities and a reasoning model's reasoning are shown under the reply.
+    await step(h, host, "iframe: playground sliders, logprobs and reasoning", async () => {
+      await h.go(`/p/${pid}/playground?tab=chat&model=gpt-oss-20b`);
+      await frame.locator('input[aria-label="Temperature value"]').fill("1.3");
+      await frame.locator('input[aria-label="Top P value"]').fill("0.85");
+      await frame.getByTestId("pg-logprobs").check();
+      await frame.getByTestId("pg-effort").selectOption("high");
+      await frame.locator("#pg-msg").fill("Explain the card fee in one line.");
+      await frame.locator("#pg-msg").press("Enter");
+      await frame.waitForFunction(() => /temperature=1\.3, top_p=0\.85/.test(document.body.innerText), null, { timeout: 10000 })
+        .catch(() => { throw new Error("the reply does not carry the slider values the engine received"); });
+      await h.settle();
+      await frame.getByTestId("pg-logprob-tokens").last().waitFor({ timeout: 10000 }).catch(() => { throw new Error("no token log probabilities"); });
+      const tokens = await frame.getByTestId("pg-logprob-tokens").last().locator("span").count();
+      await frame.getByTestId("pg-reasoning").last().locator("summary").click();
+      await h.expect(/Thinking at high effort/, "the reasoning under the reply");
+      return `${tokens} tokens with log probabilities; reasoning shown`;
+    });
+
     await step(h, host, "iframe: gateway overview counts the playground traffic", async () => {
       await h.go(`/p/${pid}/gateway?tab=overview`);
       await h.expect("Time to first token");
@@ -869,6 +889,52 @@ let current = "start";
         served = `, chart ${d.serving.chart_version}, vLLM ${d.serving.vllm_version}, ${d.manifests.length} manifests`;
       }
       return `replicas ${d.plan.min_replicas}-${d.plan.replicas}, ${d.plan.gpu_count} GPUs${served}`;
+    });
+
+    // Build > Model registry > Inference optimiser: workload, recommend (flags with basis, sizing, cost from the billing
+    // adapter, lane, alternatives, recipe, gate, TensorRT-LLM export only), apply, then measure on the deployment.
+    await step(h, host, "iframe: inference optimiser recommend, apply and measure", async () => {
+      await h.go(`/p/${pid}/registry?tab=optimiser`);
+      await frame.getByTestId("opt-workloads").waitFor();
+      const presets = await frame.locator('[data-testid^="opt-workload-"]').count();
+      if (presets !== 7) throw new Error(`${presets} workload presets`);
+      await frame.getByTestId("opt-workload-code").getByRole("radio").click();
+      await frame.getByTestId("opt-rpm").fill("90");
+      await frame.getByTestId("opt-recommend").getByRole("button").click();
+      await frame.getByTestId("opt-recommendation").waitFor({ timeout: 10000 });
+      await h.settle();
+      const flags = await frame.getByTestId("opt-flags").innerText();
+      if (!/--max-num-seqs/.test(flags) || !/Platform choice|Engine default/.test(flags)) throw new Error("flags table without flags or basis");
+      for (const id of ["opt-engine", "opt-sizing", "opt-cost", "opt-lane", "opt-alternatives", "opt-candidates", "opt-recipe", "opt-eval-plan"])
+        await frame.getByTestId(id).waitFor({ timeout: 5000 }).catch(() => { throw new Error(`${id} not shown`); });
+      const trt = await frame.getByTestId("opt-trtllm").innerText();
+      if (!/Export only/.test(trt) || !/trtllm-serve/.test(trt)) throw new Error("TensorRT-LLM export not labelled export only");
+      const cost = (await frame.getByTestId("opt-cost").innerText()).split("\n")[1] ?? "";
+      await frame.getByTestId("opt-apply-name").fill("code-optimised");
+      await frame.getByTestId("opt-apply").getByRole("button").click();
+      await frame.getByTestId("opt-apply-link").waitFor({ timeout: 10000 }).catch(() => { throw new Error("apply did not link to the deployment"); });
+      await frame.getByTestId("opt-measure-link").waitFor();
+      await frame.getByTestId("opt-apply-link").getByRole("link").click();
+      await h.settle();
+      await h.expect("Metrics");
+      await frame.getByTestId("deployment-spec-acceptance").waitFor({ timeout: 10000 }).catch(() => { throw new Error("no speculative acceptance on the deployment"); });
+      const acc = await frame.getByTestId("deployment-spec-acceptance").innerText();
+      return `${presets} presets; ${cost.trim()}; ${acc.replace(/\s+/g, " ").trim()}`;
+    });
+
+    await step(h, host, "iframe: caching shows what the cache saved", async () => {
+      await h.go(`/p/${pid}/gateway?tab=caching`);
+      await frame.getByTestId("cache-saved").waitFor({ timeout: 10000 });
+      const t = (await frame.getByTestId("cache-saved").innerText()).replace(/\s+/g, " ").trim();
+      if (!/Saved by caching/.test(t)) throw new Error(`saving tile: ${t}`);
+      return t;
+    });
+
+    await step(h, host, "iframe: settings members form for a manager", async () => {
+      await h.go(`/p/${pid}/settings?tab=project`);
+      await frame.getByTestId("settings-members").waitFor({ timeout: 10000 }).catch(() => { throw new Error("members not shown to an admin"); });
+      const form = await frame.getByTestId("settings-members-form").count();
+      return form ? "members table and add form" : "members table (no groups to add)";
     });
 
     await step(h, host, "iframe: guardrails save and test", async () => {

@@ -35,6 +35,11 @@ export default function Caching() {
   const prompt = items.reduce((s, i) => s + i.prompt_tokens, 0);
   const cached = items.reduce((s, i) => s + i.cache_read_input_tokens, 0);
   const fraction = Number(o.data?.cached_input_price_fraction ?? 0.25);
+  // Money saved, per currency, only from resources with a price; the rest are listed with their reason.
+  const priced = items.filter((i) => i.saved !== null && i.saved !== undefined && i.currency);
+  const currencies = [...new Set(priced.map((i) => i.currency as string))];
+  const savedTotal = currencies.length === 1 ? priced.reduce((s, i) => s + (i.saved ?? 0), 0) : null;
+  const unpriced = items.filter((i) => i.saved === null);
 
   return (
     <div className="space-y-5">
@@ -47,7 +52,9 @@ export default function Caching() {
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Kpi label="Cache hit rate" value={prompt ? pct(cached / prompt) : "–"} note="cached ÷ prompt tokens" />
         <Kpi label="Cached input tokens" value={compact(cached)} note={`of ${compact(prompt)} prompt tokens`} />
-        <Kpi label="Cached input price" value={pct(fraction, 0)} note="of the model's input price" />
+        <div data-testid="cache-saved"><Kpi label="Saved by caching" value={savedTotal !== null ? money(savedTotal, currencies[0]) : currencies.length > 1 ? "Several currencies" : "–"}
+          note={savedTotal !== null ? `at ${pct(fraction, 0)} of the input price for cached tokens` : unpriced[0]?.saved_reason ?? "No cached tokens in this window"}
+          info="Cached input tokens times the difference between the input and cached input price, both from the billing platform. Resources billed by GPU time have no per-token price, so no saving is shown for them." /></div>
         <Kpi label="Time to first token" value={a.data?.totals.p50_ttft_ms ? `${a.data.totals.p50_ttft_ms} ms` : "–"} note="p50" info="Cached prefixes skip prefill." />
       </div>
       <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_380px]">
@@ -56,14 +63,17 @@ export default function Caching() {
             <table className="w-full table-fixed text-left text-sm">
               <thead className="text-xs text-muted"><tr className="border-b border-line">
                 <th className="px-5 py-2 font-medium">Serving resource</th><th className="w-[34%] px-3 py-2 font-medium">Hit rate</th>
-                <th className="w-28 px-3 py-2 text-right font-medium">Cached</th><th className="w-28 px-5 py-2 text-right font-medium">Prompt</th></tr></thead>
+                <th className="w-28 px-3 py-2 text-right font-medium">Cached</th><th className="w-28 px-3 py-2 text-right font-medium">Prompt</th>
+                <th className="w-28 px-5 py-2 text-right font-medium">Saved</th></tr></thead>
               <tbody>{items.map((i) => { const n = name(i.resource_id); return (
                 <tr key={i.resource_id} className="border-b border-line last:border-0">
                   <td className="px-5 py-3"><p className="truncate font-medium text-ink">{n.title}</p><p className="truncate text-2xs text-muted">{n.sub}</p></td>
                   <td className="px-3 py-3"><div className="flex items-center gap-2"><span className="h-2 flex-1 rounded-full bg-grid"><span className="block h-2 rounded-full bg-mark" style={{ width: `${i.hit_rate * 100}%` }} /></span>
                     <span className="w-12 text-right tabular text-ink">{pct(i.hit_rate)}</span></div></td>
                   <td className="px-3 py-3 text-right tabular">{num(i.cache_read_input_tokens)}</td>
-                  <td className="px-5 py-3 text-right tabular">{num(i.prompt_tokens)}</td>
+                  <td className="px-3 py-3 text-right tabular">{num(i.prompt_tokens)}</td>
+                  <td className="px-5 py-3 text-right tabular" data-testid="cache-saved-row" title={i.saved_reason ?? undefined}>
+                    {i.saved !== null && i.saved !== undefined && i.currency ? money(i.saved, i.currency) : <span className="text-muted">Not priced</span>}</td>
                 </tr>); })}</tbody>
             </table>
           )}

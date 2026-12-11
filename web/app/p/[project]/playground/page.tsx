@@ -6,7 +6,7 @@
 import { useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { api, ApiError, ApiKey, Endpoint, Page, qs } from "@/lib/api";
-import { ApiFormat, chat, ChatMessage, ChatResult, codeFor, CodeLang, ms } from "@/lib/gateway";
+import { ApiFormat, chat, ChatMessage, ChatResult, codeFor, TokenLogprob, CodeLang, ms } from "@/lib/gateway";
 import { RoutingRule, send, ServerlessModel } from "@/lib/platform";
 import { useProject } from "@/lib/project";
 import { useLoad } from "@/lib/useLoad";
@@ -27,8 +27,16 @@ function useKey() {
   return [key, setKey] as const;
 }
 
-type Settings = { system: string; temperature: number; max_tokens: number; top_p: number; service_tier: string; stream: boolean };
-const DEFAULTS: Settings = { system: "", temperature: 0.7, max_tokens: 512, top_p: 1, service_tier: "standard", stream: true };
+// Sampling goes to the engine as given (vLLM v0.35.0 bounds: temperature 0-2, top_p in (0, 1]); logprobs and
+// reasoning effort are vLLM request fields the gateway passes through.
+type Settings = { system: string; temperature: number; max_tokens: number; top_p: number; service_tier: string; stream: boolean;
+  logprobs: boolean; top_logprobs: number; reasoning_effort: string };
+const DEFAULTS: Settings = { system: "", temperature: 0.7, max_tokens: 512, top_p: 1, service_tier: "standard", stream: true,
+  logprobs: false, top_logprobs: 3, reasoning_effort: "" };
+// The request body the sliders and switches make (also what "View code" shows).
+const sampling = (s: Settings): Record<string, unknown> => ({ temperature: s.temperature, top_p: s.top_p, max_tokens: s.max_tokens,
+  service_tier: s.service_tier, stream: s.stream, ...(s.logprobs ? { logprobs: true, top_logprobs: s.top_logprobs } : {}),
+  ...(s.reasoning_effort ? { reasoning_effort: s.reasoning_effort } : {}) });
 let memorySettings: Settings = DEFAULTS;
 
 function useModels() {
@@ -100,7 +108,7 @@ function SettingsForm({ s, set, compact }: { s: Settings; set: (s: Settings) => 
         <textarea id="pg-sys" rows={4} value={s.system} onChange={(e) => set({ ...s, system: e.target.value })} placeholder="You are a helpful assistant."
           className="mt-2 block w-full resize-y rounded-lg border border-line bg-white px-3 py-2 text-sm shadow-sm focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/20" /></Field>}
       <Slider id="pg-temp" label="Temperature" value={s.temperature} min={0} max={2} step={0.1} onChange={(v) => set({ ...s, temperature: v })} />
-      <Slider id="pg-topp" label="Top P" value={s.top_p} min={0} max={1} step={0.05} onChange={(v) => set({ ...s, top_p: v })} />
+      <Slider id="pg-topp" label="Top P" value={s.top_p} min={0.05} max={1} step={0.05} onChange={(v) => set({ ...s, top_p: v })} />
       <Slider id="pg-max" label="Max tokens" value={s.max_tokens} min={16} max={4096} step={16} onChange={(v) => set({ ...s, max_tokens: v })} />
       <Field label="Service tier" htmlFor="pg-tier">
         <select id="pg-tier" className={inputCls} value={s.service_tier} onChange={(e) => set({ ...s, service_tier: e.target.value })}>
@@ -108,6 +116,15 @@ function SettingsForm({ s, set, compact }: { s: Settings; set: (s: Settings) => 
         </select></Field>
       <label className="flex items-center justify-between text-sm font-medium text-ink">Stream the reply
         <input type="checkbox" checked={s.stream} onChange={(e) => set({ ...s, stream: e.target.checked })} className="h-4 w-4 accent-[var(--color-accent)]" /></label>
+      {!compact && <>
+        <label className="flex items-center justify-between text-sm font-medium text-ink">Show token log probabilities
+          <input data-testid="pg-logprobs" type="checkbox" checked={s.logprobs} onChange={(e) => set({ ...s, logprobs: e.target.checked })} className="h-4 w-4 accent-[var(--color-accent)]" /></label>
+        {s.logprobs && <Slider id="pg-toplp" label="Alternatives per token" value={s.top_logprobs} min={0} max={20} step={1} onChange={(v) => set({ ...s, top_logprobs: v })} />}
+        <Field label="Reasoning effort" htmlFor="pg-effort" hint="For reasoning models (gpt-oss, Nemotron 3); others ignore it.">
+          <select id="pg-effort" data-testid="pg-effort" className={inputCls} value={s.reasoning_effort} onChange={(e) => set({ ...s, reasoning_effort: e.target.value })}>
+            <option value="">Model default</option><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option>
+          </select></Field>
+      </>}
     </div>
   );
 }
@@ -119,6 +136,30 @@ function Slider({ id, label, value, min, max, step, onChange }: { id: string; la
         <input aria-label={`${label} value`} type="number" min={min} max={max} step={step} value={value} onChange={(e) => onChange(Number(e.target.value))}
           className="h-6 w-16 rounded-md border border-line px-1.5 text-right text-xs tabular" /></div>
       <input id={id} type="range" min={min} max={max} step={step} value={value} onChange={(e) => onChange(Number(e.target.value))} className="mt-2 w-full accent-[var(--color-accent)]" />
+    </div>
+  );
+}
+
+// The model's reasoning (vLLM's `reasoning` field), collapsed by default.
+function Reasoning({ text }: { text: string }) {
+  return (
+    <details data-testid="pg-reasoning" className="mt-2 rounded-lg border border-line bg-white px-3 py-2 text-xs text-body">
+      <summary className="cursor-pointer font-medium text-ink">Reasoning</summary>
+      <p className="mt-2 whitespace-pre-wrap leading-5">{text}</p>
+    </details>
+  );
+}
+
+// Each output token tinted by its probability; hover shows the alternatives the engine considered.
+function Logprobs({ items }: { items: TokenLogprob[] }) {
+  return (
+    <div data-testid="pg-logprob-tokens" className="mt-2 flex flex-wrap gap-1 rounded-lg border border-line bg-white p-2 font-mono text-2xs" aria-label="Token log probabilities">
+      {items.map((t, i) => {
+        const p = Math.exp(t.logprob);
+        const tone = p >= 0.75 ? "bg-emerald-50 text-emerald-900" : p >= 0.4 ? "bg-amber-50 text-amber-900" : "bg-red-50 text-red-900";
+        const alts = (t.top_logprobs ?? []).map((a) => `${JSON.stringify(a.token)} ${(Math.exp(a.logprob) * 100).toFixed(1)}%`).join("\n");
+        return <span key={i} className={`rounded px-1 py-0.5 ${tone}`} title={`${(p * 100).toFixed(1)}%${alts ? `\n${alts}` : ""}`}>{t.token}</span>;
+      })}
     </div>
   );
 }
@@ -169,7 +210,7 @@ function ChatTab() {
     const messages: ChatMessage[] = [...(s.system ? [{ role: "system" as const, content: s.system }] : []), ...history.map((t) => ({ role: t.role, content: t.content }))];
     abort.current = new AbortController();
     try {
-      const r = await chat(apiKey, { model: chosen, messages, temperature: s.temperature, top_p: s.top_p, max_tokens: s.max_tokens, service_tier: s.service_tier, stream: s.stream },
+      const r = await chat(apiKey, { model: chosen, messages, ...sampling(s) },
         (partial) => setTurns([...history, { role: "assistant", content: partial, model: chosen }]), abort.current.signal);
       setTurns([...history, { role: "assistant", content: r.content, result: r, model: chosen }]);
     } catch (e) {
@@ -228,6 +269,8 @@ function ChatTab() {
                 <p className="mb-1 font-mono text-2xs text-muted">{t.model}</p>
                 {t.error ? <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-900"><code className="font-semibold">{t.error.code}</code> · {t.error.message}</div>
                   : <div className="whitespace-pre-wrap rounded-2xl rounded-tl-md bg-slate-50 px-4 py-2.5 text-sm leading-6 text-ink ring-1 ring-line">{t.content || <span className="inline-flex gap-1 py-1">{[0, 1, 2].map((k) => <span key={k} className="h-1.5 w-1.5 animate-pulse rounded-full bg-slate-400" style={{ animationDelay: `${k * 150}ms` }} />)}</span>}</div>}
+                {t.result?.reasoning && <Reasoning text={t.result.reasoning} />}
+                {t.result?.logprobs && <Logprobs items={t.result.logprobs} />}
                 {t.result && <Metrics r={t.result} />}
               </div>
             </div>
@@ -286,7 +329,7 @@ function CompareTab() {
     setOut([...state] as [Side, Side]);
     const go = async (i: 0 | 1, model: string) => {
       try {
-        const r = await chat(apiKey, { model, messages, temperature: s.temperature, top_p: s.top_p, max_tokens: s.max_tokens, service_tier: s.service_tier, stream: s.stream },
+        const r = await chat(apiKey, { model, messages, ...sampling(s) },
           (t) => { state[i] = { ...state[i], text: t }; setOut([...state] as [Side, Side]); });
         state[i] = { text: r.content, result: r, busy: false };
       } catch (e) { const err = e as ApiError; state[i] = { text: "", busy: false, error: { code: err.code, message: err.message } }; }

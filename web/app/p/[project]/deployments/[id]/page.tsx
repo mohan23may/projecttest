@@ -93,6 +93,9 @@ export default function DeploymentDetail() {
               <Kpi label="Time per output token" value={E ? ms(E.itl_p50_ms) : "–"}
                 note={E ? `p50 · p95 ${ms(E.itl_p95_ms)}` : "Not reported for this tier"} />
               <Kpi label="Cache hit rate" value={pct(T.cache_hit_rate)} note="of prompt tokens" />
+              {m.data?.speculative && <div data-testid="deployment-spec-acceptance"><Kpi label="Speculative acceptance" value={pct(m.data.speculative.acceptance_rate)}
+                note={`${m.data.speculative.method ?? "speculative"} · ${m.data.speculative.mean_acceptance_length.toFixed(2)} tokens per step`}
+                info="Share of draft tokens the model accepted, and mean tokens per decoding step, from vLLM's spec_decode counters. Low acceptance means speculative decoding is not paying off for this traffic." /></div>}
               <Kpi label="Output tokens / GPU-hour" value={m.data!.efficiency.output_tokens_per_gpu_hour === null ? "–" : compact(m.data!.efficiency.output_tokens_per_gpu_hour)}
                 note={m.data!.efficiency.gpu_hours_in_window ? `${num(m.data!.efficiency.gpu_hours_in_window)} GPU-hours` : "Billed per token"} />
             </div>
