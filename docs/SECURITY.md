@@ -57,6 +57,45 @@ pipeline; oauth2-proxy reads them through External Secrets.
 Every state-changing operator request is written to `operator_audit_log` (operator, method, route, path, the
 organisation when the route names one; never a body, key or token).
 
+## Step-up for organisation-admin money and contract actions
+
+| Route | Needs |
+|---|---|
+| `POST /v1/platform/contract/accept` | Organisation admin, with `acr` at least `ORG_ADMIN_MIN_LOA` |
+| `POST /v1/platform/reservations` | The same |
+| `GET /v1/platform/billing/invoices`, the shadow invoice and invoice check | The same |
+
+- In `AUTH_MODE=oidc` the API reads the token's `acr` the way Keycloak sends it.
+  - It is a level-of-authentication number, or a name from the realm's `acr.loa.map` (keycloak@26.8.2 `Constants.java:206`; `AcrProtocolMapper.java:105-128`).
+  - The API maps names through `ACR_LOA_MAP` (default `{"silver": 1, "gold": 2}`).
+  - Without a step-up flow, Keycloak sends `1` for a fresh sign-in and `0` for a reused SSO session (`AcrProtocolMapper.java:109`).
+- A lower level gets `401` with `{"error": {"code": "step_up_required", "acr_values": "gold"}}`.
+  - The response also carries `WWW-Authenticate: Bearer error="insufficient_user_authentication", acr_values="gold"` (RFC 9470).
+  - The console should then sign in again with `acr_values` set.
+- `ORG_ADMIN_MIN_LOA` defaults to `2`. The start-up guard refuses `0` in staging and production.
+  - The local SSO stack sets `1` (fresh sign-in), because its realm has no level-of-authentication flow.
+- In `AUTH_MODE=mock` there is no step-up. The org-admin check is unchanged.
+- The realm must have the matching settings, which are not in `infra/modules/keycloak` yet:
+  - a browser flow with "Condition - Level of Authentication" (`conditional-level-of-authentication`, settings `loa-condition-level` and `loa-max-age`, `ConditionalLoaAuthenticator.java:37-38`);
+  - a second factor at level 2;
+  - `acr.loa.map` on the realm or client.
+- Tests: `api/tests/test_security.py` `test_step_up_*`.
+
+## Contract and report signing key
+
+- Outside `AUTH_MODE=mock`, the API refuses to start unless `BAREMETAL_SIGNING_KEY_FILE` is set and the file exists. The signer also refuses to make an ephemeral key (`SigningKeyMissing`).
+  - In mock mode, an ephemeral key is still made at start.
+- `api/scripts/make_signing_key.py <path>` creates the key once, with file mode 0600, and never overwrites it. It prints the key id. The SSO compose stack runs it before the API.
+- **Rotation.**
+  1. Append the old public key (PEM) to `BAREMETAL_SIGNING_PREVIOUS_KEYS_FILE`.
+  2. Install the new private key.
+  3. Restart.
+- Verify responses report the key that signed, `key_status` (`current` or `retired`) and `key_history` (current first). Sign-offs made with a retired key still verify. An unknown key id gives `unknown_key`.
+- There is no KMS or HSM adapter. The key is a file from the secret store.
+- Tests:
+  - `api/tests/test_contract.py`: rotation, unknown key, no ephemeral key outside mock;
+  - `api/tests/test_security.py`: the guard cases and the provisioning script.
+
 ## Start-up guard
 
 The API refuses to start (`api/app/security.py`) when:
@@ -66,7 +105,9 @@ The API refuses to start (`api/app/security.py`) when:
 - `AUTH_MODE=oidc` without `OIDC_ISSUER`, `OIDC_AUDIENCE` or `OPERATOR_OIDC_ISSUER`;
 - `AUTH_MODE` is not `mock` and `CORS_ORIGINS` contains `*`, or `DB_CREATE_ALL=1`;
 - `AUTH_MODE` is neither `mock` nor `oidc`;
-- (existing) a `local` adapter is configured outside `AUTH_MODE=mock`.
+- (existing) a `local` adapter is configured outside `AUTH_MODE=mock`;
+- `AUTH_MODE` is not `mock` and `BAREMETAL_SIGNING_KEY_FILE` is unset or names a missing file;
+- `AUTH_MODE=oidc` in staging or production with `ORG_ADMIN_MIN_LOA` below 1.
 
 ## Application security
 
@@ -118,6 +159,8 @@ reach the chart. Prices come from the BillingAdapter only (null with a reason wh
 - The operator views of the web console still use the development key form in mock mode; with single sign-on they
   show a notice. Serving them behind the operators' oauth2-proxy (`oauth2-proxy-operator`) is not built.
 - Customer SCIM provisioning (SPEC.md 17.4) is not built; groups arrive in the token at sign-in.
+- The Keycloak step-up flow and `acr.loa.map` are not in `infra/modules/keycloak` yet (see Step-up above).
+- Emergency admin access is a procedure, not code: [BREAK-GLASS.md](BREAK-GLASS.md).
 - Rate limits are per replica until a shared store (Redis or Valkey) is added.
 - The console's own Deployments are not in the GitOps catalogue yet; the `console` component holds only the
   migration hook.

@@ -18,7 +18,7 @@ from host records (`bm_hosts`). Tests: `api/tests/test_baremetal_lifecycle.py`, 
 | B.4 OS images | `bm_images`: platform catalogue (hardened, scan status, supported server types), customer images with SHA-256 checksum; `MockImageScanner`; order and reimage refuse unscanned, failed or unsupported images; routes `/v1/bare-metal/images`, `images/{id}/scan`, `/v1/internal/bare-metal/images` | Self-service test: pending, failed-scan and wrong-server-type images refused; scanned customer image accepted | The image build and scan pipeline (hardening, real scanner) and boot tests on every supported server type need hardware |
 | B.5 Acceptance pipeline | `MockValidation` (NVIDIA validation suite and burn-in checks, mock), `bm_acceptances` (SPEC.md 17.5 `acceptances`: organisation, cluster = allocation, accepted_at, accepted_by, document_uri) with Ed25519-signed payload (`signing.py`, key from `BAREMETAL_SIGNING_KEY_FILE`); contract customers accept with `POST /v1/bare-metal/{id}/accept`, self-service is accepted when validation passes; `MockOrchestration.accept_bare_metal` starts billing at that time; routes `acceptance-reports/{id}`, `.../verify`, `signing-key` | E5 (ledger `ts_start` equals the signed acceptance time; nothing billed while acceptance is pending); signature checked via the route, with the published public key, and broken by tampering | The real NVIDIA validation suite, burn-in and "report for a real cluster" need GPU hosts; signing key custody (HSM/KMS) is to be decided |
 | B.6 Sanitisation and attestation | `service.sanitise`/`release`: disk erase, BIOS/firmware reset and management-interface lockdown through the lifecycle adapter, measured-boot evidence from `MockAttestation` (`NotBuiltAttestation` for TPM), signed `bm_sanitisation_reports`; tenant_ready only after a passing report | E12; a failing wipe leaves the host `failed` until repaired and re-sanitised; reports visible and verifiable only by the tenant that released the host | Measured boot needs TPM/DPU measurements and a verifier; real erase confirmation from drives and the wipe image |
-| B.7 Self-service | `POST/GET/DELETE /v1/bare-metal` (pick GPU type/SKU, count, image, term), `GET /v1/bare-metal/{id}` (hosts), `reboot`, `reimage`; GPU quota checked as before; no operator step | Provision, reboot, reimage, release through the API; quota, capacity and role checks; tenant isolation for every route | Console screens (`web/`, other workstream). Real provisioning service behind the PXE boot |
+| B.7 Self-service | `POST/GET/DELETE /v1/bare-metal` (pick GPU type/SKU, count, image, term, region), `GET /v1/bare-metal/{id}` (hosts), `reboot`, `reimage`; project quota, tenant quota and regional pool checked (docs/CAPACITY-LEDGER.md); no operator step | Provision, reboot, reimage, release through the API; quota, capacity and role checks; tenant isolation for every route | Console screens (`web/`, other workstream). Real provisioning service behind the PXE boot |
 | B.8 Metering and billing | `metering.py` registered with `register_compute_source`: node-seconds per allocation, SKU and day from per-host intervals recorded by the mock orchestration (start at acceptance, stop at release or host swap); `term`/`term_months` on allocations; `/v1/internal/bare-metal/usage-reconciliation` compares the ledger with `bm_assignments` | Existing ledger tests unchanged; ledger equals allocation records, including across a break-fix swap | Rafay Usage Metering (`METERING_ADAPTER=rafay`) and the billing platform's committed-term pricing |
 | B.9 Break-fix | `POST /v1/internal/bare-metal/health-events` (DCGM Xid/ECC and BMC events; fatal codes listed in `service.FATAL_CODES`), drain, replacement with a validated tenant_ready host of the same SKU, `bm_tickets` (customer view `/v1/bare-metal/tickets`); tickets waiting for capacity are filled by the next lifecycle pass | Failed node replaced without customer action, node count kept, usage continuous; waiting ticket filled when new capacity is onboarded | DCGM exporter / alert pipeline feeding the route, and the ticketing system (tickets are local records here) |
 | B.10 Migration | `POST /v1/internal/bare-metal/legacy` (manual allocations and hosts as `legacy`, unmanaged), `migrations` (planned windows), `migrations/{id}/run` (only inside the window: controller check, firmware baseline, overlay, validation, signed acceptance, metering from then), `migrations/report` ("no manual hosts remain") | Legacy import, window checks, successful and failed migrations, report | The real list of contract customers and their hosts, and agreed windows |
@@ -27,6 +27,33 @@ Not built here, by design: the background reconciler hook (the lifecycle pass is
 operator route; `app/workers/reconciler.py` belongs to another workstream), and the `MockMetering` loop over the old
 `orchestration.allocations` record in `app/adapters/metering.py`, which now finds nothing because bare-metal usage
 comes from the registered source; it can be deleted by the owner of that file.
+
+**Missing: the OS provisioner.** No MAAS, OpenStack Ironic, Metal3 or Tinkerbell is deployed or integrated. "Boot the
+image" (`service._boot`) is a Redfish boot override to PXE plus a record of the image id, and the repository has none
+of the following:
+
+- a PXE or iPXE service;
+- DHCP;
+- an image server;
+- a cloud-init or Ignition pipeline.
+
+`firmware_repo` is a placeholder URL (`adapters/lifecycle.py`). So a real order would power-cycle hosts into a network
+boot that nothing answers. Choosing and integrating a provisioner is the first item before production bare metal. It
+would sit behind a new `ProvisionerAdapter` (deploy image, wait for first boot, report), with `MockProvisioner` for
+tests.
+
+**Adapters that are not built** (each raises `NotImplementedError` with the reason):
+
+| Adapter | Setting | Blocked on |
+|---|---|---|
+| `NotBuiltNICo` | `BM_LIFECYCLE_ADAPTER=nico` | The NVIDIA NICo API reference |
+| `NotBuiltBaseCommandManager` | `bcm` | A licensed BCM head node |
+| `NotBuiltNetwork` | `bluefield`, `cisco`, `ufm` | The BlueField DOCA HBN, Cisco Nexus Hyperfabric and UFM APIs |
+| `NotBuiltValidation` | `BM_VALIDATION_ADAPTER=nvidia` | GPU hosts with DCGM |
+| `NotBuiltAttestation` | `BM_ATTESTATION_ADAPTER=tpm` | TPM or DPU measurements and a verifier |
+
+Bare-metal orders count in the tenant quota, the regional pools and the project quota through the one capacity
+ledger (docs/CAPACITY-LEDGER.md).
 What is built, how it is tested here, and what waits for real hardware or partner access. Each workstream adds its
 own section (see `docs/PROGRAMME-BUILD.md`).
 
