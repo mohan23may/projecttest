@@ -57,7 +57,12 @@ def test_catalogue_and_render_trainjob(client, lab):
     assert m["spec"]["runtimeRef"] == {"apiGroup": "trainer.kubeflow.org", "kind": "ClusterTrainingRuntime", "name": "torch-distributed"}
     assert m["spec"]["trainer"]["numNodes"] == 2 and m["spec"]["trainer"]["resourcesPerNode"]["limits"]["nvidia.com/gpu"] == 4
     assert {"name": "FSDP_SHARDING_STRATEGY", "value": "FULL_SHARD"} in m["spec"]["trainer"]["env"]
-    assert m["spec"]["podSpecOverrides"][0]["nodeSelector"] == {"nvidia.com/gpu.product": "NVIDIA-H200"}
+    assert "podSpecOverrides" not in m["spec"]                         # Trainer v2.0.0 only
+    [patch] = m["spec"]["runtimePatches"]                              # Trainer v2.4.0
+    assert patch["manager"] == "console.platform.example/templates"
+    [rjob] = patch["trainingRuntimeSpec"]["template"]["spec"]["replicatedJobs"]
+    assert rjob["name"] == "node"
+    assert rjob["template"]["spec"]["template"]["spec"]["nodeSelector"] == {"nvidia.com/gpu.product": "NVIDIA-H200"}
     assert client.post("/v1/workloads/templates/nope/render", params=q(lab), json={}, headers=DEV).status_code == 404
     bad = client.post("/v1/workloads/templates/pytorch-ddp/render", params=q(lab), json={"params": {"env": {"A": "1"}}}, headers=DEV)
     assert bad.status_code == 422                                     # no free-form fields (env values could hold secrets)
@@ -104,9 +109,13 @@ def test_kueue_manifests_from_tenant_settings(client, lab):
     assert all(d["apiVersion"] == "kueue.x-k8s.io/v1beta1" for d in docs)
     flavor, cq, lq = docs[:3]
     assert flavor["metadata"]["name"] == "gpu-h200" and flavor["spec"]["nodeLabels"] == {"nvidia.com/gpu.product": "NVIDIA-H200"}
-    assert "cohort" not in cq["spec"]                                   # no cohort: no borrowing, no lending
-    gpu = next(r for r in cq["spec"]["resourceGroups"][0]["flavors"][0]["resources"] if r["name"] == "nvidia.com/gpu")
-    assert gpu == {"name": "nvidia.com/gpu", "nominalQuota": 8}
+    assert flavor["spec"]["tolerations"] == [{"key": "nvidia.com/gpu", "operator": "Exists", "effect": "NoSchedule"}]
+    # In the gpu-pool cohort: lends all its idle quota, never borrows, reclaims what it lent.
+    assert cq["spec"]["cohort"] == "gpu-pool"
+    assert cq["spec"]["preemption"] == {"withinClusterQueue": "Never", "reclaimWithinCohort": "Any"}
+    res = {r["name"]: r for r in cq["spec"]["resourceGroups"][0]["flavors"][0]["resources"]}
+    assert res["nvidia.com/gpu"] == {"name": "nvidia.com/gpu", "nominalQuota": 8, "borrowingLimit": 0, "lendingLimit": 8}
+    assert res["cpu"]["lendingLimit"] == res["cpu"]["nominalQuota"] == 128 and res["memory"]["borrowingLimit"] == 0
     assert cq["spec"]["namespaceSelector"]["matchLabels"] == {"kubernetes.io/metadata.name": "ai-lab"}
     assert lq["metadata"]["namespace"] == "ai-lab" and lq["spec"]["clusterQueue"] == cq["metadata"]["name"]
     assert {d["metadata"]["name"]: d["value"] for d in docs[3:]} == {"low": 100, "normal": 1000, "high": 10000}

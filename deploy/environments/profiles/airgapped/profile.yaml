@@ -73,6 +73,12 @@ components:
   kube-prometheus-stack:
     chart:
       repoURL: harbor.platform.example/chart-mirror
+  kubeflow-trainer:
+    chart:
+      repoURL: harbor.platform.example/chart-mirror
+  kuberay-operator:
+    chart:
+      repoURL: harbor.platform.example/chart-mirror
   kueue:
     chart:
       repoURL: harbor.platform.example/chart-mirror

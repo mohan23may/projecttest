@@ -227,7 +227,7 @@ registered.
 | `KUBE_API_URL`, `KUBE_TOKEN_ENV` | | The kube-apiserver, and the name of the variable holding its bearer token |
 | `TRAINING_NAMESPACE` | empty | Empty means the project's namespace on its cluster |
 | `TRAINING_RUNTIME` | `torch-distributed` | The ClusterTrainingRuntime the TrainJobs reference |
-| `TRAINING_IMAGE_LLAMAFACTORY`, `TRAINING_IMAGE_TRL` | registry.aicloud.example/trainers/… | The trainer images, entrypoint `aicloud-train`. **The images are not built in this repository** |
+| `TRAINING_IMAGE_LLAMAFACTORY`, `TRAINING_IMAGE_TRL` | registry.aicloud.example/trainers/llamafactory:0.9.5, …/trl-grpo:1.20.0 | The trainer images, entrypoint `aicloud-train`, tagged with the framework version they must be built from (see Pinned versions). **The images are not built in this repository** |
 | `TRAINING_S3_SECRET`, `TRAINING_HF_SECRET`, `TRAINING_GATEWAY_SECRET` | `training-s3`, `hf-token`, `aicloud-gateway-key` | **Names** of Kubernetes Secrets, referenced with `secretKeyRef`. Their values never pass through the console |
 | `S3_ENDPOINT_URL` | empty | The object-storage endpoint for the trainer |
 | `VLLM_MAX_LORAS`, `VLLM_MAX_LORA_RANK` | 8, 64 | Adapters per base deployment, and the largest rank |
@@ -247,14 +247,27 @@ The fixtures in `api/tests/fixtures/finetuning/manifests/` are golden renders. E
 The config bundle (URIs and numbers, no data and no secrets) is written to the run folder in object storage and passed
 with `--config-uri`.
 
+## Pinned versions
+
+| Component | Pin | Where | Checked at |
+|---|---|---|---|
+| LLaMA-Factory | v0.9.5 | `TRAINING_IMAGE_LLAMAFACTORY` tag (`api/app/config.py`), `LLAMAFACTORY_VERSION` (`api/app/finetuning/trainer.py`) | `hiyouga/LLaMA-Factory@v0.9.5 src/llamafactory/extras/env.py:22`; rendered keys in `hparams/finetuning_args.py`, `model_args.py`, `data_args.py`; DeepSpeed config `examples/deepspeed/ds_z3_config.json` |
+| TRL | v1.20.0 | `TRAINING_IMAGE_TRL` tag, `TRL_VERSION` | `huggingface/trl@v1.20.0 VERSION`; `trl/trainer/model_config.py:91` `dtype` (the GRPO config writes `dtype`; `torch_dtype` is gone); `grpo_config.py` keys |
+| Kubeflow Trainer | v2.4.0 | `deploy/argocd/platform-apps/values.yaml` (`kubeflow-trainer`), `deploy/components/kubeflow-trainer/values.yaml` | `kubeflow/trainer@v2.4.0 pkg/apis/trainer/v1alpha1/trainjob_types.go` (`runtimePatches` :124; `podSpecOverrides` existed only at v2.0.0) |
+| Kueue | 0.17.8 | `platform-apps/values.yaml` (`kueue`) | `kubernetes-sigs/kueue@v0.17.8 pkg/controller/jobs/trainjob/trainjob_controller.go:56` (`trainer.kubeflow.org/trainjob`), writes `runtimePatches` (:84, :289-304) |
+| KubeRay | v1.6.2 | `platform-apps/values.yaml` (`kuberay-operator`) | `ray-project/kuberay@v1.6.2 helm-chart/kuberay-operator/Chart.yaml:7`; the version Kueue 0.17.8 builds against |
+
+The trainer image build (not in this repository) must install exactly these LLaMA-Factory and TRL versions; the tag
+of each image is the version, so a rebuild with another version needs a new tag and a change here.
+
 ## Open-source components and licences
 
 | Component | Used for | Licence | Checked? |
 |---|---|---|---|
-| Kubeflow Trainer v2 | TrainJob CRD and runtimes | Apache-2.0 | From memory, not checked against the repository |
-| Kueue | Admission and quota | Apache-2.0 | From memory |
+| Kubeflow Trainer v2.4.0 | TrainJob CRD and runtimes | Apache-2.0 | Fields checked at the v2.4.0 tag (Pinned versions) |
+| Kueue 0.17.8 | Admission and quota | Apache-2.0 | TrainJob integration checked at the v0.17.8 tag |
 | LLaMA-Factory | SFT, DPO, pre-training, LoRA, QLoRA, full, vision | Apache-2.0 | Verified on the web |
-| TRL (Hugging Face) | GRPOTrainer for RFT | Apache-2.0 | **Unverified** (from memory) |
+| TRL (Hugging Face) v1.20.0 | GRPOTrainer for RFT | Apache-2.0 | Config keys checked at the v1.20.0 tag; licence from memory |
 | DeepSpeed | ZeRO-3 | Apache-2.0 | From memory |
 | PEFT, bitsandbytes | LoRA and QLoRA | Apache-2.0, MIT | From memory |
 | vLLM | Serving, runtime LoRA, GRPO rollouts | Apache-2.0 | From memory |

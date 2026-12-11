@@ -1,10 +1,34 @@
-# Kueue capacity model (A1.23, C.3). One ResourceFlavor per GPU type; a cohort lets batch, Background and fine-tuning
-# queues borrow unsold capacity and be pre-empted when dedicated work needs it. Tenant LocalQueues are created by the
-# platform product when a tenant gets a quota.
+# Kueue capacity model (A1.23, C.3; Kueue 0.17.8, API kueue.x-k8s.io/v1beta1, still served and deprecated at 0.17).
+#
+# One cohort, `gpu-pool`. Every tenant ClusterQueue (rendered per project by the console,
+# api/app/products/workloads/kueue.py) joins it with:
+#   nominalQuota   = the project's GPU quota (what the tenant pays for),
+#   borrowingLimit = 0 (a tenant never runs beyond its own quota),
+#   lendingLimit   = nominalQuota (all of its idle quota may be lent),
+#   preemption.reclaimWithinCohort: Any (it takes lent capacity back by preempting the borrower).
+# `spare-capacity` below has no quota of its own (nominalQuota 0, lendingLimit 0) and no borrowingLimit, so batch
+# inference (A1.9) and the Background tier (A1.17) run only on idle tenant quota and are preempted first.
+#
+# The flavor names are the ones the console renders (`gpu-<type>`), so tenant queues and spare-capacity share the same
+# flavors: Kueue borrows and lends per flavor and resource.
+#
+# Fields checked at kubernetes-sigs/kueue@v0.17.8 apis/kueue/v1beta1:
+#   clusterqueue_types.go: resourceGroups :65, cohort :79, queueingStrategy :94, namespaceSelector :101,
+#     preemption :110, coveredResources :187, flavors :201, nominalQuota :235, borrowingLimit :247 ("must be nil when
+#     cohort is empty", :56), lendingLimit :259, reclaimWithinCohort :483, withinClusterQueue :504;
+#   cohort_types.go: Cohort (cluster scoped, :85), parentName :35, resourceGroups :63;
+#   resourceflavor_types.go: nodeLabels, tolerations.
+# LendingLimit is GA and locked on at 0.17 (pkg/features/kube_features.go:479-482).
+apiVersion: kueue.x-k8s.io/v1beta1
+kind: Cohort
+metadata:
+  name: gpu-pool
+spec: {}
+---
 apiVersion: kueue.x-k8s.io/v1beta1
 kind: ResourceFlavor
 metadata:
-  name: h100
+  name: gpu-h100
 spec:
   nodeLabels:
     nvidia.com/gpu.product: NVIDIA-H100-80GB-HBM3
@@ -14,7 +38,7 @@ spec:
 apiVersion: kueue.x-k8s.io/v1beta1
 kind: ResourceFlavor
 metadata:
-  name: h200
+  name: gpu-h200
 spec:
   nodeLabels:
     nvidia.com/gpu.product: NVIDIA-H200
@@ -24,15 +48,25 @@ spec:
 apiVersion: kueue.x-k8s.io/v1beta1
 kind: ResourceFlavor
 metadata:
-  name: l40s
+  name: gpu-b200
+spec:
+  nodeLabels:
+    nvidia.com/gpu.product: NVIDIA-B200
+  tolerations:
+    - {key: nvidia.com/gpu, operator: Exists, effect: NoSchedule}
+---
+apiVersion: kueue.x-k8s.io/v1beta1
+kind: ResourceFlavor
+metadata:
+  name: gpu-l40s
 spec:
   nodeLabels:
     nvidia.com/gpu.product: NVIDIA-L40S
   tolerations:
     - {key: nvidia.com/gpu, operator: Exists, effect: NoSchedule}
 ---
-# Spare-capacity queue for batch inference (A1.9) and the Background tier (A1.17): no nominal quota of its own, it
-# only borrows what the cohort is not using and is pre-empted first.
+# Spare-capacity queue for batch inference (A1.9) and the Background tier (A1.17): no quota of its own and nothing to
+# lend; it borrows whatever tenant queues in the cohort lend and is reclaimed first.
 apiVersion: kueue.x-k8s.io/v1beta1
 kind: ClusterQueue
 metadata:
@@ -49,18 +83,23 @@ spec:
   resourceGroups:
     - coveredResources: [cpu, memory, nvidia.com/gpu]
       flavors:
-        - name: h100
+        - name: gpu-h100
           resources:
-            - {name: cpu, nominalQuota: 0}
-            - {name: memory, nominalQuota: 0}
-            - {name: nvidia.com/gpu, nominalQuota: 0}
-        - name: h200
+            - {name: cpu, nominalQuota: 0, lendingLimit: 0}
+            - {name: memory, nominalQuota: 0, lendingLimit: 0}
+            - {name: nvidia.com/gpu, nominalQuota: 0, lendingLimit: 0}
+        - name: gpu-h200
           resources:
-            - {name: cpu, nominalQuota: 0}
-            - {name: memory, nominalQuota: 0}
-            - {name: nvidia.com/gpu, nominalQuota: 0}
-        - name: l40s
+            - {name: cpu, nominalQuota: 0, lendingLimit: 0}
+            - {name: memory, nominalQuota: 0, lendingLimit: 0}
+            - {name: nvidia.com/gpu, nominalQuota: 0, lendingLimit: 0}
+        - name: gpu-b200
           resources:
-            - {name: cpu, nominalQuota: 0}
-            - {name: memory, nominalQuota: 0}
-            - {name: nvidia.com/gpu, nominalQuota: 0}
+            - {name: cpu, nominalQuota: 0, lendingLimit: 0}
+            - {name: memory, nominalQuota: 0, lendingLimit: 0}
+            - {name: nvidia.com/gpu, nominalQuota: 0, lendingLimit: 0}
+        - name: gpu-l40s
+          resources:
+            - {name: cpu, nominalQuota: 0, lendingLimit: 0}
+            - {name: memory, nominalQuota: 0, lendingLimit: 0}
+            - {name: nvidia.com/gpu, nominalQuota: 0, lendingLimit: 0}

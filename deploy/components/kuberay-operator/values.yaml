@@ -1,0 +1,14 @@
+# KubeRay operator v1.6.2 (section 3.5, A2.2): RayJob and RayCluster for the `ray-train` template
+# (api/app/products/workloads/templates.py). Kueue 0.17.8 admits RayJobs (ray.io/rayjob) by suspending them, so the
+# operator's own batch-scheduler integration stays off. Keys checked against ray-project/kuberay@v1.6.2
+# helm-chart/kuberay-operator/values.yaml.
+replicas: 1                 # values.yaml:15
+batchScheduler:             # :96
+  enabled: false
+metrics:                    # :147
+  enabled: true
+  serviceMonitor:
+    enabled: true
+    namespace: monitoring
+# Watch every namespace: tenant namespaces are created per project.
+singleNamespaceInstall: false   # :207

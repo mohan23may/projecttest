@@ -23,6 +23,8 @@ enabled:
   - envoy-gateway
   - keycloak
   - kueue
+  - kubeflow-trainer
+  - kuberay-operator
   - keda
   - lws
   - argo-rollouts

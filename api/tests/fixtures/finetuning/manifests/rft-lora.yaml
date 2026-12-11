@@ -48,6 +48,7 @@
     "bf16": true,
     "dataset_name": "/workspace/data/train.jsonl",
     "deepspeed": "/opt/trl/deepspeed/zero3.json",
+    "dtype": "bfloat16",
     "gradient_accumulation_steps": 1,
     "gradient_checkpointing": true,
     "learning_rate": 0.0001,
@@ -73,7 +74,6 @@
     "save_only_model": false,
     "save_steps": 100,
     "temperature": 1.0,
-    "torch_dtype": "bfloat16",
     "trust_remote_code": false,
     "use_peft": true,
     "use_vllm": true,
@@ -177,7 +177,7 @@ spec:
     kind: ClusterTrainingRuntime
     name: torch-distributed
   trainer:
-    image: registry.aicloud.example/trainers/trl-grpo:0.24
+    image: registry.aicloud.example/trainers/trl-grpo:1.20.0
     command:
     - aicloud-train
     args:

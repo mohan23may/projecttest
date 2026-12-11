@@ -25,6 +25,8 @@ enabled:
   - harbor
   - keycloak
   - kueue
+  - kubeflow-trainer
+  - kuberay-operator
   - slurm-operator
   - jupyterhub
   - mlflow

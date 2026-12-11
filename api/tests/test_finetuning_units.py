@@ -362,3 +362,16 @@ def test_lora_adapter_import_checks_base_and_rank():
     assert ok["passed"] and ok["base_model"] == "meta-llama/Llama-3.1-8B-Instruct"
     assert not wts.inspect(_files(adapter("someone/unknown", 16)), "lora", "MIT", 64)["passed"]
     assert not wts.inspect(_files(adapter("meta-llama/Llama-3.1-8B-Instruct", 128)), "lora", "MIT", 64)["passed"]
+
+
+def test_trainer_framework_pins_and_trl_dtype():
+    """TRL v1.20.0 ModelConfig has `dtype`, not `torch_dtype` (trl/trainer/model_config.py:91); images carry the pins."""
+    from app import config
+    r = trainer.render(CASES["rft-lora"]())
+    cfg = json.loads(r["config_json"])
+    text = json.dumps(cfg)
+    assert '"dtype": "bfloat16"' in text and "torch_dtype" not in text
+    assert config.TRAINING_IMAGE_TRL.endswith(":" + trainer.TRL_VERSION) and trainer.TRL_VERSION == "1.20.0"
+    assert config.TRAINING_IMAGE_LLAMAFACTORY.endswith(":" + trainer.LLAMAFACTORY_VERSION)
+    assert trainer.LLAMAFACTORY_VERSION == "0.9.5"
+    assert r["manifests"][-1]["spec"]["trainer"]["image"] == config.TRAINING_IMAGE_TRL

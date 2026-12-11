@@ -11,6 +11,13 @@ platform's trainer image, whose entrypoint `aicloud-train`:
    LoRA, QLoRA, full with DeepSpeed ZeRO-3, DPO, pre-training, vision-language) or TRL's GRPOTrainer (RFT);
 4. uploads checkpoints, `trainer_log.jsonl` (numbers only) and `checkpoints.jsonl` to the run folder.
 
+Framework pins (the trainer images are built from exactly these; docs/FINE-TUNING.md):
+- LLaMA-Factory v0.9.5 (`hiyouga/LLaMA-Factory@v0.9.5 src/llamafactory/extras/env.py:22`); every rendered key is
+  checked there (hparams/finetuning_args.py, model_args.py, data_args.py);
+- TRL v1.20.0 (`huggingface/trl@v1.20.0 VERSION`); `ModelConfig.dtype` (trl/trainer/model_config.py:91) replaced
+  `torch_dtype`, so the GRPO config writes `dtype`;
+- Kubeflow Trainer v2.4.0 for the TrainJob fields.
+
 Credentials are never in the spec: S3, Hugging Face and gateway keys come from Kubernetes Secrets by reference.
 """
 import json
@@ -116,11 +123,15 @@ def dataset_info(spec: TrainingJobSpec) -> dict:
     return out
 
 
+LLAMAFACTORY_VERSION = "0.9.5"
+TRL_VERSION = "1.20.0"
+
+
 def trl_grpo_config(spec: TrainingJobSpec) -> dict:
     """TRL GRPOConfig and ModelConfig arguments (one YAML, as `trl grpo --config` reads them)."""
     hp = spec.hyperparams
     cfg: dict = {
-        "model_name_or_path": _model_path(spec), "trust_remote_code": False, "torch_dtype": "bfloat16",
+        "model_name_or_path": _model_path(spec), "trust_remote_code": False, "dtype": "bfloat16",
         "dataset_name": "/workspace/data/train.jsonl", "output_dir": "/workspace/output",
         "learning_rate": hp["learning_rate"], "num_train_epochs": hp["epochs"], "lr_scheduler_type": "cosine",
         "warmup_ratio": hp["warmup_ratio"], "per_device_train_batch_size": hp["num_generations"],

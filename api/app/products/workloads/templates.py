@@ -2,7 +2,7 @@
 
 Three templates:
 
-- `pytorch-ddp` and `pytorch-fsdp`: a Kubeflow Trainer `TrainJob` (trainer.kubeflow.org/v1alpha1, Trainer v2) using
+- `pytorch-ddp` and `pytorch-fsdp`: a Kubeflow Trainer `TrainJob` (trainer.kubeflow.org/v1alpha1, Trainer v2.4.0) using
   the `torch-distributed` ClusterTrainingRuntime; torchrun is started by the runtime on every node.
 - `ray-train`: a KubeRay `RayJob` (ray.io/v1) with a head group and one GPU worker group.
 
@@ -17,7 +17,10 @@ import yaml
 
 GPU_RESOURCE = "nvidia.com/gpu"
 GPU_LABEL = "nvidia.com/gpu.product"       # set by NVIDIA GPU feature discovery
-GPU_PRODUCTS = {"H200": "NVIDIA-H200", "H100": "NVIDIA-H100-80GB-HBM3", "B200": "NVIDIA-B200"}
+GPU_PRODUCTS = {"H200": "NVIDIA-H200", "H100": "NVIDIA-H100-80GB-HBM3", "B200": "NVIDIA-B200", "L40S": "NVIDIA-L40S"}
+RUNTIME_PATCH_MANAGER = "console.platform.example/templates"   # owner of the console's TrainJob runtime patch
+TRAINER_VERSION = "v2.4.0"                 # Kubeflow Trainer the TrainJob fields are checked against
+GPU_TOLERATION = {"key": GPU_RESOURCE, "operator": "Exists", "effect": "NoSchedule"}
 
 CATALOGUE = [
     {"key": "pytorch-ddp", "name": "PyTorch DDP", "kind": "TrainJob", "framework": "pytorch",
@@ -63,8 +66,14 @@ def _trainjob(t: dict, p: dict) -> dict:
                         "resourcesPerNode": _resources(p["gpus_per_node"]),
                         "env": [{"name": "NCCL_DEBUG", "value": "WARN"}]
                         + ([{"name": "FSDP_SHARDING_STRATEGY", "value": "FULL_SHARD"}] if t["key"] == "pytorch-fsdp" else [])},
-            "podSpecOverrides": [{"targetJobs": [{"name": "node"}],
-                                  "nodeSelector": {GPU_LABEL: GPU_PRODUCTS.get(p["gpu_type"], p["gpu_type"])}}],
+            # Trainer v2.4.0 runtimePatches (kubeflow/trainer@v2.4.0 pkg/apis/trainer/v1alpha1/trainjob_types.go:124,
+            # RuntimePatch :329-347, replicatedJobs :378, pod spec nodeSelector :494). podSpecOverrides existed only in
+            # v2.0.0. The manager must be a domain-prefixed path and `node` must be a replicated job of the runtime
+            # (pkg/runtime/framework/plugins/jobset/jobset.go:182, :187-192). Kueue adds its own entry (manager
+            # kueue.x-k8s.io/manager) with the flavor's labels at admission.
+            "runtimePatches": [{"manager": RUNTIME_PATCH_MANAGER, "trainingRuntimeSpec": {"template": {"spec": {
+                "replicatedJobs": [{"name": "node", "template": {"spec": {"template": {"spec": {
+                    "nodeSelector": {GPU_LABEL: GPU_PRODUCTS.get(p["gpu_type"], p["gpu_type"])}}}}}}]}}}}],
         },
     }
 

@@ -1,6 +1,10 @@
-# Kueue (section 3.5, A1.23): job queueing, tenant quotas and packing of batch, Background and fine-tuning work onto
-# unsold GPU capacity. ResourceFlavors and ClusterQueues are in platform-config. Pod integration covers the vLLM
-# batch workers and LeaderWorkerSet groups.
+# Kueue 0.17.8 (section 3.5, A1.23): job queueing, tenant quotas and packing of batch, Background and fine-tuning work
+# onto unsold GPU capacity. ResourceFlavors, the `gpu-pool` Cohort and the spare-capacity ClusterQueue are in
+# platform-config; tenant ClusterQueues come from the console (api/app/products/workloads/kueue.py). Pod integration
+# covers the vLLM batch workers and LeaderWorkerSet groups. Keys checked against kubernetes-sigs/kueue@v0.17.8
+# charts/kueue/values.yaml and apis/config/v1beta1/configuration_types.go (managedJobsNamespaceSelector :66,
+# waitForPodsReady :75 with timeout :285 and blockAdmission :290, fairSharing :97 with preemptionStrategies :621,
+# integrations.frameworks :481).
 enablePrometheus: true
 enableCertManager: true
 controllerManager:
@@ -26,10 +30,22 @@ managerConfig:
     managedJobsNamespaceSelector:
       matchLabels:
         kueue.x-k8s.io/managed: "true"
+    # Framework names checked at kubernetes-sigs/kueue@v0.17.8 (FrameworkName constants):
+    #   batch/job                                 pkg/controller/jobs/job/job_controller.go:53
+    #   trainer.kubeflow.org/trainjob             pkg/controller/jobs/trainjob/trainjob_controller.go:56
+    #   ray.io/rayjob                             pkg/controller/jobs/rayjob/rayjob_controller.go:55
+    #   ray.io/raycluster                         pkg/controller/jobs/raycluster/raycluster_controller.go:46
+    #   jobset.x-k8s.io/jobset                    pkg/controller/jobs/jobset/jobset_controller.go:44
+    #   leaderworkerset.x-k8s.io/leaderworkerset  pkg/controller/jobs/leaderworkerset/leaderworkerset_controller.go:40
+    #   pod                                       pkg/controller/jobs/pod/pod_controller.go:66
+    # Kubeflow Trainer v2.4.0 (component kubeflow-trainer, with its JobSet subchart) and KubeRay v1.6.2 (component
+    # kuberay-operator) provide the CRDs. kubeflow.org/pytorchjob is not listed: the Kubeflow training-operator (v1) is
+    # not deployed; Trainer v2 TrainJobs replace it.
     integrations:
       frameworks:
         - batch/job
-        - kubeflow.org/pytorchjob
+        - trainer.kubeflow.org/trainjob
+        - ray.io/rayjob
         - ray.io/raycluster
         - jobset.x-k8s.io/jobset
         - leaderworkerset.x-k8s.io/leaderworkerset

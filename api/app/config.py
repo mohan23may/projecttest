@@ -163,8 +163,10 @@ FLEET_GPU_COST_PER_HOUR = os.getenv("FLEET_GPU_COST_PER_HOUR", "H100=2.10,H200=2
 # Fine-tuning (docs/FINE-TUNING.md). TRAINING_ADAPTER=k8s submits Kubeflow Trainer v2 TrainJobs through KUBE_API_URL.
 TRAINING_NAMESPACE = os.getenv("TRAINING_NAMESPACE", "")             # empty: the project's namespace on its cluster
 TRAINING_RUNTIME = os.getenv("TRAINING_RUNTIME", "torch-distributed")   # ClusterTrainingRuntime the TrainJobs use
-TRAINING_IMAGE_LLAMAFACTORY = os.getenv("TRAINING_IMAGE_LLAMAFACTORY", "registry.aicloud.example/trainers/llamafactory:0.9.3")
-TRAINING_IMAGE_TRL = os.getenv("TRAINING_IMAGE_TRL", "registry.aicloud.example/trainers/trl-grpo:0.24")
+# Trainer images: the tag is the framework version they are built from (LLaMA-Factory v0.9.5, TRL v1.20.0; the
+# rendered configs are checked against those tags, app/finetuning/trainer.py). The images are not built here.
+TRAINING_IMAGE_LLAMAFACTORY = os.getenv("TRAINING_IMAGE_LLAMAFACTORY", "registry.aicloud.example/trainers/llamafactory:0.9.5")
+TRAINING_IMAGE_TRL = os.getenv("TRAINING_IMAGE_TRL", "registry.aicloud.example/trainers/trl-grpo:1.20.0")
 # NAMES of Kubernetes Secrets in the training namespace; their values never pass through the console.
 TRAINING_S3_SECRET = os.getenv("TRAINING_S3_SECRET", "training-s3")           # keys AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY
 TRAINING_HF_SECRET = os.getenv("TRAINING_HF_SECRET", "hf-token")              # key HF_TOKEN (optional)

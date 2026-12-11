@@ -139,7 +139,21 @@ components:
     oci:
       url: oci://registry.k8s.io/kueue/charts/kueue
       ref:
-        tag: 0.12.2
+        tag: 0.17.8
+  - name: kubeflow-trainer
+    namespace: kubeflow-system
+    releaseName: kubeflow-trainer
+    oci:
+      url: oci://ghcr.io/kubeflow/charts/kubeflow-trainer
+      ref:
+        tag: 2.4.0
+  - name: kuberay-operator
+    namespace: kuberay-system
+    releaseName: kuberay-operator
+    helmRepository:
+      url: https://ray-project.github.io/kuberay-helm/
+      name: kuberay-operator
+      version: 1.6.2
   - name: slurm-operator
     namespace: slinky
     releaseName: slurm-operator
