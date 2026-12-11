@@ -376,3 +376,41 @@ def test_redfish_falls_back_to_environment_metrics():
 
     r = dc.RedfishReadings(transport=httpx.MockTransport(handler), username="", password="")
     assert r.host("https://10.10.0.6") == {"power_w": 9800.0, "inlet_c": None}
+
+
+def test_prometheus_telemetry_reads_dcgm_exporter_4_10_names_by_default():
+    """The pinned exporter (4.10.0) publishes unit-suffixed names only; the default scheme must read them, with SM
+    active as DCGM_FI_PROF_SM_UTIL_RATIO (enabled in deploy/components/dcgm-exporter/values.yaml)."""
+    from app import config
+    assert config.DCGM_METRIC_SCHEME == "units"
+    h0 = 1_796_637_600
+    queries = []
+    labels = {"Hostname": "h100-07", "UUID": "GPU-9a", "gpu": "3", "modelName": "NVIDIA H100 80GB HBM3", "namespace": "team-b"}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        qs = parse_qs(urlparse(str(request.url)).query)
+        expr = qs["query"][0]
+        queries.append(expr)
+        if request.url.path == "/api/v1/query_range":
+            for name, value in (("DCGM_FI_PROF_SM_UTIL_RATIO", "0.66"), ("DCGM_FI_DEV_GPU_UTIL_RATIO", "0.93"),
+                                ("DCGM_FI_PROF_TENSOR_UTIL_RATIO", "0.4"), ("FB_USED_BYTES", "0.5"),
+                                ("DCGM_FI_DEV_BOARD_POWER_WATTS", "610"), ("DCGM_FI_DEV_GPU_TEMP_CELSIUS", "70"),
+                                ("DCGM_FI_DEV_XID_ERROR", "1")):
+                if name in expr:
+                    return httpx.Response(200, json=_matrix([[h0 + 3600, value]]))
+            return httpx.Response(200, json=_matrix([]))
+        if expr.startswith("changes("):
+            return httpx.Response(200, json=_vector([]))
+        rows = [("DCGM_FI_DEV_GPU_UTIL_RATIO", "0.9"), ("DCGM_FI_PROF_SM_UTIL_RATIO", "0.55"),
+                ("DCGM_FI_PROF_TENSOR_UTIL_RATIO", "0.25"), ("DCGM_FI_DEV_FB_USED_BYTES", str(60 * 1024 ** 3)),
+                ("DCGM_FI_DEV_FB_FREE_BYTES", str(20 * 1024 ** 3)), ("DCGM_FI_DEV_BOARD_POWER_WATTS", "600"),
+                ("DCGM_FI_DEV_GPU_TEMP_CELSIUS", "68")]
+        return httpx.Response(200, json=_vector([{"metric": {"__name__": n, **labels}, "value": [h0, v]} for n, v in rows]))
+
+    p = tl.PrometheusTelemetry(url="https://prom.example.test", transport=httpx.MockTransport(handler), token="")
+    target = tl.GpuTarget("deployment", "dep-2", "H100", 1, selector={"namespace": "team-b"})
+    [(hour, point)] = p.series(target, h0, h0 + 3600).items()
+    assert (point.sm, point.util, point.tensor, point.mem, point.power_w, point.temp_c, point.xid) == (0.66, 0.93, 0.4, 0.5, 610.0, 70.0, 1)
+    assert not any("DCGM_FI_PROF_SM_ACTIVE" in e or "DCGM_FI_DEV_GPU_UTIL{" in e for e in queries)   # no classic names
+    [g] = p.gpus(target, h0)
+    assert (g.util_pct, g.sm_active_pct, g.mem_used_gb, g.mem_total_gb, g.power_w) == (90.0, 55.0, 60.0, 80.0, 600.0)

@@ -83,14 +83,17 @@ recommendation. Every other amount has two.
 
 ## Metric definitions
 
-| Metric | Definition | DCGM field |
+Names are those of dcgm-exporter 4.10.0, the pinned chart (`NVIDIA/dcgm-exporter@4.10.0 etc/default-counters.csv`,
+line numbers below). Before 4.10 they had no unit suffix (`DCGM_METRIC_SCHEME=classic`).
+
+| Metric | Definition | DCGM field (4.10.0) |
 |---|---|---|
-| Busy | The share of cycles in which a streaming multiprocessor had at least one warp resident, averaged over the GPU's SMs | `DCGM_FI_PROF_SM_ACTIVE`, or `DCGM_FI_PROF_GR_ENGINE_ACTIVE` if SM active is not collected |
-| GPU util (reported, not used for busy) | The share of time any kernel ran. One small kernel keeps it at 100% while most of the chip is idle | `DCGM_FI_DEV_GPU_UTIL` |
-| Tensor active | Share of cycles the tensor pipes were active | `DCGM_FI_PROF_PIPE_TENSOR_ACTIVE` |
-| Memory used | used / (used + free), in MiB | `DCGM_FI_DEV_FB_USED`, `DCGM_FI_DEV_FB_FREE` |
-| Power, temperature | Watts, degrees C | `DCGM_FI_DEV_POWER_USAGE`, `DCGM_FI_DEV_GPU_TEMP` |
-| Xid errors | `changes()` of the gauge, because it holds the value of the *last* Xid. Events that break-fix recorded for a bare-metal host (B.9) are counted too | `DCGM_FI_DEV_XID_ERRORS` |
+| Busy | The share of cycles in which a streaming multiprocessor had at least one warp resident, averaged over the GPU's SMs | `DCGM_FI_PROF_SM_UTIL_RATIO` (field 1002, formerly `DCGM_FI_PROF_SM_ACTIVE`; `:156`, commented out upstream and enabled in `deploy/components/dcgm-exporter/values.yaml`), or `DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO` (`:155`) if SM active has no samples |
+| GPU util (reported, not used for busy) | The share of time any kernel ran. One small kernel keeps it at 1.0 while most of the chip is idle | `DCGM_FI_DEV_GPU_UTIL_RATIO` (`:47`) |
+| Tensor active | Share of cycles the tensor pipes were active | `DCGM_FI_PROF_TENSOR_UTIL_RATIO` (`:158`) |
+| Memory used | used / (used + free), in bytes | `DCGM_FI_DEV_FB_USED_BYTES`, `DCGM_FI_DEV_FB_FREE_BYTES` (`:76-77`) |
+| Power, temperature | Watts, degrees C | `DCGM_FI_DEV_BOARD_POWER_WATTS` (`:25`), `DCGM_FI_DEV_GPU_TEMP_CELSIUS` (`:17`) |
+| Xid errors | `changes()` of the gauge, because it holds the value of the *last* Xid. Events that break-fix recorded for a bare-metal host (B.9) are counted too | `DCGM_FI_DEV_XID_ERROR` (`:53`) |
 
 Labels used: `gpu`, `UUID`, `Hostname` and `modelName`, plus `namespace`, `pod` and `container` from the exporter's
 Kubernetes mapping. Federated series also carry a `cluster` label.
@@ -223,7 +226,7 @@ that applies.
 | `TELEMETRY_ADAPTER` | `mock` | `prometheus` reads DCGM exporter series through `/api/v1/query` and `/api/v1/query_range` |
 | `PROMETHEUS_URL` | `http://localhost:9090` | Prometheus, Thanos or Mimir query endpoint |
 | `PROMETHEUS_TOKEN_ENV` | `PROMETHEUS_TOKEN` | The *name* of the variable that holds a bearer token. The token is read when the call is made and is not stored |
-| `DCGM_METRIC_SCHEME` | `classic` | `classic` uses the 3.x and 4.x release names. `units` uses the unit-suffixed names on the exporter's main branch (`DCGM_FI_DEV_GPU_UTIL_RATIO`, `DCGM_FI_PROF_SM_UTIL_RATIO`, `DCGM_FI_DEV_FB_USED_BYTES`, `DCGM_FI_DEV_BOARD_POWER_WATTS`, `DCGM_FI_DEV_GPU_TEMP_CELSIUS`, `DCGM_FI_DEV_XID_ERROR`, ...) |
+| `DCGM_METRIC_SCHEME` | `units` | `units` reads dcgm-exporter 4.10.0's names (`DCGM_FI_DEV_GPU_UTIL_RATIO`, `DCGM_FI_PROF_SM_UTIL_RATIO`, `DCGM_FI_DEV_FB_USED_BYTES`, `DCGM_FI_DEV_BOARD_POWER_WATTS`, `DCGM_FI_DEV_GPU_TEMP_CELSIUS`, `DCGM_FI_DEV_XID_ERROR`, ...). `classic` reads the older names (`DCGM_FI_DEV_GPU_UTIL`, ...) and matches no series at 4.10.0 |
 | `DCIM_ADAPTER` | `mock` | `netbox` reuses `NETBOX_URL`, `NETBOX_TOKEN` and the inventory client's paging |
 | `DCIM_READINGS_ADAPTER` | `mock` | `redfish` reads host power and inlet temperature from the BMC (`REDFISH_USERNAME`, `REDFISH_PASSWORD`, `REDFISH_VERIFY_TLS`) |
 | `FLEET_TARGET_ALLOCATION_PCT`, `FLEET_TARGET_UTILISATION_PCT` | `85`, `70` | Fleet targets shown in the operator view |
@@ -244,8 +247,10 @@ The other readings follow from the load:
 - **Power:** rises from idle to the board limit.
 - **Temperature:** rises with power.
 
-**Prometheus with dcgm-exporter 4.x:** `DCGM_FI_PROF_SM_ACTIVE` is commented out in the default counters. Add it to
-the exporter's counters ConfigMap; until then the adapter falls back to `DCGM_FI_PROF_GR_ENGINE_ACTIVE`.
+**Prometheus with dcgm-exporter 4.10.0:** SM active (`DCGM_FI_PROF_SM_UTIL_RATIO`) is commented out in the default
+counters. `deploy/components/dcgm-exporter/values.yaml` lists the metrics in `config.metrics[0].fields` (the chart's
+supported way; `-f` in `arguments` fails the render at `deployment/templates/_helpers.tpl:509`): every default counter
+plus SM active. Without it the adapter falls back to `DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO`.
 
 **NetBox custom fields:**
 

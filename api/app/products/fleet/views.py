@@ -2,8 +2,9 @@
 
 Definitions (docs/FLEET.md):
 - GPU-hours allocated: GPU time held, from the metering system's usage lines (what is billed).
-- GPU-hours busy: allocated GPU-hours x SM active (`DCGM_FI_PROF_SM_ACTIVE`) in each hour. GPU_UTIL is shown beside it
-  as `gpu_util_pct` and never used for "busy": it counts any kernel running, so it overstates.
+- GPU-hours busy: allocated GPU-hours x SM active in each hour: `DCGM_FI_PROF_SM_UTIL_RATIO` at dcgm-exporter 4.10.0
+  (DCGM field 1002, formerly `DCGM_FI_PROF_SM_ACTIVE`), read through the TelemetryAdapter. `DCGM_FI_DEV_GPU_UTIL_RATIO`
+  is shown beside it as `gpu_util_pct` and never used for "busy": it counts any kernel running, so it overstates.
 - utilisation_pct = busy / allocated (hours without telemetry count as not busy); sm_active_pct = SM active averaged
   over the hours that have telemetry; telemetry_coverage_pct = share of allocated GPU-hours with telemetry.
 - cost: the rated usage of the resource in the window (rate card or contract price); idle_cost = cost x (1 - utilisation).

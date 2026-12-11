@@ -115,7 +115,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "count(DCGM_FI_DEV_GPU_UTIL{namespace=~\"$namespace\"})",
+          "expr": "count(DCGM_FI_DEV_GPU_UTIL_RATIO{namespace=~\"$namespace\"})",
           "datasource": {
             "type": "prometheus",
             "uid": "${datasource}"
@@ -155,7 +155,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "avg(DCGM_FI_DEV_GPU_UTIL{namespace=~\"$namespace\"})",
+          "expr": "100 * avg(DCGM_FI_DEV_GPU_UTIL_RATIO{namespace=~\"$namespace\"})",
           "datasource": {
             "type": "prometheus",
             "uid": "${datasource}"
@@ -293,7 +293,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "avg by (pod) (DCGM_FI_DEV_GPU_UTIL{namespace=~\"$namespace\"})",
+          "expr": "100 * avg by (pod) (DCGM_FI_DEV_GPU_UTIL_RATIO{namespace=~\"$namespace\"})",
           "legendFormat": "{{pod}}",
           "datasource": {
             "type": "prometheus",
@@ -339,7 +339,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum by (pod) (DCGM_FI_DEV_FB_USED{namespace=~\"$namespace\"}) * 1024 * 1024",
+          "expr": "sum by (pod) (DCGM_FI_DEV_FB_USED_BYTES{namespace=~\"$namespace\"})",
           "legendFormat": "{{pod}}",
           "datasource": {
             "type": "prometheus",
@@ -385,7 +385,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "avg by (pod) (DCGM_FI_PROF_SM_ACTIVE{namespace=~\"$namespace\"})",
+          "expr": "avg by (pod) (DCGM_FI_PROF_SM_UTIL_RATIO{namespace=~\"$namespace\"})",
           "legendFormat": "SM active {{pod}}",
           "datasource": {
             "type": "prometheus",
@@ -394,7 +394,7 @@
         },
         {
           "refId": "B",
-          "expr": "avg by (pod) (DCGM_FI_PROF_PIPE_TENSOR_ACTIVE{namespace=~\"$namespace\"})",
+          "expr": "avg by (pod) (DCGM_FI_PROF_TENSOR_UTIL_RATIO{namespace=~\"$namespace\"})",
           "legendFormat": "tensor {{pod}}",
           "datasource": {
             "type": "prometheus",
@@ -440,7 +440,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum by (pod) (DCGM_FI_DEV_POWER_USAGE{namespace=~\"$namespace\"})",
+          "expr": "sum by (pod) (DCGM_FI_DEV_BOARD_POWER_WATTS{namespace=~\"$namespace\"})",
           "legendFormat": "W {{pod}}",
           "datasource": {
             "type": "prometheus",
@@ -449,7 +449,7 @@
         },
         {
           "refId": "B",
-          "expr": "max by (pod) (DCGM_FI_DEV_XID_ERRORS{namespace=~\"$namespace\"})",
+          "expr": "max by (pod) (DCGM_FI_DEV_XID_ERROR{namespace=~\"$namespace\"})",
           "legendFormat": "last Xid {{pod}}",
           "datasource": {
             "type": "prometheus",

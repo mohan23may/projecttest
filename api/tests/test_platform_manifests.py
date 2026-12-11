@@ -62,3 +62,35 @@ def test_spare_capacity_can_borrow_from_the_cohort():
     assert tenant_cq["spec"]["cohort"] == cohort["metadata"]["name"]
     gpu = tenant_cq["spec"]["resourceGroups"][0]["flavors"][0]["resources"][2]
     assert gpu["lendingLimit"] == 8 and gpu["borrowingLimit"] == 0     # the lender spare-capacity needs
+
+
+# ---------------------------------------------------------------- 2. dcgm-exporter 4.10.0
+
+def test_dcgm_exporter_values_render_on_chart_4_10_and_enable_sm_active():
+    v = _values("dcgm-exporter")
+    # The chart's rejectSettingOverrides (deployment/templates/_helpers.tpl:509) fails on -f / --collectors.
+    for arg in v.get("arguments", []):
+        assert str(arg).lstrip("-").split("=")[0] not in ("f", "collectors"), arg
+    assert "customMetrics" not in v                                     # deprecated at 4.10.0
+    [entry] = v["config"]["metrics"]
+    assert ("file" in entry) != ("fields" in entry)                     # exactly one (appconfig/file_v2.go:282-283)
+    names = {f["name"] for f in entry["fields"]}
+    assert all(set(f) == {"name", "prometheus_type", "help"} for f in entry["fields"])
+    from app.adapters import telemetry
+    wanted = {n for k, n in telemetry.METRICS["units"].items() if isinstance(n, str)}
+    assert wanted <= names, wanted - names                              # everything the adapter reads is collected
+    assert "DCGM_FI_PROF_SM_UTIL_RATIO" in names                        # SM active, commented out upstream
+    assert not [n for n in names if n in {"DCGM_FI_DEV_GPU_UTIL", "DCGM_FI_PROF_SM_ACTIVE", "DCGM_FI_DEV_FB_USED"}]
+
+
+def test_dashboards_and_alerts_use_dcgm_4_10_names():
+    import re
+    from app.adapters import telemetry
+    known = {n for n in telemetry.METRICS["units"].values() if isinstance(n, str)}
+    classic = {n for n in telemetry.METRICS["classic"].values() if isinstance(n, str)}
+    texts = [(ROOT / "deploy/components/platform-dashboards/manifests" / f).read_text()
+             for f in ("fleet-operator.json", "tenant-overview.json")]
+    texts.append((ROOT / "deploy/components/kube-prometheus-stack/values.yaml").read_text())
+    used = {m for t in texts for m in re.findall(r"DCGM_FI_[A-Z_]+", t)}
+    assert used and used <= known, used - known
+    assert not used & classic

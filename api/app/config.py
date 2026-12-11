@@ -150,9 +150,10 @@ INFERENCE_APPROVED_LICENCES = [s.strip() for s in os.getenv(
 TELEMETRY_ADAPTER = os.getenv("TELEMETRY_ADAPTER", "mock")            # mock | prometheus (DCGM exporter metrics)
 PROMETHEUS_URL = os.getenv("PROMETHEUS_URL", "http://localhost:9090")
 PROMETHEUS_TOKEN_ENV = os.getenv("PROMETHEUS_TOKEN_ENV", "PROMETHEUS_TOKEN")   # NAME of the variable holding a bearer token
-# DCGM exporter metric names: classic (3.x and 4.x releases: DCGM_FI_DEV_GPU_UTIL, DCGM_FI_DEV_FB_USED, ...) or units
-# (the renamed set on the exporter's main branch: DCGM_FI_DEV_GPU_UTIL_RATIO, DCGM_FI_DEV_FB_USED_BYTES, ...).
-DCGM_METRIC_SCHEME = os.getenv("DCGM_METRIC_SCHEME", "classic")
+# DCGM exporter metric names: units (dcgm-exporter 4.10.0, the pinned chart: DCGM_FI_DEV_GPU_UTIL_RATIO,
+# DCGM_FI_DEV_FB_USED_BYTES, DCGM_FI_PROF_SM_UTIL_RATIO, ...) or classic (older exporters: DCGM_FI_DEV_GPU_UTIL,
+# DCGM_FI_DEV_FB_USED, ...; matches nothing at 4.10.0).
+DCGM_METRIC_SCHEME = os.getenv("DCGM_METRIC_SCHEME", "units")
 DCIM_ADAPTER = os.getenv("DCIM_ADAPTER", "mock")                      # mock | netbox (uses NETBOX_URL and NETBOX_TOKEN)
 DCIM_READINGS_ADAPTER = os.getenv("DCIM_READINGS_ADAPTER", "mock")    # mock | redfish (Chassis Power and Thermal per host)
 # Operator targets for the fleet utilisation view (programme 14.6: 70% utilisation is the planning case).

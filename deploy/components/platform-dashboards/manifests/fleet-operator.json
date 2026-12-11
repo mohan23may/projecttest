@@ -34,7 +34,7 @@
           "uid": "${datasource}"
         },
         "query": {
-          "query": "label_values(DCGM_FI_DEV_GPU_UTIL, modelName)",
+          "query": "label_values(DCGM_FI_DEV_GPU_UTIL_RATIO, modelName)",
           "refId": "model"
         },
         "refresh": 2,
@@ -60,7 +60,7 @@
           "uid": "${datasource}"
         },
         "query": {
-          "query": "label_values(DCGM_FI_DEV_GPU_UTIL{modelName=~\"$model\"}, Hostname)",
+          "query": "label_values(DCGM_FI_DEV_GPU_UTIL_RATIO{modelName=~\"$model\"}, Hostname)",
           "refId": "host"
         },
         "refresh": 2,
@@ -125,7 +125,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "count(DCGM_FI_DEV_GPU_UTIL{modelName=~\"$model\",Hostname=~\"$host\"})",
+          "expr": "count(DCGM_FI_DEV_GPU_UTIL_RATIO{modelName=~\"$model\",Hostname=~\"$host\"})",
           "datasource": {
             "type": "prometheus",
             "uid": "${datasource}"
@@ -182,7 +182,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "100 * avg(DCGM_FI_PROF_SM_ACTIVE{modelName=~\"$model\",Hostname=~\"$host\"} or DCGM_FI_PROF_GR_ENGINE_ACTIVE{modelName=~\"$model\",Hostname=~\"$host\"})",
+          "expr": "100 * avg(DCGM_FI_PROF_SM_UTIL_RATIO{modelName=~\"$model\",Hostname=~\"$host\"} or DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO{modelName=~\"$model\",Hostname=~\"$host\"})",
           "datasource": {
             "type": "prometheus",
             "uid": "${datasource}"
@@ -222,7 +222,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "avg(DCGM_FI_DEV_GPU_UTIL{modelName=~\"$model\",Hostname=~\"$host\"})",
+          "expr": "100 * avg(DCGM_FI_DEV_GPU_UTIL_RATIO{modelName=~\"$model\",Hostname=~\"$host\"})",
           "datasource": {
             "type": "prometheus",
             "uid": "${datasource}"
@@ -262,7 +262,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum(DCGM_FI_DEV_POWER_USAGE{modelName=~\"$model\",Hostname=~\"$host\"}) / 1000",
+          "expr": "sum(DCGM_FI_DEV_BOARD_POWER_WATTS{modelName=~\"$model\",Hostname=~\"$host\"}) / 1000",
           "datasource": {
             "type": "prometheus",
             "uid": "${datasource}"
@@ -315,7 +315,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum(changes(DCGM_FI_DEV_XID_ERRORS{modelName=~\"$model\",Hostname=~\"$host\"}[24h]))",
+          "expr": "sum(changes(DCGM_FI_DEV_XID_ERROR{modelName=~\"$model\",Hostname=~\"$host\"}[24h]))",
           "datasource": {
             "type": "prometheus",
             "uid": "${datasource}"
@@ -368,7 +368,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "count(DCGM_FI_DEV_GPU_TEMP{modelName=~\"$model\",Hostname=~\"$host\"} > 85) or vector(0)",
+          "expr": "count(DCGM_FI_DEV_GPU_TEMP_CELSIUS{modelName=~\"$model\",Hostname=~\"$host\"} > 85) or vector(0)",
           "datasource": {
             "type": "prometheus",
             "uid": "${datasource}"
@@ -423,7 +423,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "100 * avg by (modelName) (DCGM_FI_PROF_SM_ACTIVE{modelName=~\"$model\",Hostname=~\"$host\"} or DCGM_FI_PROF_GR_ENGINE_ACTIVE{modelName=~\"$model\",Hostname=~\"$host\"})",
+          "expr": "100 * avg by (modelName) (DCGM_FI_PROF_SM_UTIL_RATIO{modelName=~\"$model\",Hostname=~\"$host\"} or DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO{modelName=~\"$model\",Hostname=~\"$host\"})",
           "legendFormat": "busy {{modelName}}",
           "datasource": {
             "type": "prometheus",
@@ -432,7 +432,7 @@
         },
         {
           "refId": "B",
-          "expr": "avg by (modelName) (DCGM_FI_DEV_GPU_UTIL{modelName=~\"$model\",Hostname=~\"$host\"})",
+          "expr": "100 * avg by (modelName) (DCGM_FI_DEV_GPU_UTIL_RATIO{modelName=~\"$model\",Hostname=~\"$host\"})",
           "legendFormat": "GPU util {{modelName}}",
           "datasource": {
             "type": "prometheus",
@@ -475,7 +475,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "100 * avg by (Hostname) (DCGM_FI_PROF_SM_ACTIVE{modelName=~\"$model\",Hostname=~\"$host\"} or DCGM_FI_PROF_GR_ENGINE_ACTIVE{modelName=~\"$model\",Hostname=~\"$host\"})",
+          "expr": "100 * avg by (Hostname) (DCGM_FI_PROF_SM_UTIL_RATIO{modelName=~\"$model\",Hostname=~\"$host\"} or DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO{modelName=~\"$model\",Hostname=~\"$host\"})",
           "legendFormat": "{{Hostname}}",
           "datasource": {
             "type": "prometheus",
@@ -518,7 +518,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "100 * avg by (modelName) (DCGM_FI_PROF_PIPE_TENSOR_ACTIVE{modelName=~\"$model\",Hostname=~\"$host\"})",
+          "expr": "100 * avg by (modelName) (DCGM_FI_PROF_TENSOR_UTIL_RATIO{modelName=~\"$model\",Hostname=~\"$host\"})",
           "legendFormat": "{{modelName}}",
           "datasource": {
             "type": "prometheus",
@@ -561,7 +561,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "100 * sum by (Hostname) (DCGM_FI_DEV_FB_USED{modelName=~\"$model\",Hostname=~\"$host\"}) / (sum by (Hostname) (DCGM_FI_DEV_FB_USED{modelName=~\"$model\",Hostname=~\"$host\"}) + sum by (Hostname) (DCGM_FI_DEV_FB_FREE{modelName=~\"$model\",Hostname=~\"$host\"}))",
+          "expr": "100 * sum by (Hostname) (DCGM_FI_DEV_FB_USED_BYTES{modelName=~\"$model\",Hostname=~\"$host\"}) / (sum by (Hostname) (DCGM_FI_DEV_FB_USED_BYTES{modelName=~\"$model\",Hostname=~\"$host\"}) + sum by (Hostname) (DCGM_FI_DEV_FB_FREE_BYTES{modelName=~\"$model\",Hostname=~\"$host\"}))",
           "legendFormat": "{{Hostname}}",
           "datasource": {
             "type": "prometheus",
@@ -597,7 +597,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "bottomk(10, 100 * avg by (Hostname, modelName) (avg_over_time(DCGM_FI_PROF_SM_ACTIVE{modelName=~\"$model\",Hostname=~\"$host\"}[6h])))",
+          "expr": "bottomk(10, 100 * avg by (Hostname, modelName) (avg_over_time(DCGM_FI_PROF_SM_UTIL_RATIO{modelName=~\"$model\",Hostname=~\"$host\"}[6h])))",
           "format": "table",
           "instant": true,
           "datasource": {
@@ -644,7 +644,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "topk(10, 100 * avg by (namespace) (avg_over_time(DCGM_FI_PROF_SM_ACTIVE{modelName=~\"$model\",Hostname=~\"$host\",namespace!=\"\"}[6h])))",
+          "expr": "topk(10, 100 * avg by (namespace) (avg_over_time(DCGM_FI_PROF_SM_UTIL_RATIO{modelName=~\"$model\",Hostname=~\"$host\",namespace!=\"\"}[6h])))",
           "format": "table",
           "instant": true,
           "datasource": {
@@ -711,7 +711,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum by (Hostname) (DCGM_FI_DEV_POWER_USAGE{modelName=~\"$model\",Hostname=~\"$host\"})",
+          "expr": "sum by (Hostname) (DCGM_FI_DEV_BOARD_POWER_WATTS{modelName=~\"$model\",Hostname=~\"$host\"})",
           "legendFormat": "{{Hostname}}",
           "datasource": {
             "type": "prometheus",
@@ -754,7 +754,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "max by (Hostname) (DCGM_FI_DEV_GPU_TEMP{modelName=~\"$model\",Hostname=~\"$host\"})",
+          "expr": "max by (Hostname) (DCGM_FI_DEV_GPU_TEMP_CELSIUS{modelName=~\"$model\",Hostname=~\"$host\"})",
           "legendFormat": "{{Hostname}}",
           "datasource": {
             "type": "prometheus",
@@ -766,7 +766,7 @@
     {
       "type": "timeseries",
       "title": "Xid errors by host and GPU",
-      "description": "DCGM_FI_DEV_XID_ERRORS holds the last Xid; changes() counts new ones. Fatal codes trigger break-fix (B.9).",
+      "description": "DCGM_FI_DEV_XID_ERROR holds the last Xid; changes() counts new ones. Fatal codes trigger break-fix (B.9).",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
@@ -797,7 +797,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum by (Hostname, gpu) (changes(DCGM_FI_DEV_XID_ERRORS{modelName=~\"$model\",Hostname=~\"$host\"}[1h])) > 0",
+          "expr": "sum by (Hostname, gpu) (changes(DCGM_FI_DEV_XID_ERROR{modelName=~\"$model\",Hostname=~\"$host\"}[1h])) > 0",
           "legendFormat": "{{Hostname}} GPU {{gpu}}",
           "datasource": {
             "type": "prometheus",
