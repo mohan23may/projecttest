@@ -9,6 +9,20 @@ Two halves:
   `DELETE /slurm/v0.0.40/job/{id}`, `GET /slurm/v0.0.40/partitions` and slurmdbd's `GET /slurmdb/v0.0.40/jobs`.
   `SlurmRestClient` is the real client; tests run it against recorded JSON fixtures.
 
+Tenancy inside a Slurm cluster (one Slinky cluster per project): the console keeps one Slurm **account** per project
+and one **QOS** per project whose GrpTRES `gres/gpu` is the project's GPU quota, and gives every submitting user an
+association with that account and QOS (default QOS too). Jobs are submitted with `account` and `qos`, so slurmdbd's
+limits and fairshare follow the tenant, not a shared default account. With `AccountingStorageEnforce=associations,limits,qos`
+on the cluster, a job without a valid association is refused at submit and a job over the QOS limit pends
+(QOSGrpGRES). Field names are checked against SchedMD/slurm@slurm-25-05-9-1
+src/plugins/data_parser/v0.0.40/parsers.c: account `name`, `description`, `organization` :6984-6986; QOS
+`description` :7113, `limits/max/tres/total` (GrpTRES) :7119, `name` :7123; TRES `type`, `name`, `count` :7071-7074;
+association `account` :6749, `cluster` :6753, `default/qos` :6755, `partition` :6785, `qos` :6787, `user` :6792; job
+`account` :8214, `comment` :8231, `partition` :8291, `qos` :8298. Response keys `accounts`, `associations`, `qos`
+:9130, :9133, :9140. Paths `/slurmdb/{data_parser}/qos/`, `/associations/`, `/accounts/` in
+src/slurmrestd/plugins/openapi/slurmdbd/api.c:220, :252, :611 (POST handled in qos.c:177, associations.c:389,
+accounts.c:401).
+
 Accounting records are normalised to `AccountingRecord`; the workloads usage source turns them into GPU-seconds
 (elapsed x allocated GPUs) the way the metering system would.
 """
@@ -62,6 +76,22 @@ class SlurmJobSpec:
     gpus_per_node: int
     time_limit_minutes: int
     user: str                  # Slurm user name the job runs as
+    account: str = ""          # the project's Slurm account (TenantAccounting)
+    qos: str = ""              # the project's QOS
+
+
+@dataclass(frozen=True)
+class TenantAccounting:
+    """The project's account and QOS inside its Slurm cluster."""
+    account: str
+    qos: str
+    organisation: str          # the console organisation id, recorded as the account's organization
+    gpu_limit: int             # QOS GrpTRES gres/gpu: the project's GPU quota
+
+
+def tenant_accounting(organisation_id: str, project_id: str, gpu_limit: int) -> TenantAccounting:
+    account = "p" + project_id.replace("-", "")[:15]          # Slurm names: short, lower case, no dashes needed
+    return TenantAccounting(account, f"{account}-gpu", organisation_id, gpu_limit)
 
 
 @dataclass
@@ -93,6 +123,8 @@ class SlurmAdapter(Protocol):
     def job_state(self, external_id: str, job_id: int) -> SlurmJobState: ...
     def cancel_job(self, external_id: str, job_id: int) -> None: ...
     def accounting(self, external_id: str, start: float, end: float) -> list[AccountingRecord]: ...
+    def ensure_tenant(self, external_id: str, tenant: TenantAccounting) -> None: ...
+    def ensure_user(self, external_id: str, tenant: TenantAccounting, user: str) -> None: ...
 
 
 TERMINAL = {"COMPLETED", "FAILED", "CANCELLED", "TIMEOUT", "NODE_FAIL", "OUT_OF_MEMORY", "PREEMPTED", "BOOT_FAIL", "DEADLINE"}
@@ -136,8 +168,22 @@ class MockSlurm:
         return [{"name": p.name, "nodes": p.nodes, "gpus_per_node": p.gpus_per_node, "max_time_minutes": p.max_time_minutes}
                 for p in self._cluster(external_id)["spec"].partitions]
 
+    def ensure_tenant(self, external_id, tenant):
+        c = self._cluster(external_id)
+        c.setdefault("qos", {})[tenant.qos] = {"gres/gpu": tenant.gpu_limit}
+        c.setdefault("accounts", {})[tenant.account] = tenant.organisation
+        self.calls.append(("ensure_tenant", external_id, tenant.account, tenant.qos, tenant.gpu_limit))
+
+    def ensure_user(self, external_id, tenant, user):
+        c = self._cluster(external_id)
+        if tenant.account not in c.get("accounts", {}):
+            raise SlurmError(f"Unknown account {tenant.account}")
+        c.setdefault("associations", set()).add((tenant.account, user, tenant.qos))
+
     def submit_job(self, external_id, job):
         c = self._cluster(external_id)
+        if job.account and (job.account, job.user, job.qos) not in c.get("associations", set()):
+            raise SlurmError("Invalid account or account/partition combination specified")    # enforce=associations
         self._next_job += 1
         c["jobs"][self._next_job] = {"spec": job, "submitted": self.clock(), "cancelled_at": None}
         self.calls.append(("submit_job", external_id, self._next_job, job.console_job_id))
@@ -258,6 +304,7 @@ class SlurmRestClient:
     def submit_job(self, external_id, job):
         body = {"job": {
             "name": job.name, "partition": job.partition, "script": job.script,
+            **({"account": job.account, "qos": job.qos} if job.account else {}),
             "nodes": str(job.nodes), "tres_per_node": f"gres/gpu:{job.gpus_per_node}",
             "time_limit": {"set": True, "infinite": False, "number": job.time_limit_minutes},
             "current_working_directory": "/shared", "comment": f"console:{job.console_job_id}",
@@ -279,6 +326,18 @@ class SlurmRestClient:
 
     def cancel_job(self, external_id, job_id):
         self._req("DELETE", f"/slurm/{self.v}/job/{job_id}")
+
+    def ensure_tenant(self, external_id, tenant):
+        """Create or update the project's QOS (GrpTRES gres/gpu) and account. slurmdbd's POST adds or modifies."""
+        self._req("POST", f"/slurmdb/{self.v}/qos/", json={"qos": [{
+            "name": tenant.qos, "description": f"GPU quota of {tenant.account}",
+            "limits": {"max": {"tres": {"total": [{"type": "gres", "name": "gpu", "count": tenant.gpu_limit}]}}}}]})
+        self._req("POST", f"/slurmdb/{self.v}/accounts/", json={"accounts": [{
+            "name": tenant.account, "description": "console project", "organization": tenant.organisation}]})
+
+    def ensure_user(self, external_id, tenant, user):
+        self._req("POST", f"/slurmdb/{self.v}/associations/", json={"associations": [{
+            "account": tenant.account, "user": user, "qos": [tenant.qos], "default": {"qos": tenant.qos}}]})
 
     def accounting(self, external_id, start, end):
         params = {"start_time": str(int(start)), "end_time": str(int(end))}

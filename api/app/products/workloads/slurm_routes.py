@@ -17,7 +17,7 @@ from ...db import get_db
 from ...routers.common import MAX_LIMIT, audit, page
 from . import schemas
 from .adapters.slurm import (TERMINAL, Partition, SlurmAdapter, SlurmClusterSpec, SlurmJobSpec, SharedFsAdapter,
-                             get_shared_fs, get_slurm)
+                             get_shared_fs, get_slurm, tenant_accounting)
 from .common import attached_kubernetes, iso, load, ts, unix_name
 from .tables import SlurmCluster, SlurmJob
 
@@ -90,6 +90,7 @@ def create_cluster(project_id: str, body: schemas.SlurmClusterIn, user=Depends(c
                                                  host.rafay_cluster_id or host.id, namespace, host.gpu_type,
                                                  tuple(Partition(**p) for p in parts), vol["export"]))
     c.external_id, c.status, c.login_host, c.login_port = info.external_id, info.status, info.login_host, info.login_port
+    slurm.ensure_tenant(c.external_id, tenant_accounting(project.organisation_id, project.id, project.gpu_quota))
     audit(db, user, "slurm_cluster.create", c.id, {"after": {"name": c.name, "host_cluster_id": host.id, "partitions": parts}})
     db.commit()
     return cluster_out(c, user.email)
@@ -158,9 +159,11 @@ def submit_job(cluster_id: str, project_id: str, body: schemas.SlurmJobIn, user=
                  script_bytes=len(raw), created_by=user.email)
     db.add(j)
     db.flush()
+    tenant = tenant_accounting(project.organisation_id, project.id, project.gpu_quota)
+    slurm.ensure_user(c.external_id, tenant, unix_name(user.email))
     j.slurm_job_id = slurm.submit_job(c.external_id, SlurmJobSpec(j.id, body.name, body.script, part["name"], body.nodes,
                                                                   body.gpus_per_node, body.time_limit_minutes,
-                                                                  unix_name(user.email)))
+                                                                  unix_name(user.email), tenant.account, tenant.qos))
     refresh(slurm, c, j)
     audit(db, user, "slurm_job.submit", j.id, {"after": {"cluster_id": c.id, "slurm_job_id": j.slurm_job_id,
                                                          "nodes": j.nodes, "gpus_per_node": j.gpus_per_node}})
