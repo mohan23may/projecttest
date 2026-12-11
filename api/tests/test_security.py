@@ -101,6 +101,7 @@ def test_startup_guard_accepts_development_and_a_complete_oidc_setup(key_file):
     ({"AUTH_MODE": "none"}, "is not one of mock, oidc"),
     ({"BAREMETAL_SIGNING_KEY_FILE": ""}, "BAREMETAL_SIGNING_KEY_FILE is required outside AUTH_MODE=mock"),
     ({"BAREMETAL_SIGNING_KEY_FILE": "/nonexistent/signing.pem"}, "does not exist"),
+    ({"ORG_ADMIN_MIN_LOA": 0}, "ORG_ADMIN_MIN_LOA must be 1 or more"),
 ])
 def test_startup_guard_refuses(overrides, message, key_file):
     base = dict(AUTH_MODE="oidc", ENVIRONMENT="production", OIDC_ISSUER=ISSUER, OIDC_AUDIENCE=AUDIENCE,
@@ -346,3 +347,56 @@ def test_signing_key_provisioning_script_never_replaces_a_key(tmp_path):
     assert first.startswith("signing key created: ed25519:") and second.startswith("signing key kept: ")
     assert first.split(": ")[1] == second.split(": ")[1]
     assert oct(os.stat(path).st_mode & 0o777) == "0o600" and "PRIVATE KEY" not in first + second
+
+
+# ------------------------------------------------------------------ step-up (acr) for org-admin money and contract actions
+
+STEP_UP_ROUTES = [
+    ("post", "/v1/platform/reservations", {"gpu_type": "H200", "gpus": 8, "months": 6}),
+    ("get", "/v1/platform/billing/invoices", None),
+]
+
+
+def admin_token(oidc_mode, org, **extra):
+    return oidc_mode[0].sign(claims(org, email="cfo@harbourbank.test", groups=["org-admins"], **extra))
+
+
+@pytest.mark.parametrize("acr", [None, "0", "1", "silver"])
+def test_step_up_refuses_org_admin_without_enough_acr_in_oidc_mode(client, oidc_mode, acr):
+    harbour = org_id(client, "Harbour Bank")
+    extra = {} if acr is None else {"acr": acr}
+    h = bearer(admin_token(oidc_mode, harbour, **extra))
+    assert client.get("/v1/me", headers=h).status_code == 200          # ordinary use is unaffected
+    for method, path, body in STEP_UP_ROUTES + [("post", "/v1/platform/contract/accept", {})]:
+        r = getattr(client, method)(path, headers=h, **({"json": body} if body is not None else {}))
+        assert r.status_code == 401, (path, r.text)
+        assert r.json()["error"]["code"] == "step_up_required" and r.json()["error"]["acr_values"] == "gold"
+        assert 'error="insufficient_user_authentication"' in r.headers["www-authenticate"]
+        assert 'acr_values="gold"' in r.headers["www-authenticate"]
+
+
+@pytest.mark.parametrize("acr", ["gold", "2", "3"])
+def test_step_up_accepts_org_admin_with_enough_acr(client, oidc_mode, acr):
+    harbour = org_id(client, "Harbour Bank")
+    h = bearer(admin_token(oidc_mode, harbour, acr=acr))
+    assert client.get("/v1/platform/billing/invoices", headers=h).status_code != 401
+    assert client.post("/v1/platform/reservations", json=STEP_UP_ROUTES[0][2], headers=h).status_code not in (401, 403)
+
+
+def test_step_up_never_promotes_a_non_admin(client, oidc_mode):
+    harbour = org_id(client, "Harbour Bank")
+    h = bearer(oidc_mode[0].sign(claims(harbour, acr="gold")))       # ML engineering, not an org admin
+    r = client.get("/v1/platform/billing/invoices", headers=h)
+    assert r.status_code == 403
+
+
+def test_step_up_level_is_configurable(client, oidc_mode, monkeypatch):
+    monkeypatch.setattr(config, "ORG_ADMIN_MIN_LOA", 1)
+    harbour = org_id(client, "Harbour Bank")
+    assert client.get("/v1/platform/billing/invoices", headers=bearer(admin_token(oidc_mode, harbour, acr="silver"))).status_code == 200
+    assert auth.acr_level("gold") == 2 and auth.acr_level("1") == 1 and auth.acr_level(None) is None and auth.acr_level("x") is None
+
+
+def test_mock_mode_needs_no_step_up(client):
+    assert client.get("/v1/platform/billing/invoices", headers=ADMIN).status_code == 200
+    assert client.post("/v1/platform/reservations", json=STEP_UP_ROUTES[0][2], headers=ADMIN).status_code == 201

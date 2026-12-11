@@ -1,3 +1,4 @@
+import json
 import os
 
 DATABASE_URL = os.getenv("DATABASE_URL", "sqlite:///./console.db")
@@ -121,6 +122,14 @@ OPERATOR_OIDC_AUDIENCE = os.getenv("OPERATOR_OIDC_AUDIENCE", "operator-api")
 OPERATOR_ROLE = os.getenv("OPERATOR_ROLE", "platform-operator")
 # If set, the operator token's `acr` must be one of these (comma-separated), e.g. the level Keycloak gives after MFA.
 OPERATOR_REQUIRED_ACR = [a.strip() for a in os.getenv("OPERATOR_REQUIRED_ACR", "").split(",") if a.strip()]
+# Step-up for organisation-admin actions (contract accept, reservations, invoices) with AUTH_MODE=oidc: the access
+# token's `acr` must reach ORG_ADMIN_MIN_LOA. Keycloak puts in `acr` the name that the realm's (or client's)
+# `acr.loa.map` gives the achieved level of authentication, else the level number itself
+# (keycloak/keycloak@26.8.2 AcrProtocolMapper.java:105-128; Constants.ACR_LOA_MAP "acr.loa.map" :206).
+# ACR_LOA_MAP mirrors that map (JSON, name -> level) so a named acr is compared as its level. 0 turns the check off;
+# the start-up guard refuses 0 in staging and production. Mock mode never checks (development sign-in has no acr).
+ORG_ADMIN_MIN_LOA = int(os.getenv("ORG_ADMIN_MIN_LOA", "2"))
+ACR_LOA_MAP = json.loads(os.getenv("ACR_LOA_MAP", '{"silver": 1, "gold": 2}'))
 # Per-user and per-organisation request limits on console API routes (token buckets; app/ratelimit.py). In-process:
 # with N API replicas the effective limit is up to N times these. 0 turns a limit off.
 RATE_LIMIT_USER_PER_MINUTE = float(os.getenv("RATE_LIMIT_USER_PER_MINUTE", "600"))

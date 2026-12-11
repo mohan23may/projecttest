@@ -55,6 +55,9 @@ def startup_guard(cfg) -> None:
             problems.append("CORS_ORIGINS='*' is refused outside AUTH_MODE=mock; list the console origin(s)")
         if getattr(cfg, "DB_CREATE_ALL", False):
             problems.append("DB_CREATE_ALL=1 is for development only; run the Alembic migrations (api/migrations)")
+        if mode == "oidc" and env in PRODUCTION_LIKE and getattr(cfg, "ORG_ADMIN_MIN_LOA", 0) <= 0:
+            problems.append("ORG_ADMIN_MIN_LOA must be 1 or more in staging and production (step-up authentication "
+                            "for contract accept, reservations and invoices)")
         key_file = getattr(cfg, "BAREMETAL_SIGNING_KEY_FILE", "")
         if not key_file:
             problems.append("BAREMETAL_SIGNING_KEY_FILE is required outside AUTH_MODE=mock (the Ed25519 key that signs "

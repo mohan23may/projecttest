@@ -16,7 +16,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from ... import models as core, permissions as perm
-from ...auth import current_user
+from ...auth import current_user, step_up_org_admin
 from ...db import get_db
 from ...routers.common import audit
 from ..baremetal import signing
@@ -123,10 +123,10 @@ def contract(user=Depends(current_user), db: Session = Depends(get_db)):
 
 
 @router.post("/accept")
-def accept(user=Depends(current_user), db: Session = Depends(get_db)):
+def accept(user=Depends(step_up_org_admin), db: Session = Depends(get_db)):
     """Records the admin's sign-off of the current terms. Calling it again returns the same sign-off; if the terms
-    changed since, it is refused with 409 and the stored sign-off stays as it was."""
-    perm.require_org_admin(user)
+    changed since, it is refused with 409 and the stored sign-off stays as it was. Needs step-up authentication
+    (`acr` at ORG_ADMIN_MIN_LOA) with single sign-on."""
     org = db.get(core.Organisation, user.organisation_id)
     order = _require_order(db, org.id)
     digest = terms_sha256(terms(db, org, order))

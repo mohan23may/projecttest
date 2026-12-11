@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 
 from ... import config, models as core, permissions as perm
 from ...adapters.orchestration import OrchestrationAdapter, get_orchestration
-from ...auth import current_user
+from ...auth import current_user, step_up_org_admin
 from ...db import get_db
 from ...routers.common import audit
 from . import models as pm, placement, reconciliation
@@ -415,8 +415,8 @@ def reservation_out(r: pm.Reservation) -> dict:
 
 
 @router.post("/reservations", status_code=201)
-def create_reservation(body: ReservationIn, user=Depends(current_user), db: Session = Depends(get_db)):
-    perm.require_org_admin(user)
+def create_reservation(body: ReservationIn, user=Depends(step_up_org_admin), db: Session = Depends(get_db)):
+    """Org admins, with step-up authentication under single sign-on (a reservation commits spend)."""
     cat = get_catalogue()
     region, _ = placement.place(db, cat, user.organisation_id, None, body.region)
     if body.gpu_type not in cat.region(region).pools:
@@ -719,17 +719,15 @@ def _period(start: datetime, end: datetime) -> tuple[datetime, datetime]:
 
 @router.get("/billing/shadow-invoice")
 def shadow_invoice(start: datetime = Query(alias="from"), end: datetime = Query(alias="to"),
-                   user=Depends(current_user), db: Session = Depends(get_db)):
-    perm.require_org_admin(user)
+                   user=Depends(step_up_org_admin), db: Session = Depends(get_db)):
     start, end = _period(start, end)
     return reconciliation.shadow_invoice(db, user.organisation_id, start, end)
 
 
 @router.get("/billing/invoice-check")
 def invoice_check(start: datetime = Query(alias="from"), end: datetime = Query(alias="to"),
-                  user=Depends(current_user), db: Session = Depends(get_db)):
+                  user=Depends(step_up_org_admin), db: Session = Depends(get_db)):
     """E9: the usage view against the billing platform's invoice for the same period."""
-    perm.require_org_admin(user)
     start, end = _period(start, end)
     org = db.get(core.Organisation, user.organisation_id)
     return reconciliation.invoice_check(db, get_platform_billing(), org, start, end)
@@ -744,6 +742,6 @@ def my_reconciliation(user=Depends(current_user), db: Session = Depends(get_db))
 
 
 @router.get("/billing/invoices")
-def my_invoices(user=Depends(current_user)):
-    perm.require_org_admin(user)
+def my_invoices(user=Depends(step_up_org_admin)):
+    """Invoices from the billing platform. Step-up authentication under single sign-on."""
     return {"items": get_platform_billing().invoices(user.organisation_id)}
