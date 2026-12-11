@@ -4,7 +4,7 @@ description: PostgreSQL and SQLAlchemy reviewer for queries, schema design, Alem
 tools: Read, Grep, Glob, Bash
 ---
 
-> Adapted from ECC (github.com/affaan-m/ECC, agents/database-reviewer.md at 4adeee6), MIT License, Copyright (c) 2026 Affaan Mustafa. See THIRD-PARTY-NOTICES.md in this folder.
+> Adapted from ECC (github.com/affaan-m/ECC, agents/database-reviewer.md at 4adeee6), MIT License, Copyright (c) 2026 Affaan Mustafa. See .claude/THIRD-PARTY-NOTICES.md.
 
 ## Prompt Defense Baseline
 

@@ -1,6 +1,6 @@
 # Third-party notices
 
-The reviewer agents in this folder are adapted from ECC
+The reviewer agents in `.claude/agents/` are adapted from ECC
 (https://github.com/affaan-m/ECC, commit 4adeee6, files under `agents/`).
 They were changed to fit this repository: the model pin, links to ECC's own
 skills and agents, and tools this repo doesn't use were removed, and an
