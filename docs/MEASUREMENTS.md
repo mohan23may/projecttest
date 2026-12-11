@@ -143,6 +143,16 @@ key and tier, and the AI gateway Overview shows them. The code is `api/app/produ
 | Goodput | `goodput`, `slo_met` | requests with TTFT ≤ the objective and, when there are two or more output tokens, TPOT ≤ the ITL objective, ÷ all requests including refusals | – |
 | Cost per 1M tokens | `by_model[].cost`, `cost_per_million_tokens`, `cost_basis` | BillingAdapter. Serverless uses token prices; dedicated deployments use GPU time over their window. `mixed` when a model has both | – |
 
+Two further measures come from the engine and the ledger rather than the gateway:
+
+| Measure | Where | Formula | Source |
+|---|---|---|---|
+| Speculative acceptance rate | `GET /v1/deployments/{id}/metrics` `speculative.acceptance_rate`, `mean_acceptance_length` (deployments with speculative decoding; null otherwise) | accepted draft tokens ÷ draft tokens over the window; mean acceptance length = 1 + accepted ÷ drafts | `vllm:spec_decode_num_accepted_tokens_total`, `vllm:spec_decode_num_draft_tokens_total`, `vllm:spec_decode_num_drafts_total` through the telemetry adapter (vLLM v0.35.0 `vllm/v1/spec_decode/metrics.py:200-208`) |
+| Prompt-cache savings | `GET /v1/inference/cache-stats` `saved`, `currency`, `saved_reason` per resource | cached input tokens × (input price − cached input price), prices from the BillingAdapter for the same SKU | MeteringAdapter (`cache_read_input_tokens`); null with a reason when a SKU has no per-token price (dedicated endpoints are billed by GPU time) |
+
+A low acceptance rate means speculative decoding costs more verification work than it saves; the optimiser turns it
+off for batch and high concurrency (docs/INFERENCE-OPTIMISER.md).
+
 The server-side vLLM gauges `vllm:kv_cache_usage_perc`, `vllm:num_requests_waiting` and `vllm:num_requests_running`
 describe a deployment, not a request. They belong on deployment dashboards and in autoscaling, not in the gateway's
 per-request analytics. vLLM's old names `vllm:time_per_output_token_seconds` and

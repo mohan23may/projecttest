@@ -79,6 +79,18 @@ The API refuses to start (`api/app/security.py`) when:
 | Audit | `auth.sign_in` (first request of a Keycloak session; the session id is stored only as a hash, with client, `acr`, `amr`, identity provider), `auth.sign_out`, and every operator action | |
 | Tokens | RS256 only, 2048-bit keys or more, JWKS rotation, issuer, audience, `exp`/`nbf` with leeway, and a maximum lifetime (`OIDC_MAX_TOKEN_LIFETIME`, 1 h) | Never in the browser |
 
+## Inference optimiser endpoints
+
+| Route | Who | Stores |
+|---|---|---|
+| `GET /v1/optimiser/workloads` | any signed-in user | nothing; public facts only |
+| `POST /v1/optimiser/recommend?project_id=` | project_admin and developer (create on inference); viewer and inference_user 403; another organisation's project 404 | nothing |
+| `POST /v1/optimiser/apply?project_id=` | as recommend | a deployment (through the deploy route, same checks) and an `optimiser.apply` audit entry with names and numbers only |
+
+The optimiser takes workload sizes (token counts, rates), never prompts or outputs. Apply recomputes the
+recommendation on the server; engine settings are validated against the pinned vLLM release's choices before they
+reach the chart. Prices come from the BillingAdapter only (null with a reason when unavailable).
+
 ## Database schema: Alembic
 
 - Migrations in `api/migrations` (baseline `0001` = the schema of the models as of phase 5a); `api/alembic.ini` reads

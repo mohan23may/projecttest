@@ -286,9 +286,11 @@ Screenshots of this run are in `docs/screenshots/local-*.png`.
 cd api && pytest
 ```
 
-559 tests pass (10 December 2026). Five are skipped, among them:
+635 tests pass (11 December 2026). Five are skipped, among them:
 - three MLflow live tests, unless `MLFLOW_LIVE_URI` is set;
 - the real-model test in `tests/test_local.py`, unless `LOCAL_MODEL_TEST=1` is set and torch is installed.
+
+Inference optimiser tests are in `tests/test_optimiser.py` (40: facts provenance, KV-cache formula, sizing goldens, presets, recipes, routes, roles, tenant isolation); `perf/tests` has 26 (`python -m pytest -q perf/tests` from the repository root).
 
 Phase 5a tests are in `tests/test_ledger.py`. Runtime tests are in `tests/test_runtimes.py`, and local-mode tests in
 `tests/test_local.py`. Phase 5 tests are in
