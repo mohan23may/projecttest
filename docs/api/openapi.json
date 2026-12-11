@@ -261,6 +261,18 @@
             "title": "Nodes",
             "type": "integer"
           },
+          "region": {
+            "anyOf": [
+              {
+                "maxLength": 32,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Region"
+          },
           "term": {
             "default": "on_demand",
             "pattern": "^(on_demand|reserved|committed)$",
@@ -2828,6 +2840,22 @@
           }
         },
         "title": "ProjectPatch",
+        "type": "object"
+      },
+      "ProjectQuotaIn": {
+        "additionalProperties": false,
+        "properties": {
+          "gpu_quota": {
+            "maximum": 100000.0,
+            "minimum": 0.0,
+            "title": "Gpu Quota",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "gpu_quota"
+        ],
+        "title": "ProjectQuotaIn",
         "type": "object"
       },
       "PromoteIn": {
@@ -13371,7 +13399,7 @@
     },
     "/v1/model-versions/{version_id}/approve": {
       "post": {
-        "description": "Needs a passed evaluation while the project's `require_eval_gate` is on.",
+        "description": "Needs `manage`, an approver who is not the version's author, and a passed evaluation while the project's\n`require_eval_gate` is on.",
         "operationId": "approve_v1_model_versions__version_id__approve_post",
         "parameters": [
           {
@@ -14223,6 +14251,7 @@
     },
     "/v1/platform/billing/invoices": {
       "get": {
+        "description": "Invoices from the billing platform. Step-up authentication under single sign-on.",
         "operationId": "my_invoices_v1_platform_billing_invoices_get",
         "parameters": [
           {
@@ -15036,7 +15065,7 @@
     },
     "/v1/platform/contract/accept": {
       "post": {
-        "description": "Records the admin's sign-off of the current terms. Calling it again returns the same sign-off; if the terms\nchanged since, it is refused with 409 and the stored sign-off stays as it was.",
+        "description": "Records the admin's sign-off of the current terms. Calling it again returns the same sign-off; if the terms\nchanged since, it is refused with 409 and the stored sign-off stays as it was. Needs step-up authentication\n(`acr` at ORG_ADMIN_MIN_LOA) with single sign-on.",
         "operationId": "accept_v1_platform_contract_accept_post",
         "parameters": [
           {
@@ -15897,6 +15926,7 @@
         ]
       },
       "post": {
+        "description": "Org admins, with step-up authentication under single sign-on (a reservation commits spend).",
         "operationId": "create_reservation_v1_platform_reservations_post",
         "parameters": [
           {
@@ -16130,7 +16160,7 @@
     },
     "/v1/prices": {
       "get": {
-        "description": "The rate card from the billing platform, as last synced. Contract customers see none (SPEC.md 17.5).",
+        "description": "The rate card from the billing platform, as last synced (prices come only from the BillingAdapter). It follows\nthe billing mode: contract customers see none (SPEC.md 17.5). It follows the role: organisation admins and members\nwho can create billable resources (`create` in some project of their organisation) see it; inference users and\nviewers, who cannot spend, do not (403).",
         "operationId": "prices_v1_prices_get",
         "parameters": [
           {
@@ -16702,6 +16732,67 @@
         "summary": "Get Journeys",
         "tags": [
           "guide"
+        ]
+      }
+    },
+    "/v1/projects/{project_id}/quota": {
+      "patch": {
+        "description": "Change a project's GPU quota (docs/CAPACITY-LEDGER.md). Organisation admins only. The new quota must fit what the\norganisation has unallocated plus the project's current quota, and must not fall below what the project holds now\n(the capacity ledger) or its Kueue queue quota. Recorded with the OrchestrationAdapter and in the audit log.",
+        "operationId": "set_project_quota_v1_projects__project_id__quota_patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Authorization",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProjectQuotaIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Set Project Quota",
+        "tags": [
+          "projects"
         ]
       }
     },
