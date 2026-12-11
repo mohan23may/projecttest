@@ -3,7 +3,7 @@
 GET /v1/platform/contract reads the tenant Order (E1) with the capacity it commits; POST .../accept records the
 organisation admin's sign-off over a SHA-256 of the order's terms, signed with the platform key that signs
 bare-metal acceptance reports (products/baremetal/signing.py); POST .../verify checks that signature against the
-terms as they are now. No prices are returned: amounts stay in the billing views, read through the BillingAdapter.
+terms as they are now, with the key the sign-off names (current or retired) and returns the key history. No prices are returned: amounts stay in the billing views, read through the BillingAdapter.
 Every query filters by the caller's organisation.
 """
 import hashlib
@@ -157,9 +157,18 @@ def verify(user=Depends(current_user), db: Session = Depends(get_db)):
     s = _sign_off(db, org.id, order.id)
     if s is None:
         return {"valid": False, "reason": "not_signed", "signature_valid": False, "terms_match": False}
-    signature_valid = (s.key_id == signing.key_id() and signing.verify(s.payload, s.signature)
+    history = signing.key_history()
+    known = any(k["key_id"] == s.key_id for k in history)
+    signature_valid = (known and signing.verify_with(s.key_id, s.payload, s.signature)
                        and json.loads(s.payload).get("terms_sha256") == s.terms_sha256)
     terms_match = s.terms_sha256 == terms_sha256(terms(db, org, order))
-    reason = None if signature_valid and terms_match else ("signature_invalid" if not signature_valid else "terms_changed")
+    if signature_valid and terms_match:
+        reason = None
+    elif not known:
+        reason = "unknown_key"           # signed with a key that is neither current nor listed as retired
+    else:
+        reason = "signature_invalid" if not signature_valid else "terms_changed"
+    status = next((k["status"] for k in history if k["key_id"] == s.key_id), "unknown")
     return {"valid": signature_valid and terms_match, "reason": reason, "signature_valid": signature_valid,
-            "terms_match": terms_match, "key_id": s.key_id, "signed_at": _iso(s.signed_at)}
+            "terms_match": terms_match, "key_id": s.key_id, "key_status": status, "key_history": history,
+            "signed_at": _iso(s.signed_at)}

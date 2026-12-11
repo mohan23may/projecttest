@@ -72,7 +72,11 @@ BM_ATTESTATION_ADAPTER = os.getenv("BM_ATTESTATION_ADAPTER", "mock")  # mock | t
 BAREMETAL_MOCK_FLEET = os.getenv("BAREMETAL_MOCK_FLEET", "H200:8,H100:8,B200:4")
 # Ed25519 private key (PEM) that signs acceptance and sanitisation reports; created there if missing. Empty: a key made
 # per process (development only: reports signed before a restart no longer verify).
+# Ed25519 signing key for acceptance, sanitisation and contract sign-off (PKCS#8 PEM). Required outside AUTH_MODE=mock
+# (app/security.py); in mock mode a missing key is generated. Retired public keys (for verifying old signatures after a
+# rotation) go in BAREMETAL_SIGNING_PREVIOUS_KEYS_FILE (concatenated SubjectPublicKeyInfo PEM).
 BAREMETAL_SIGNING_KEY_FILE = os.getenv("BAREMETAL_SIGNING_KEY_FILE", "")
+BAREMETAL_SIGNING_PREVIOUS_KEYS_FILE = os.getenv("BAREMETAL_SIGNING_PREVIOUS_KEYS_FILE", "")
 # AI workloads (app/products/workloads, programme document section 8, A2.1 to A2.8).
 SLURM_ADAPTER = os.getenv("SLURM_ADAPTER", "mock")                 # mock | slurmrestd
 SLURM_REST_URL = os.getenv("SLURM_REST_URL", "http://localhost:6820")

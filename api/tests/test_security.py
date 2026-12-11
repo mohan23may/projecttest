@@ -73,11 +73,20 @@ def audit_rows(org, action):
 
 # ------------------------------------------------------------------ startup guard
 
-def test_startup_guard_accepts_development_and_a_complete_oidc_setup():
-    security.startup_guard(security.settings(AUTH_MODE="mock", ENVIRONMENT="dev", DB_CREATE_ALL=True))
+@pytest.fixture()
+def key_file(tmp_path):
+    f = tmp_path / "signing.pem"
+    f.write_text("-----BEGIN PRIVATE KEY-----\n")      # the guard checks presence; the signer reads it at first use
+    return str(f)
+
+
+def test_startup_guard_accepts_development_and_a_complete_oidc_setup(key_file):
+    security.startup_guard(security.settings(AUTH_MODE="mock", ENVIRONMENT="dev", DB_CREATE_ALL=True,
+                                             BAREMETAL_SIGNING_KEY_FILE=""))           # mock: an ephemeral key is fine
     security.startup_guard(security.settings(AUTH_MODE="oidc", ENVIRONMENT="production", OIDC_ISSUER=ISSUER,
                                              OIDC_AUDIENCE=AUDIENCE, OPERATOR_OIDC_ISSUER=OP_ISSUER, OPERATOR_KEY_SET=False,
-                                             CORS_ORIGINS=["https://console.platform.example"], DB_CREATE_ALL=False))
+                                             CORS_ORIGINS=["https://console.platform.example"], DB_CREATE_ALL=False,
+                                             BAREMETAL_SIGNING_KEY_FILE=key_file))
 
 
 @pytest.mark.parametrize("overrides,message", [
@@ -90,11 +99,13 @@ def test_startup_guard_accepts_development_and_a_complete_oidc_setup():
     ({"CORS_ORIGINS": ["*"]}, "CORS_ORIGINS='*' is refused"),
     ({"DB_CREATE_ALL": True}, "DB_CREATE_ALL=1 is for development only"),
     ({"AUTH_MODE": "none"}, "is not one of mock, oidc"),
+    ({"BAREMETAL_SIGNING_KEY_FILE": ""}, "BAREMETAL_SIGNING_KEY_FILE is required outside AUTH_MODE=mock"),
+    ({"BAREMETAL_SIGNING_KEY_FILE": "/nonexistent/signing.pem"}, "does not exist"),
 ])
-def test_startup_guard_refuses(overrides, message):
+def test_startup_guard_refuses(overrides, message, key_file):
     base = dict(AUTH_MODE="oidc", ENVIRONMENT="production", OIDC_ISSUER=ISSUER, OIDC_AUDIENCE=AUDIENCE,
                 OPERATOR_OIDC_ISSUER=OP_ISSUER, OPERATOR_KEY_SET=False, CORS_ORIGINS=["https://console.platform.example"],
-                DB_CREATE_ALL=False)
+                DB_CREATE_ALL=False, BAREMETAL_SIGNING_KEY_FILE=key_file)
     with pytest.raises(security.StartupError, match=message.replace("(", r"\(").replace(")", r"\)").replace("*", r"\*")):
         security.startup_guard(security.settings(**{**base, **overrides}))
 
@@ -322,3 +333,16 @@ def test_discovery_can_be_read_from_an_internal_url(keys):
     lying = auth.JWKSCache(ISSUER, fetch=lambda url: {"issuer": "http://evil.test", "jwks_uri": "x"}, discovery_url="http://x/d")
     with pytest.raises(auth.TokenError):
         auth.decode_token(token, lying, ISSUER, AUDIENCE)
+
+
+def test_signing_key_provisioning_script_never_replaces_a_key(tmp_path):
+    import os
+    import subprocess
+    import sys
+    path = tmp_path / "signing.pem"
+    run = lambda: subprocess.run([sys.executable, "scripts/make_signing_key.py", str(path)], capture_output=True, text=True,
+                                 cwd=str(__import__("pathlib").Path(__file__).resolve().parent.parent), check=True).stdout
+    first, second = run(), run()
+    assert first.startswith("signing key created: ed25519:") and second.startswith("signing key kept: ")
+    assert first.split(": ")[1] == second.split(": ")[1]
+    assert oct(os.stat(path).st_mode & 0o777) == "0o600" and "PRIVATE KEY" not in first + second

@@ -103,3 +103,56 @@ def test_contract_carries_no_amounts_under_contract_billing(client):
     assert not [k for k in keys(c) if any(m in k.lower() for m in MONEY)]
     assert client.post("/v1/platform/contract/accept", headers=nw).json()["signed_by"] == "admin@northwind.test"
     assert not [k for k in keys(client.get("/v1/platform/contract", headers=ADMIN).json()) if any(m in k.lower() for m in MONEY)]
+
+
+# ---------------------------------------------------------------- signing key: persistent, rotated, with history
+
+def _rotate(tmp_path, monkeypatch):
+    """Retire the current key: its public half goes to the previous-keys file, a new private key becomes current."""
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+    from app import config
+    from app.products.baremetal import signing
+    old_pem = signing.public_pem()
+    (tmp_path / "previous.pem").write_text(old_pem)
+    new = Ed25519PrivateKey.generate()
+    (tmp_path / "current.pem").write_bytes(new.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
+                                                             serialization.NoEncryption()))
+    monkeypatch.setattr(config, "BAREMETAL_SIGNING_KEY_FILE", str(tmp_path / "current.pem"))
+    monkeypatch.setattr(config, "BAREMETAL_SIGNING_PREVIOUS_KEYS_FILE", str(tmp_path / "previous.pem"))
+    monkeypatch.setattr(signing, "_key", None)
+
+
+def test_signatures_survive_a_key_rotation_and_verify_returns_the_key_history(client, tmp_path, monkeypatch):
+    from app.products.baremetal import signing
+    s = client.post("/v1/platform/contract/accept", headers=ADMIN).json()
+    old_kid = s["key_id"]
+    _rotate(tmp_path, monkeypatch)
+    assert signing.key_id() != old_kid
+    v = client.post("/v1/platform/contract/verify", headers=ADMIN).json()
+    assert v["valid"] is True and v["key_id"] == old_kid and v["key_status"] == "retired"
+    assert v["key_history"] == [{"key_id": signing.key_id(), "status": "current"}, {"key_id": old_kid, "status": "retired"}]
+    key = client.get("/v1/bare-metal/signing-key", headers=ADMIN).json()
+    assert key["key_id"] == signing.key_id() and key["key_history"] == v["key_history"]
+
+
+def test_a_signature_from_an_unlisted_key_is_reported_as_unknown(client, tmp_path, monkeypatch):
+    from app import config
+    from app.products.baremetal import signing
+    client.post("/v1/platform/contract/accept", headers=ADMIN)
+    _rotate(tmp_path, monkeypatch)
+    monkeypatch.setattr(config, "BAREMETAL_SIGNING_PREVIOUS_KEYS_FILE", "")         # the old key was not published
+    v = client.post("/v1/platform/contract/verify", headers=ADMIN).json()
+    assert v["valid"] is False and v["reason"] == "unknown_key" and v["key_status"] == "unknown"
+    assert v["key_history"] == [{"key_id": signing.key_id(), "status": "current"}]
+
+
+def test_no_ephemeral_signing_key_outside_mock_mode(monkeypatch):
+    import pytest
+    from app import config
+    from app.products.baremetal import signing
+    monkeypatch.setattr(config, "AUTH_MODE", "oidc")
+    monkeypatch.setattr(config, "BAREMETAL_SIGNING_KEY_FILE", "")
+    monkeypatch.setattr(signing, "_key", None)
+    with pytest.raises(signing.SigningKeyMissing):
+        signing.sign({"x": 1})

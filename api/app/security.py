@@ -2,11 +2,13 @@
 
 - `startup_guard` refuses to start a misconfigured API: development sign-in (AUTH_MODE=mock) in staging or production,
   the shared operator key outside mock mode, OIDC without an issuer and audience, a wildcard CORS origin outside mock
-  mode, and create_all outside development.
+  mode, create_all outside development, and no persistent signing key file (BAREMETAL_SIGNING_KEY_FILE) outside mock
+  mode (an ephemeral key would invalidate every stored acceptance report and contract sign-off at restart).
 - `SecurityHeaders` adds HSTS, X-Content-Type-Options, Referrer-Policy, X-Frame-Options, a CSP that denies
   everything (the API returns data, not pages; frame-ancestors 'none'), Permissions-Policy and Cache-Control: no-store
   on /v1 responses. The interactive API docs (/docs, /redoc) get the CSP they need to load.
 """
+import os
 from types import SimpleNamespace
 
 PRODUCTION_LIKE = {"staging", "production", "prod"}
@@ -53,6 +55,14 @@ def startup_guard(cfg) -> None:
             problems.append("CORS_ORIGINS='*' is refused outside AUTH_MODE=mock; list the console origin(s)")
         if getattr(cfg, "DB_CREATE_ALL", False):
             problems.append("DB_CREATE_ALL=1 is for development only; run the Alembic migrations (api/migrations)")
+        key_file = getattr(cfg, "BAREMETAL_SIGNING_KEY_FILE", "")
+        if not key_file:
+            problems.append("BAREMETAL_SIGNING_KEY_FILE is required outside AUTH_MODE=mock (the Ed25519 key that signs "
+                            "acceptance reports and contract sign-offs; without it a new key at every start would "
+                            "invalidate stored signatures)")
+        elif not os.path.isfile(key_file):
+            problems.append(f"BAREMETAL_SIGNING_KEY_FILE={key_file!r} does not exist; provision the key file (it is "
+                            "never generated outside AUTH_MODE=mock)")
     if problems:
         raise StartupError("refusing to start: " + "; ".join(problems))
 

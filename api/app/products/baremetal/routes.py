@@ -79,7 +79,8 @@ class ReimageIn(HostActionIn):
 @customer.get("/signing-key")
 def signing_key(user=Depends(current_user)):
     """Public key that signs acceptance and sanitisation reports (B.5, B.6)."""
-    return {"algorithm": "Ed25519", "key_id": signing.key_id(), "public_key_pem": signing.public_pem()}
+    return {"algorithm": "Ed25519", "key_id": signing.key_id(), "public_key_pem": signing.public_pem(),
+            "key_history": signing.key_history()}
 
 
 @customer.get("/images")
@@ -161,8 +162,8 @@ def verify_acceptance(report_id: str, project_id: str, user=Depends(current_user
     r = _report(db, user, project, report_id)
     if r.signature is None:
         return {"valid": False, "reason": "not_signed_yet", "status": r.status}
-    return {"valid": r.key_id == signing.key_id() and signing.verify(r.payload, r.signature), "key_id": r.key_id,
-            "accepted_at": _iso(r.accepted_at)}
+    return {"valid": signing.verify_with(r.key_id, r.payload, r.signature), "key_id": r.key_id,
+            "accepted_at": _iso(r.accepted_at), "key_history": signing.key_history()}
 
 
 def _sanitisation(db: Session, user: core.User, project: core.Project, report_id: str) -> SanitisationReport:
@@ -186,7 +187,8 @@ def sanitisation_report(report_id: str, project_id: str, user=Depends(current_us
 def verify_sanitisation(report_id: str, project_id: str, user=Depends(current_user), db: Session = Depends(get_db)):
     project = perm.require(db, user, project_id, "read", SERVICE)
     r = _sanitisation(db, user, project, report_id)
-    return {"valid": r.key_id == signing.key_id() and signing.verify(r.payload, r.signature), "key_id": r.key_id}
+    return {"valid": signing.verify_with(r.key_id, r.payload, r.signature), "key_id": r.key_id,
+            "key_history": signing.key_history()}
 
 
 @customer.get("/{allocation_id}")
