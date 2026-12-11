@@ -32,6 +32,7 @@ function ContractView() {
   const order = d?.order;
   const signed = d?.sign_off;
   const byType = Object.entries(d?.committed.by_gpu_type ?? {});
+  const inUse = new Map((d?.in_use.projects ?? []).map((p) => [p.project_id, p]));
   const pools = poolRows(d);
 
   return (
@@ -55,8 +56,17 @@ function ContractView() {
           </span>}
           {signed && <span data-testid="contract-verify"><Button variant="secondary" onClick={verify} disabled={act.busy}>Verify signature</Button></span>}
           {signed && verified && <span data-testid="contract-verified" className={`text-sm font-medium ${verified.valid ? "text-emerald-700" : "text-bad"}`}>
-            {verified.valid ? "Signature valid" : verified.reason === "terms_changed" ? "Terms changed since signing" : "Signature not valid"}</span>}
+            {verified.valid ? "Signature valid" : verified.reason === "terms_changed" ? "Terms changed since signing"
+              : verified.reason === "unknown_key" ? "Signed with a key the platform does not list" : "Signature not valid"}</span>}
+          {signed && verified?.key_status && <span data-testid="contract-key-status" className="text-sm text-muted">
+            Key {verified.key_status === "current" ? "current" : verified.key_status === "retired" ? "retired (rotated since signing)" : "unknown"}</span>}
         </div>
+        {signed && verified?.key_history && verified.key_history.length > 0 &&
+          <div data-testid="contract-key-history" className="-mt-4 mb-6 rounded-lg border border-line bg-white px-4 py-2 text-xs text-muted">
+            <span className="font-medium text-ink">Signing keys</span>{" "}
+            {verified.key_history.map((k) => <span key={k.key_id} className="mr-3 inline-block">
+              <code className={k.key_id === verified.key_id ? "text-ink" : undefined}>{k.key_id}</code> {k.status}{k.key_id === verified.key_id ? " · signed this" : ""}</span>)}
+          </div>}
 
         <div className="mb-6 grid gap-4 [grid-template-columns:repeat(auto-fit,minmax(170px,1fr))]">
           <div data-testid="contract-tile-committed"><StatTile label="Committed GPUs" value={d.committed.gpus}
@@ -65,7 +75,7 @@ function ContractView() {
           <div data-testid="contract-tile-allocated"><StatTile label="Allocated to projects" value={d.allocated_to_projects.gpus}
             note={`${d.allocated_to_projects.projects.length} projects`} /></div>
           <div data-testid="contract-tile-unallocated"><StatTile label="Unallocated" value={d.unallocated} note="For new projects" tone={d.unallocated < 0 ? "bad" : undefined} /></div>
-          <div data-testid="contract-tile-inuse"><StatTile label="In use" value={d.in_use.gpus} note="Running now" /></div>
+          <div data-testid="contract-tile-inuse"><StatTile label="In use" value={d.in_use.gpus} note="Running now" info="Per project, the larger of its clusters and its workloads, plus instances, enclaves and bare metal (one capacity ledger)." /></div>
         </div>
 
         <div className="grid gap-6 xl:grid-cols-2">
@@ -83,8 +93,19 @@ function ContractView() {
               { label: "Project", render: (p) => p.name },
               { label: "GPU quota", render: (p) => p.gpu_quota, align: "right" },
               { label: "Held now", render: (p) => p.held, align: "right" },
+              { label: "In use", render: (p) => inUse.get(p.id)?.in_use ?? 0, align: "right" },
             ]} /></div>
           </Section>
+          {(d.in_use.projects?.length ?? 0) > 0 && <Section title="In use by project">
+            <div data-testid="contract-inuse-projects" className="[&_td]:whitespace-nowrap"><Table rows={d.in_use.projects!.map((p) => ({ ...p, id: p.project_id }))} caption="In use by project" columns={[
+              { label: "Project", render: (p) => p.name },
+              { label: "Clusters", render: (p) => p.cluster_gpus, align: "right" },
+              { label: "Workloads", render: (p) => p.workload_gpus, align: "right" },
+              { label: "Direct", render: (p) => p.direct_gpus, align: "right" },
+              { label: "In use", render: (p) => <span className="font-medium">{p.in_use}</span>, align: "right" },
+            ]} /></div>
+            <p className="mt-2 text-xs text-muted">In use = the larger of clusters and workloads (workloads run on the clusters), plus instances, enclaves and bare metal.</p>
+          </Section>}
         </div>
 
         <Disclosure testId="contract-terms" summary="Terms of the order">

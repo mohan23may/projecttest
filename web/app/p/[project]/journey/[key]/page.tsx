@@ -134,10 +134,10 @@ function KeyForm({ action }: { action: string }) {
   const [name, setName] = useState("");
   const [secret, setSecret] = useState<string | null>(null);
   const [err, setErr] = useState<unknown>(null);
-  if (!can(["inference", "serverless"], "create")) return <p className="text-sm text-muted">Your role cannot create keys. Ask a project admin.</p>;
+  if (!can(["inference", "serverless"], "use")) return <p className="text-sm text-muted">Your role cannot create keys. Ask a project admin.</p>;
   const create = async () => {
     try {
-      const k = await api<ApiKey & { secret: string }>(`/v1/api-keys${qs({ project_id: project.id })}`, { method: "POST", body: JSON.stringify({ name }) });
+      const k = await api<ApiKey & { secret: string }>(`/v1/api-keys${qs({ project_id: project.id })}`, { method: "POST", body: JSON.stringify({ name, scopes: ["inference"] }) });
       setSecret(k.secret); setErr(null); loadJourneys(project.id, can, true);
     } catch (e) { setErr(e); }
   };

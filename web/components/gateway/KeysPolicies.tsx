@@ -44,7 +44,8 @@ export default function KeysPolicies() {
   // The assistant's drafts (docs/ASSISTANT.md) open the key or project-policy sheet filled in; their buttons commit.
   const keyDraft = useDraft("api-key", () => setCreating(true));
   const policyDraft = useDraft("policy", () => setEditing({ key: null }));
-  const canCreate = can(["inference", "serverless"], "create");
+  // An `inference` key calls models and needs only `use` (routers/api_keys.py SCOPE_ACTION): inference users create their own.
+  const canCreate = can(["inference", "serverless"], "use");
   const canManage = can(["inference", "serverless"], "manage");
   const all = keys.data?.items ?? [];
   const active = all.filter((k) => !k.revoked_at);
@@ -130,7 +131,7 @@ function CreateKey({ ad, onClose, onCreated }: { ad: AssistantDraft; onClose: ()
   const [busy, setBusy] = useState(false);
   const create = async () => {
     setBusy(true);
-    try { const k = await api<ApiKey & { secret: string }>(`/v1/api-keys${qs({ project_id: project.id })}`, send("POST", { name }));
+    try { const k = await api<ApiKey & { secret: string }>(`/v1/api-keys${qs({ project_id: project.id })}`, send("POST", { name, scopes: ["inference"] }));
       setSecret(k.secret); setErr(null); onCreated(); } catch (e) { setErr(e); }
     setBusy(false);
   };

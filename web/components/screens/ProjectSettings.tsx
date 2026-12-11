@@ -9,7 +9,7 @@ import { money } from "@/lib/format";
 import { useProject } from "@/lib/project";
 import { useLoad } from "@/lib/useLoad";
 import { useAction } from "@/lib/useAction";
-import { Badge, Button, Card, CopyId, ErrorBox, Field, inputCls, KeyValue, Loading, Section, Table, Toggle } from "@/components/ui";
+import { Badge, Button, Card, CopyId, ErrorBox, Field, inputCls, KeyValue, Loading, NumberInput, Section, Table, Toggle } from "@/components/ui";
 
 const ROLES = ["project_admin", "developer", "inference_user", "viewer"];
 
@@ -49,6 +49,7 @@ export default function ProjectSettings() {
             ]} />
           </Card>
         </Section>
+        {access.is_org_admin && <QuotaEditor />}
         <Section title="Members and roles" description="Groups bound to this project and their role.">
           {!manage ? <p className="text-sm text-muted">Organisation admins and project admins manage members.</p>
             : bindings.loading ? <Loading /> : <div data-testid="settings-members">
@@ -88,5 +89,37 @@ export default function ProjectSettings() {
         </Card>
       </Section>
     </div>
+  );
+}
+
+// PATCH /v1/projects/{id}/quota (organisation admins; docs/CAPACITY-LEDGER.md): at most the organisation's unallocated
+// GPUs plus this project's quota, and not below what the project holds now or its Kueue queue (the API refuses with
+// quota_below_use or quota_below_queue and says how many).
+type QuotaResult = { gpu_quota: number; gpu_quota_free: number; in_use: { cluster_gpus: number; workload_gpus: number; direct_gpus: number; in_use: number } };
+function QuotaEditor() {
+  const { project } = useProject();
+  const org = useLoad(() => api<{ gpu_quota_total: number; gpu_quota_free: number }>("/v1/organisation"), []);
+  const [quota, setQuota] = useState<number | "">(project.gpu_quota);
+  const [saved, setSaved] = useState<QuotaResult | null>(null);
+  const act = useAction(() => undefined);
+  const max = org.data ? org.data.gpu_quota_free + project.gpu_quota : null;
+  const save = () => act.run(async () => {
+    const r = await api<QuotaResult>(`/v1/projects/${project.id}/quota`, send("PATCH", { gpu_quota: quota }));
+    setSaved(r); org.reload();
+  });
+  return (
+    <Section title="GPU quota" description="Organisation admins set how many of the organisation's GPUs this project may hold.">
+      <Card>
+        <form data-testid="settings-quota" className="grid items-end gap-3 sm:grid-cols-[1fr_auto]" onSubmit={(e) => { e.preventDefault(); save(); }}>
+          <Field label="GPU quota" htmlFor="pq-quota" hint={max === null ? undefined : `At most ${max} (the organisation has ${org.data!.gpu_quota_free} unallocated). Not below what the project holds now.`}>
+            <NumberInput id="pq-quota" className={inputCls} value={quota} onChange={setQuota} /></Field>
+          <Button type="submit" disabled={act.busy || quota === "" || quota === (saved?.gpu_quota ?? project.gpu_quota) || (max !== null && quota > max)}>Save quota</Button>
+        </form>
+        <ErrorBox error={act.error} />
+        {saved && <p data-testid="settings-quota-saved" className="mt-2 text-sm text-ink">
+          Quota {saved.gpu_quota} GPUs. In use {saved.in_use.in_use} (clusters {saved.in_use.cluster_gpus}, workloads {saved.in_use.workload_gpus},
+          direct {saved.in_use.direct_gpus}); {saved.gpu_quota_free} GPUs left unallocated.</p>}
+      </Card>
+    </Section>
   );
 }

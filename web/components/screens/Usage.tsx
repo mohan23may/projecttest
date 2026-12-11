@@ -3,7 +3,7 @@
 // BillingAdapter; the console counts nothing, it only adds up the lines it is given. Contract customers see usage
 // without amounts.
 import { useMemo, useState } from "react";
-import { api, download, qs, RateCard, Usage } from "@/lib/api";
+import { api, ApiError, download, qs, RateCard, Usage } from "@/lib/api";
 import { compact, day, money, num, when } from "@/lib/format";
 import { useProject } from "@/lib/project";
 import { useLoad } from "@/lib/useLoad";
@@ -140,6 +140,15 @@ export default function UsagePage() {
               { label: "Amount", render: (l) => l.rating === "pending" ? <span className="text-amber-800">pending</span> : money(l.amount), align: "right" },
             ]} />
           </Panel>
+          {/* The rate card follows the role and the billing mode (routers/usage.py): inference users and viewers get 403,
+              contract customers an empty card. */}
+          {card.error instanceof ApiError && card.error.status === 403 &&
+            <p data-testid="rate-card-hidden" className="mb-5 rounded-lg border border-line bg-white px-4 py-2 text-sm text-muted">
+              The rate card is shown to organisation admins and to members who can create resources.</p>}
+          {card.data && (contract || card.data.prices.length === 0) &&
+            <p data-testid="rate-card-empty" className="mb-5 rounded-lg border border-line bg-white px-4 py-2 text-sm text-muted">
+              {contract || card.data.billing_mode === "contract" ? "Your organisation is on a contract: prices are in the contract schedule, so there is no rate card."
+                : "The billing platform has no prices for your organisation yet."}</p>}
           {!contract && card.data && card.data.prices.length > 0 &&
             <Panel title="Rate card" description={`From the billing platform${card.data.synced_at ? `, synced ${when(card.data.synced_at)}` : ""}. Your organisation’s own prices replace list prices.`} padded={false}>
               <Table rows={card.data.prices} caption="Rate card" columns={[

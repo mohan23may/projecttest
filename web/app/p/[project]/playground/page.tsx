@@ -73,7 +73,7 @@ function KeyBox({ apiKey, setKey }: { apiKey: string; setKey: (k: string) => voi
   const create = async () => {
     setBusy(true);
     try {
-      const k = await api<ApiKey & { secret: string }>(`/v1/api-keys${qs({ project_id: project.id })}`, send("POST", { name: `playground-${new Date().toISOString().slice(0, 10)}` }));
+      const k = await api<ApiKey & { secret: string }>(`/v1/api-keys${qs({ project_id: project.id })}`, send("POST", { name: `playground-${new Date().toISOString().slice(0, 10)}`, scopes: ["inference"] }));
       setKey(k.secret); setErr(null);
     } catch (e) { setErr((e as ApiError).message); }
     setBusy(false);
@@ -93,7 +93,7 @@ function KeyBox({ apiKey, setKey }: { apiKey: string; setKey: (k: string) => voi
         <input id="pg-key" type="password" autoComplete="off" value={draft} onChange={(e) => setDraft(e.target.value)} placeholder="sk-…" className={`${inputCls} mt-0 h-8`} />
         <Button type="submit" disabled={!draft} variant="secondary">Use</Button>
       </form>
-      {can(["inference", "serverless"], "create") && <button type="button" onClick={create} disabled={busy} className="mt-2 text-xs font-medium text-accent hover:underline disabled:opacity-50">
+      {can(["inference", "serverless"], "use") && <button type="button" onClick={create} disabled={busy} className="mt-2 text-xs font-medium text-accent hover:underline disabled:opacity-50">
         {busy ? "Creating…" : "Or create a playground key"}</button>}
       {err && <p className="mt-1 text-xs text-red-700">{err}</p>}
       <p className="mt-2 text-2xs leading-4 text-muted">Kept in this page&apos;s memory only; a reload forgets it.</p>

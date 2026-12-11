@@ -33,7 +33,9 @@ export type BmAcceptance = { id: string; allocation_id: string; status: string; 
   signature: string | null; key_id: string | null };
 export type BmSanitisation = { id: string; host_id: string; allocation_id: string; passed: boolean; created_at: string;
   steps: unknown; measured_boot: unknown; signature: string; key_id: string };
-export type Verify = { valid: boolean; key_id?: string; reason?: string };
+// Signing keys a stored signature may name: the current key first, then retired ones (products/baremetal/signing.py).
+export type SigningKey = { key_id: string; status: "current" | "retired" };
+export type Verify = { valid: boolean; key_id?: string; reason?: string; key_history?: SigningKey[] };
 export type BmTicket = { id: string; allocation_id: string; host_id: string; replacement_host_id: string | null; reason: string;
   status: string; created_at: string; organisation_id?: string };
 export type BmOperatorHost = BmHost & { site: string; rack: string; bmc_address: string; state: string; state_changed_at: string;
@@ -71,9 +73,12 @@ export type Contract = {
   reserved: { gpus: number; pools: { region: string; gpu_type: string; gpus: number }[] };
   allocated_to_projects: { gpus: number; projects: { id: string; name: string; gpu_quota: number; held: number }[] };
   unallocated: number;
-  in_use: { gpus: number; pools: { region: string; gpu_type: string; reserved: number; in_use: number; preemptible: number; held: number }[] };
+  // One capacity ledger (docs/CAPACITY-LEDGER.md): per project max(cluster, workloads) + direct.
+  in_use: { gpus: number; projects?: ProjectInUse[]; pools: { region: string; gpu_type: string; reserved: number; in_use: number; preemptible: number; held: number }[] };
   sign_off: { id: string; signed_by: string; signed_at: string; terms_sha256: string; signature: string; key_id: string } | null };
-export type ContractVerify = { valid: boolean; reason: string | null; signature_valid: boolean; terms_match: boolean; key_id?: string; signed_at?: string };
+export type ProjectInUse = { project_id: string; name: string; cluster_gpus: number; workload_gpus: number; direct_gpus: number; in_use: number };
+export type ContractVerify = { valid: boolean; reason: string | null; signature_valid: boolean; terms_match: boolean; key_id?: string;
+  key_status?: "current" | "retired" | "unknown"; key_history?: SigningKey[]; signed_at?: string };
 export type Order = { id: string; order_ref: string; kind: string; status: string; detail: Record<string, unknown>; created_by: string;
   created_at: string };
 export type Entitlement = { id: string; sku_id: string; region: string; order_id: string; status: string; created_at: string };

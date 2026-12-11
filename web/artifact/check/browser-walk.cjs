@@ -181,6 +181,10 @@ let current = "start";
       await h.settle();
       const v = (await h.f.locator('[data-testid="contract-verified"]').innerText()).trim();
       if (v !== "Signature valid") throw new Error(`verify shows ${v}`);
+      // Key rotation (signing.py): the verify reply names the key's status and the key history.
+      const ks = (await h.f.locator('[data-testid="contract-key-status"]').innerText()).trim();
+      if (ks !== "Key current") throw new Error(`key status ${ks}`);
+      if (!/current · signed this/.test(await h.f.locator('[data-testid="contract-key-history"]').innerText())) throw new Error("key history not shown");
       const dev = await h.f.evaluate(async () => (await fetch("https://api.cloud.example/v1/platform/contract",
         { headers: { authorization: "Bearer dev:dev@harbourbank.test" } })).status);
       if (dev !== 403) throw new Error(`a developer gets ${dev}`);
@@ -962,6 +966,94 @@ let current = "start";
       await h.expect("Guardrails or routing rules are set for this project.");
       await h.go(`/p/${pid}`);
       await h.expect("What do you want to do?");
+    });
+
+    // Architecture fixes (docs/CAPACITY-LEDGER.md, docs/IDENTITY-AND-ROLES.md): the project quota editor, approval by a
+    // second project admin, the contract's in-use breakdown and key history, no B200 bare-metal pool, and an inference
+    // user's own inference key and hidden rate card. These sign in as other users, so they run last.
+    const apiAs = (email, method, url, body) => frame.evaluate(async ([e, m, u, b]) => {
+      const r = await fetch("https://api.cloud.example" + u, { method: m, headers: { authorization: `Bearer dev:${e}`, ...(b ? { "content-type": "application/json" } : {}) },
+        body: b ? JSON.stringify(b) : undefined });
+      return { status: r.status, body: r.status === 204 ? null : await r.json() };
+    }, [email, method, url, body]);
+
+    await step(h, host, "iframe: project GPU quota editor (organisation admin)", async () => {
+      await h.go(`/p/${pid}/settings?tab=project`);
+      await frame.getByTestId("settings-quota").waitFor({ timeout: 10000 }).catch(() => { throw new Error("no quota editor for an organisation admin"); });
+      const before = (await apiGet(h, `/v1/projects/${pid}`)).gpu_quota;
+      await frame.locator("#pq-quota").fill("0");
+      await h.click("button", "Save quota");
+      await h.expect(/quota_below_use/, "refused below what the project holds");
+      const free = (await apiGet(h, "/v1/organisation")).gpu_quota_free;
+      let note = `refused 0 (holds GPUs), ${free} unallocated`;
+      if (free > 0) {
+        await frame.locator("#pq-quota").fill(String(before + 1));
+        await h.click("button", "Save quota");
+        await frame.getByTestId("settings-quota-saved").waitFor({ timeout: 10000 });
+        await frame.locator("#pq-quota").fill(String(before));
+        await h.click("button", "Save quota");
+        note += `, raised to ${before + 1} and back`;
+      }
+      if ((await apiGet(h, `/v1/projects/${pid}`)).gpu_quota !== before) throw new Error("quota not restored");
+      return note;
+    });
+
+    await step(h, host, "iframe: model approval needs a second project admin", async () => {
+      const m = await apiAs(ADMIN, "POST", `/v1/models?project_id=${pid}`, { name: "walk-duties", base_model: "meta-llama/Llama-3.1-8B-Instruct" });
+      const v = await apiAs(ADMIN, "POST", `/v1/models/${m.body.id}/versions?project_id=${pid}`, { artifact_uri: "s3://walk/duties" });
+      if (v.status !== 201) throw new Error(`version: ${v.status}`);
+      await h.go(`/p/${pid}/registry?tab=models`);
+      await frame.getByRole("button", { name: "walk-duties", exact: true }).click();
+      await h.settle();
+      await frame.getByTestId("version-own").waitFor({ timeout: 10000 }).catch(() => { throw new Error("the author is not told a second admin approves"); });
+      if (await frame.locator('[data-testid="version-actions-1"] [data-testid="version-approve"]').count()) throw new Error("Approve offered to the author");
+      const self = await apiAs(ADMIN, "POST", `/v1/model-versions/${v.body.id}/approve?project_id=${pid}`);
+      if (self.status !== 403 || self.body.error.code !== "separation_of_duties") throw new Error(`self-approval: ${self.status}`);
+      const dev = await apiAs("dev@harbourbank.test", "POST", `/v1/model-versions/${v.body.id}/approve?project_id=${pid}`);
+      if (dev.status !== 403) throw new Error(`developer approval: ${dev.status}`);
+      await frame.locator('[data-testid="version-actions-1"] [data-testid="version-reject"] button').click();
+      await h.settle();
+      return "author sees no Approve; self-approval separation_of_duties; developer 403; rejected";
+    });
+
+    await step(h, host, "iframe: contract in use by project and signing keys", async () => {
+      await h.go(`/p/${pid}/capacity?tab=contract`);
+      await frame.getByTestId("contract-inuse-projects").waitFor({ timeout: 10000 }).catch(() => { throw new Error("no in-use breakdown by project"); });
+      const rows = await frame.getByTestId("contract-inuse-projects").locator("tbody tr").count();
+      let keys = "unsigned";
+      if (await frame.getByTestId("contract-verify").count()) {
+        await frame.getByTestId("contract-verify").locator("button").click();
+        await frame.getByTestId("contract-key-status").waitFor({ timeout: 10000 });
+        await frame.getByTestId("contract-key-history").waitFor();
+        keys = (await frame.getByTestId("contract-key-status").innerText()).trim();
+      }
+      return `${rows} project(s) in use; ${keys}`;
+    });
+
+    await step(h, host, "iframe: bare metal B200 has no pool", async () => {
+      // risk-models holds its H200 server, a cluster and a notebook (16.5 of 20 GPUs); release the server first so one more
+      // 8-GPU node fits the project quota and the order reaches the pool check (this browser session's state only).
+      const risk = await projectId(h, "risk-models");
+      const bm = (await apiGet(h, `/v1/bare-metal?project_id=${risk}`)).items.find((a) => a.name === "risk-train" && a.status !== "released");
+      if (bm) await apiAs(ADMIN, "DELETE", `/v1/bare-metal/${bm.id}?project_id=${risk}`);
+      const r = await apiAs(ADMIN, "POST", `/v1/bare-metal?project_id=${risk}`, { name: "b200-try", gpu_type: "B200", nodes: 1 });
+      if (r.status !== 409 || r.body.error.code !== "capacity_unavailable") throw new Error(`B200 order: ${r.status} ${JSON.stringify(r.body).slice(0, 200)}`);
+      return "409 capacity_unavailable";
+    });
+
+    await step(h, host, "iframe: inference user creates an inference key, no rate card", async () => {
+      await signIn(h, "app@harbourbank.test");
+      await h.go(`/p/${pid}/gateway?tab=keys`);
+      await h.click("button", "Create API key", 0);
+      await frame.locator("#kname").fill("app-own-key");
+      await h.click("button", "Create key");
+      await h.expect("Copy your API key");
+      const keys = await apiAs("app@harbourbank.test", "GET", `/v1/api-keys?project_id=${pid}`);
+      if (!keys.body.items.some((k) => k.name === "app-own-key" && k.scopes.join() === "inference")) throw new Error("key not created with the inference scope");
+      await h.go(`/p/${pid}/usage`);
+      await frame.getByTestId("rate-card-hidden").waitFor({ timeout: 10000 }).catch(() => { throw new Error("no note that the rate card is hidden"); });
+      await signIn(h, ADMIN);
+      return "inference key created; rate card hidden (403)";
     });
   }
 

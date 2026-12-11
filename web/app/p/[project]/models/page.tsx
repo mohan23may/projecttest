@@ -5,10 +5,15 @@ import { api, Evaluation, Model, Page, qs, Version } from "@/lib/api";
 import { when } from "@/lib/format";
 import { useProject } from "@/lib/project";
 import { useLoad } from "@/lib/useLoad";
+import { useUser } from "@/lib/useUser";
 import { Badge, Button, ErrorBox, Loading, PageHeader, Table } from "@/components/ui";
 
 export default function Models() {
   const { project, can } = useProject();
+  const me = useUser();
+  // Approve and reject are decisions: `manage` (project and organisation admins), and never by the version's author
+  // (separation of duties, routers/models.py). Archive and evaluate need `create`.
+  const decide = can("models", "manage");
   const [open, setOpen] = useState<string | null>(null);
   const [opened, setOpened] = useState(false);
   const [err, setErr] = useState<unknown>(null);
@@ -62,12 +67,17 @@ export default function Models() {
             { label: "Evaluation", render: (v) => { const e = lastEval(v.id); return e ? <><Badge value={e.status} />
               {e.gate_passed !== null && <span className="ml-1 text-xs">{e.gate_passed ? "gate passed" : "gate failed"}</span>}
               <Link className="ml-1 text-xs font-medium text-accent hover:underline" href={`/p/${project.id}/evaluations`}>scores</Link></> : "–"; } },
-            { label: "", render: (v) => can("models", "create") && (
-              <div className="flex gap-2">
-                {v.stage === "candidate" && <Button variant="secondary" onClick={() => evaluate(v.id)}>Evaluate</Button>}
-                {v.stage === "candidate" && <Button variant="secondary" onClick={() => stage(v.id, "approve")}>Approve</Button>}
-                {["candidate", "approved"].includes(v.stage) && <Button variant="secondary" onClick={() => stage(v.id, "reject")}>Reject</Button>}
-                {["approved", "rejected", "candidate"].includes(v.stage) && <Button variant="secondary" onClick={() => stage(v.id, "archive")}>Archive</Button>}
+            { label: "", render: (v) => (can("models", "create") || decide) && (
+              <div className="flex flex-wrap items-center gap-2" data-testid={`version-actions-${v.version}`}>
+                {can("models", "create") && v.stage === "candidate" && <Button variant="secondary" onClick={() => evaluate(v.id)}>Evaluate</Button>}
+                {decide && v.created_by !== me && v.stage === "candidate" &&
+                  <span data-testid="version-approve"><Button variant="secondary" onClick={() => stage(v.id, "approve")}>Approve</Button></span>}
+                {decide && ["candidate", "approved"].includes(v.stage) &&
+                  <span data-testid="version-reject"><Button variant="secondary" onClick={() => stage(v.id, "reject")}>Reject</Button></span>}
+                {can("models", "create") && ["approved", "rejected", "candidate"].includes(v.stage) &&
+                  <Button variant="secondary" onClick={() => stage(v.id, "archive")}>Archive</Button>}
+                {decide && v.created_by === me && v.stage === "candidate" &&
+                  <span className="text-xs text-muted" data-testid="version-own">You registered this version: another project admin approves it.</span>}
               </div>) },
           ]} />
         </section>

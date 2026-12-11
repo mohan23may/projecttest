@@ -71,11 +71,20 @@ function headers(extra?: HeadersInit): HeadersInit {
   return { ...(user ? { Authorization: `Bearer dev:${user}` } : {}), ...(extra ?? {}) };
 }
 
-// oidc: an expired session sends the browser through the sign-in again, back to the same page.
-function reauthenticate(res: Response) {
-  if (AUTH_MODE === "oidc" && res.status === 401 && typeof window !== "undefined") {
-    window.location.assign(`${SIGN_IN_URL}?rd=${encodeURIComponent(window.location.pathname + window.location.search)}`);
-  }
+// oidc: an expired session sends the browser through the sign-in again, back to the same page. A 401
+// `step_up_required` (contract accept, reservations, invoices: the API wants a stronger sign-in, RFC 9470) signs in
+// again with the `acr_values` the API named, so Keycloak asks for the second factor. oauth2-proxy forwards
+// `acr_values` from /oauth2/start to Keycloak only when its provider lists it under `loginURLParameters` with an
+// `allow` rule (oauth2-proxy v7.15.6 pkg/apis/options/login_url_parameters.go, providers.go:115-116). Mock mode has
+// no step-up.
+export function stepUpUrl(acrValues: string, here: string): string {
+  return `${SIGN_IN_URL}?${new URLSearchParams({ rd: here, acr_values: acrValues }).toString()}`;
+}
+function reauthenticate(res: Response, code: string, acrValues: string | undefined) {
+  if (AUTH_MODE !== "oidc" || res.status !== 401 || typeof window === "undefined") return;
+  const here = window.location.pathname + window.location.search;
+  if (code === "step_up_required" && acrValues) window.location.assign(stepUpUrl(acrValues, here));
+  else window.location.assign(`${SIGN_IN_URL}?rd=${encodeURIComponent(here)}`);
 }
 
 export async function api<T>(path: string, init?: RequestInit): Promise<T> {
@@ -84,14 +93,15 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
     headers: headers({ ...(init?.body ? { "Content-Type": "application/json" } : {}), ...(init?.headers ?? {}) }),
   });
   if (!res.ok) {
-    if (path !== "/v1/me") reauthenticate(res);
-    let code = "error", message = res.statusText, errors;
+    let code = "error", message = res.statusText, errors, acrValues: string | undefined;
     try {
       const body = await res.json();
       code = body.error?.code ?? code;
       errors = body.error?.errors;
+      acrValues = body.error?.acr_values;
       message = body.error?.message ?? (typeof body.detail === "string" ? body.detail : JSON.stringify(body.detail ?? body));
     } catch { /* not JSON */ }
+    if (path !== "/v1/me") reauthenticate(res, code, acrValues);
     throw new ApiError(res.status, code, message, errors);
   }
   const method = (init?.method ?? "GET").toUpperCase();

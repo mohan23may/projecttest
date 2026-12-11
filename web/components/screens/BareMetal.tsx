@@ -165,7 +165,9 @@ function AllocationDetail({ id, images, onChange, onClose }: { id: string; image
             <h3 className="text-sm font-semibold">{report.kind === "acceptance" ? "Acceptance report" : "Sanitisation report"}</h3>
             <div className="flex items-center gap-2">
               {report.verify && <span className={`text-sm font-medium ${report.verify.valid ? "text-emerald-800" : "text-red-800"}`}>
-                {report.verify.valid ? `Signature valid (${report.verify.key_id})` : `Not valid${report.verify.reason ? `: ${report.verify.reason}` : ""}`}</span>}
+                {report.verify.valid ? `Signature valid (${report.verify.key_id})` : `Not valid${report.verify.reason ? `: ${report.verify.reason}` : ""}`}
+                {(() => { const k = report.verify?.key_history?.find((x) => x.key_id === report.verify?.key_id);
+                  return k ? <span data-testid="bm-key-status" className="ml-1 font-normal text-muted">· key {k.status}</span> : null; })()}</span>}
               <Button onClick={verify} disabled={act.busy}>Verify signature</Button>
             </div>
           </div>
