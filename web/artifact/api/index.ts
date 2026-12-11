@@ -18,6 +18,7 @@ import * as Fleet from "./fleet";
 import * as Gateway from "./gateway";
 import * as Guide from "./guide";
 import * as Inference from "./inference";
+import * as Optimiser from "./optimiser";
 import * as Platform from "./platform";
 import * as Workloads from "./workloads";
 
@@ -50,6 +51,7 @@ const PRODUCTS: [string, Product][] = [
   ["gateway", { register: Gateway.register, reconcile: Gateway.reconcile }],
   ["guide", { register: Guide.register }],
   ["inference", { register: (R) => { Inference.registerDataplane(R); Inference.registerControl(R); Inference.registerInternal(R); }, init: Inference.init }],
+  ["optimiser", { register: Optimiser.register }],
   ["platform", { register: (R) => { Platform.register(R); Platform.registerInternal(R); }, init: Platform.init, reconcile: Platform.reconcile }],
   ["workloads", { register: Workloads.register, init: Workloads.init, reconcile: Workloads.reconcile }],
 ];

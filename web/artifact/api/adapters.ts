@@ -43,12 +43,13 @@ export function engineCount(labels: [string, string, string], nIn: number, cache
 }
 
 export const PREFIX_BLOCK = 4;
-export function engineRun(deployment: string, labels: [string, string, string], tokens: string[], nOut: number, cache = true): number {
+export function engineRun(deployment: string, labels: [string, string, string], tokens: string[], nOut: number, cache = true,
+  salt: string | null = null): number {
   let cached = 0;
   if (cache && tokens.length) {
     const store = (serving().prefix_cache[deployment] ??= new Set());
     let hits = true;
-    let acc = "";
+    let acc = salt ? "salt:" + salt + "\x1e" : "";       // a cache_salt goes into the first block's hash
     for (let end = PREFIX_BLOCK; end <= tokens.length; end += PREFIX_BLOCK) {
       acc += tokens.slice(end - PREFIX_BLOCK, end).join("\x1f") + "\x1e";
       const digest = sha256(acc);

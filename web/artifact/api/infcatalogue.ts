@@ -21,6 +21,31 @@ export const CATALOGUE_PROVENANCE: Record<string, { licence_id: string; source_r
   "bge-reranker-v2-m3": { licence_id: "Apache-2.0", source_repo: "BAAI/bge-reranker-v2-m3", card: { parameters: "568M", task: "rerank" } },
 };
 
+// Per-model vLLM v0.35.0 serving defaults (products/inference/catalogue.py SERVING_DEFAULTS): tool-call parser,
+// reasoning parser and image input.
+export const SERVING_DEFAULTS: Record<string, { tool_parser: string; reasoning_parser: string | null; vision: boolean }> = {
+  "llama-3.1-8b-instruct": { tool_parser: "llama3_json", reasoning_parser: null, vision: false },
+  "llama-3.3-70b-instruct": { tool_parser: "llama3_json", reasoning_parser: null, vision: false },
+  "qwen2.5-0.5b-instruct": { tool_parser: "hermes", reasoning_parser: null, vision: false },
+  "qwen2.5-1.5b-instruct": { tool_parser: "hermes", reasoning_parser: null, vision: false },
+  "qwen2.5-7b-instruct": { tool_parser: "hermes", reasoning_parser: null, vision: false },
+  "mistral-7b-instruct-v0.3": { tool_parser: "mistral", reasoning_parser: null, vision: false },
+  "gpt-oss-20b": { tool_parser: "openai", reasoning_parser: "openai_gptoss", vision: false },
+  "qwen2.5-vl-7b-instruct": { tool_parser: "hermes", reasoning_parser: null, vision: true },
+  "openai/gpt-oss-20b": { tool_parser: "openai", reasoning_parser: "openai_gptoss", vision: false },
+  "openai/gpt-oss-120b": { tool_parser: "openai", reasoning_parser: "openai_gptoss", vision: false },
+  "nvidia/nemotron-3-super-120b-a12b": { tool_parser: "qwen3_coder", reasoning_parser: "nemotron_v3", vision: false },
+};
+
+export function servingDefaults(model: string) {
+  if (model in SERVING_DEFAULTS) return SERVING_DEFAULTS[model];
+  const low = (model || "").toLowerCase();
+  for (const [name, p] of Object.entries(CATALOGUE_PROVENANCE))
+    if (name in SERVING_DEFAULTS && low.includes(p.source_repo.toLowerCase())) return SERVING_DEFAULTS[name];
+  for (const nid of ["openai/gpt-oss-120b", "openai/gpt-oss-20b", "nvidia/nemotron-3-super-120b-a12b"]) if (low.includes(nid)) return SERVING_DEFAULTS[nid];
+  return null;
+}
+
 export const SERVERLESS: Record<string, Row> = {
   "llama-3.1-8b-instruct": { type: "chat", rpm: 600, tpm: 200_000, pool_tpm: 2_000_000, price_input: 0.10, price_output: 0.20 },
   "llama-3.3-70b-instruct": { type: "chat", rpm: 300, tpm: 100_000, pool_tpm: 1_000_000, price_input: 0.60, price_output: 0.80 },
@@ -58,6 +83,7 @@ export function publishedServerless(): Record<string, Row> {
   for (const [name, s] of Object.entries(SERVERLESS)) {
     if (!approvedLicence(CATALOGUE_PROVENANCE[name].licence_id)) continue;
     out[name] = { type: s.type, rpm: s.rpm, tpm: s.tpm, pool_tpm: s.pool_tpm, price_output: s.price_output, dimensions: s.dimensions ?? 1024 };
+    if (name in SERVING_DEFAULTS) Object.assign(out[name], SERVING_DEFAULTS[name]);
   }
   return out;
 }

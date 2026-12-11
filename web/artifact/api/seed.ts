@@ -37,7 +37,7 @@ const SERVICES: [string, string, string, string, string][] = [
   ["retrieval", "Data and retrieval", "AI workloads", "ai_workloads", "console_built"],
 ];
 
-const CATALOGUE: [string, string, string, string][] = [
+export const LIBRARY_CATALOGUE: [string, string, string, string][] = [
   ["llama-3.1-8b-instruct", "meta-llama/Llama-3.1-8B-Instruct", "Llama 3.1 Community License", "General chat, 8B parameters"],
   ["llama-3.3-70b-instruct", "meta-llama/Llama-3.3-70B-Instruct", "Llama 3.3 Community License", "General chat, 70B parameters"],
   ["qwen2.5-0.5b-instruct", "Qwen/Qwen2.5-0.5B-Instruct", "Apache-2.0", "Small chat model, 0.5B parameters: fine-tunes on a laptop CPU"],
@@ -53,7 +53,7 @@ const HARBOUR_SERVICES = ["k8s", "slurm", "gpu_instances", "jobs", "models", "in
 export function seedBase(orgQuota = 32) {
   for (const [key, name, layer, pkg, screens] of SERVICES)
     if (!find("services", (s) => s.key === key)) insert("services", { key, name, layer, package: pkg, screens });
-  for (const [name, hf, licence, description] of CATALOGUE) {
+  for (const [name, hf, licence, description] of LIBRARY_CATALOGUE) {
     const mlflow = `catalogue.${name}`;
     if (find("models", (m) => m.mlflow_name === mlflow)) continue;
     const uri = `hf://${hf}`;

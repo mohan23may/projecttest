@@ -2,6 +2,11 @@
 // previews the objects a vLLM deployment gets, and the pinned vLLM release of app/config.py.
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { Row } from "./core";
+// The pinned engine facts the chart's choice lists come from (api/app/products/optimiser/facts; _helpers.tpl carries the
+// same lists and api/tests compare them).
+import VLLM_FACTS from "../../../api/app/products/optimiser/facts/vllm.json";
+import SGLANG_FACTS from "../../../api/app/products/optimiser/facts/sglang.json";
+import PARSER_FACTS from "../../../api/app/products/optimiser/facts/vllm_parsers.json";
 
 // app/config.py: the one vLLM release, its Harbor mirror, the chart version and where Argo CD installs it from.
 export const VLLM_VERSION = "v0.35.0";
@@ -16,6 +21,20 @@ export const ARGOCD_NAMESPACE = "argocd";
 export const ARGOCD_ENDPOINT_PROJECT = "tenant-endpoints-dev";
 export const CHART_NAME = "vllm-endpoint";
 
+export const vllmQuantizationMethods = (): string[] => [...(VLLM_FACTS as any).quantization_methods];
+export const vllmLoraRanks = (): number[] => [...(VLLM_FACTS as any).args.max_lora_rank.choices];
+export const vllmToolParsers = (): string[] => [...(PARSER_FACTS as any).tool_call_parsers.names];
+export const vllmReasoningParsers = (): string[] => [...(PARSER_FACTS as any).reasoning_parsers.names];
+export const vllmSchedulingPolicies = (): string[] => [...(VLLM_FACTS as any).args.scheduling_policy.choices];
+export const sglangQuantizationMethods = (): string[] => [...(SGLANG_FACTS as any).args.quantization.choices];
+export const sglangKvCacheDtypes = (): string[] => [...(SGLANG_FACTS as any).args.kv_cache_dtype.choices];
+// The customer API the HTTPRoute forwards (gateway.paths may list only these). vLLM's admin routes, notably
+// /v1/load_lora_adapter and /v1/unload_lora_adapter (vllm/entrypoints/serve/lora/api_router.py:63,81-82), are never forwarded.
+export const CUSTOMER_PATHS = ["/v1/chat/completions", "/v1/completions", "/v1/embeddings", "/v1/rerank", "/v1/models", "/v1/responses"];
+// An extra argument as argparse matches it: the option name before any `=`, underscores as dashes.
+const flag = (x: any): string => go(x).split("=")[0].replace(/_/g, "-");
+const isWhole = (x: any): boolean => typeof x === "number" && Number.isInteger(x);
+
 const clone = <T>(v: T): T => (v === undefined ? v : JSON.parse(JSON.stringify(v)));
 const isMap = (v: any) => v !== null && typeof v === "object" && !Array.isArray(v);
 
@@ -29,11 +48,14 @@ export const DEFAULTS: Row = {
   gpu: { product: "NVIDIA-H100-80GB-HBM3", count: 1 },
   resources: { limits: { memory: "64Gi" }, requests: { cpu: "8", memory: "48Gi" } },
   shmSize: "16Gi",
-  engine: { runtime: "vllm", port: 8000, tensorParallelSize: 1, pipelineParallelSize: 1, maxModelLen: 8192, gpuMemoryUtilization: 0.9, maxNumSeqs: 256,
+  engine: { runtime: "vllm", port: 8000, tensorParallelSize: 1, pipelineParallelSize: 1, maxModelLen: 8192, gpuMemoryUtilization: 0.9, maxNumSeqs: 256, maxNumBatchedTokens: null, schedulingPolicy: "",
     dtype: "auto", quantization: "", kvCacheDtype: "auto", prefixCaching: true, chunkedPrefill: true, extraArgs: [],
-    speculative: { method: "", numSpeculativeTokens: 3, draftModel: "", promptLookupMin: 2, promptLookupMax: 4 },
+    speculative: { method: "", numSpeculativeTokens: 3, draftModel: "", promptLookupMin: 2, promptLookupMax: 5 },
     expertParallel: { enabled: false, dataParallelSize: 1 } },
-  sglang: { image: { repository: SGLANG_IMAGE_REPOSITORY, tag: SGLANG_VERSION } },
+  sglang: { image: { repository: SGLANG_IMAGE_REPOSITORY, tag: SGLANG_VERSION }, memFractionStatic: null, maxRunningRequests: null, contextLength: null },
+  reasoning: { parser: "" },
+  tools: { autoToolChoice: false, parser: "" },
+  multimodal: { limitMmPerPrompt: {} },
   tracing: { enabled: false, otlpEndpoint: "http://$(HOST_IP):4317", detailedTraces: [] },
   disaggregation: { enabled: false, role: "prefill", kvConnector: "NixlConnector", sideChannelPort: 5600, lwsVersion: "v1.1.0",
     rdma: { enabled: false, resourceName: "rdma/rdma_shared_device_a" } },
@@ -45,7 +67,8 @@ export const DEFAULTS: Row = {
   autoscaling: { enabled: true, minReplicas: 1, maxReplicas: 4, scaleToZero: false, pollingInterval: 15, cooldownPeriod: 300,
     prometheusAddress: "http://kube-prometheus-stack-prometheus.monitoring.svc:9090", waitingRequestsPerReplica: 8, ttftP95Seconds: 1.5 },
   gateway: { enabled: true, parentRef: { name: "platform-gateway", namespace: "platform-system", sectionName: "https-inference" },
-    hostname: "", backend: "service", inferencePoolName: "", requestTimeout: "600s" },
+    hostname: "", backend: "service", inferencePoolName: "", requestTimeout: "600s",
+    paths: [...CUSTOMER_PATHS] },
   monitoring: { podMonitor: true, interval: "15s" },
   rollout: { enabled: false, steps: [{ setWeight: 10 }, { pause: { duration: "10m" } }, analysisStep, { setWeight: 50 },
     { pause: { duration: "10m" } }, analysisStep], analysis: { maxTtftP95Seconds: 2, maxErrorRate: 0.01 } },
@@ -111,6 +134,7 @@ class Ctx {
     return { ...this.selectorLabels(), "app.kubernetes.io/managed-by": "Helm", "helm.sh/chart": this.chart,
       "platform.example/tenant": String(this.v.tenant), "platform.example/model": this.served };
   }
+  hostname(): string { return this.v.gateway.hostname || `${this.fullname}.inference.platform.example`; }
   runtime(): string {
     const r = this.v.engine.runtime || "vllm";
     if (r !== "vllm" && r !== "sglang") throw new ChartError("engine.runtime must be vllm or sglang");
@@ -121,9 +145,11 @@ class Ctx {
   validate(): void {
     const v = this.v, e = v.engine, d = v.disaggregation;
     if (this.runtime() === "sglang" && (v.lora.enabled || v.streamer.enabled || v.multiNode.enabled || e.speculative.method
-      || e.expertParallel.enabled || d.enabled || v.tracing.enabled))
+      || e.expertParallel.enabled || d.enabled || v.tracing.enabled || v.reasoning.parser || v.tools.autoToolChoice || v.tools.parser
+      || Object.keys(v.multimodal.limitMmPerPrompt || {}).length || e.schedulingPolicy))
       throw new ChartError("engine.runtime sglang maps only the core engine settings: LoRA, the model streamer, multi-node, " +
-        "speculative decoding, expert parallel, P/D disaggregation and tracing need engine.runtime vllm");
+        "speculative decoding, expert parallel, P/D disaggregation, tracing, the reasoning and tool " +
+        "parsers, multimodal limits and the scheduling policy need engine.runtime vllm");
     const sp = e.speculative;
     if (sp.method) {
       if (!["ngram", "eagle3", "mtp"].includes(sp.method)) throw new ChartError("engine.speculative.method must be ngram, eagle3 or mtp");
@@ -140,19 +166,29 @@ class Ctx {
     }
   }
   args(): string[] { return this.runtime() === "sglang" ? this.sglangArgs() : this.vllmArgs(); }
+  // SGLang v1.0.0. --context-length, --mem-fraction-static and --max-running-requests are passed only when the
+  // SGLang-specific value is set (sglang.contextLength, sglang.memFractionStatic, sglang.maxRunningRequests).
   sglangArgs(): string[] {
-    const v = this.v, e = v.engine;
+    const v = this.v, e = v.engine, sg = v.sglang;
     if (!v.model.uri) throw new ChartError("model.uri is required");
     const a = [`--model-path=${v.model.uri}`, `--served-model-name=${this.served}`, "--host=0.0.0.0", `--port=${go(e.port)}`,
-      `--tp-size=${go(e.tensorParallelSize)}`, `--pp-size=${go(e.pipelineParallelSize)}`, `--context-length=${go(e.maxModelLen)}`,
-      `--mem-fraction-static=${go(e.gpuMemoryUtilization)}`, `--max-running-requests=${go(e.maxNumSeqs)}`, `--dtype=${go(e.dtype)}`,
-      `--kv-cache-dtype=${e.kvCacheDtype === "fp8" ? "fp8_e4m3" : go(e.kvCacheDtype)}`];
-    if (e.quantization) a.push(`--quantization=${go(e.quantization)}`);
+      `--tp-size=${go(e.tensorParallelSize)}`, `--pp-size=${go(e.pipelineParallelSize)}`];
+    if (sg.contextLength) a.push(`--context-length=${go(sg.contextLength)}`);
+    if (sg.memFractionStatic) a.push(`--mem-fraction-static=${go(sg.memFractionStatic)}`);
+    if (sg.maxRunningRequests) a.push(`--max-running-requests=${go(sg.maxRunningRequests)}`);
+    const kv = e.kvCacheDtype === "fp8" ? "fp8_e4m3" : go(e.kvCacheDtype);
+    if (!sglangKvCacheDtypes().includes(kv)) throw new ChartError("engine.kvCacheDtype is not an SGLang v1.0.0 --kv-cache-dtype choice");
+    a.push(`--dtype=${go(e.dtype)}`, `--kv-cache-dtype=${kv}`);
+    if (e.quantization) {
+      if (!sglangQuantizationMethods().includes(go(e.quantization))) throw new ChartError("engine.quantization is not an SGLang v1.0.0 --quantization choice");
+      a.push(`--quantization=${go(e.quantization)}`);
+    }
     if (!e.prefixCaching) a.push("--disable-radix-cache");
     if (!e.chunkedPrefill) a.push("--chunked-prefill-size=-1");
     a.push("--enable-metrics");
     const extra = e.extraArgs || [];
-    if (extra.includes("--log-requests") || extra.includes("--enable-log-requests")) throw new ChartError("engine.extraArgs must not turn on request logging: prompts are never logged");
+    if (extra.some((x: any) => flag(x).startsWith("--log-req") || flag(x).startsWith("--enable-log-req")))
+      throw new ChartError("engine.extraArgs must not turn on request logging: prompts are never logged");
     return [...a, ...extra.map(go)];
   }
   vllmArgs(): string[] {
@@ -160,13 +196,22 @@ class Ctx {
     if (!v.model.uri) throw new ChartError("model.uri is required");
     const a = [String(v.model.uri), `--served-model-name=${this.served}`, "--host=0.0.0.0", `--port=${go(e.port)}`,
       `--tensor-parallel-size=${go(e.tensorParallelSize)}`, `--pipeline-parallel-size=${go(e.pipelineParallelSize)}`,
-      `--max-model-len=${go(e.maxModelLen)}`, `--gpu-memory-utilization=${go(e.gpuMemoryUtilization)}`, `--max-num-seqs=${go(e.maxNumSeqs)}`,
-      `--dtype=${go(e.dtype)}`, `--kv-cache-dtype=${go(e.kvCacheDtype)}`];
-    if (e.quantization) a.push(`--quantization=${go(e.quantization)}`);
+      `--max-model-len=${go(e.maxModelLen)}`, `--gpu-memory-utilization=${go(e.gpuMemoryUtilization)}`, `--max-num-seqs=${go(e.maxNumSeqs)}`];
+    if (e.maxNumBatchedTokens) a.push(`--max-num-batched-tokens=${go(e.maxNumBatchedTokens)}`);
+    a.push(`--dtype=${go(e.dtype)}`, `--kv-cache-dtype=${go(e.kvCacheDtype)}`);
+    if (e.quantization) {
+      if (!vllmQuantizationMethods().includes(go(e.quantization)))
+        throw new ChartError("engine.quantization is not a vLLM v0.35.0 --quantization method (a compressed-tensors " +
+          "checkpoint needs none: vLLM reads it from the checkpoint)");
+      a.push(`--quantization=${go(e.quantization)}`);
+    }
     a.push(e.prefixCaching ? "--enable-prefix-caching" : "--no-enable-prefix-caching");
-    a.push(e.chunkedPrefill ? "--enable-chunked-prefill" : "--no-enable-chunked-prefill");
+    // Only ever turned on explicitly (vLLM v0.35.0 arg_utils.py:3120-3129).
+    if (e.chunkedPrefill) a.push("--enable-chunked-prefill");
     const l = v.lora;
     if (l.enabled) {
+      if (!isWhole(l.maxLoraRank) || !vllmLoraRanks().includes(l.maxLoraRank))
+        throw new ChartError("lora.maxLoraRank must be one of vLLM's --max-lora-rank choices: 1, 8, 16, 32, 64, 128, 256, 320, 512");
       a.push("--enable-lora", `--max-loras=${go(l.maxLoras)}`, `--max-lora-rank=${go(l.maxLoraRank)}`, `--max-cpu-loras=${go(l.maxCpuLoras)}`);
       for (const ad of l.adapters || []) a.push(`--lora-modules=${go(ad.name)}=${go(ad.uri)}`);
     }
@@ -187,7 +232,29 @@ class Ctx {
       a.push(`--otlp-traces-endpoint=${go(t.otlpEndpoint)}`);
       if ((t.detailedTraces || []).length) a.push("--collect-detailed-traces", ...t.detailedTraces.map(go));
     }
-    if ((e.extraArgs || []).includes("--enable-log-requests")) throw new ChartError("engine.extraArgs must not turn on --enable-log-requests: prompts are never logged");
+    if (e.schedulingPolicy) {
+      if (!vllmSchedulingPolicies().includes(go(e.schedulingPolicy))) throw new ChartError("engine.schedulingPolicy must be fcfs or priority (vllm/config/scheduler.py:20)");
+      a.push(`--scheduling-policy=${go(e.schedulingPolicy)}`);
+    }
+    if (v.reasoning.parser) {
+      if (!vllmReasoningParsers().includes(go(v.reasoning.parser))) throw new ChartError("reasoning.parser is not a vLLM v0.35.0 --reasoning-parser");
+      a.push(`--reasoning-parser=${go(v.reasoning.parser)}`);
+    }
+    const tl = v.tools;
+    if (tl.autoToolChoice) {
+      if (!tl.parser) throw new ChartError("tools.autoToolChoice needs tools.parser (--tool-call-parser)");
+      a.push("--enable-auto-tool-choice");
+    }
+    if (tl.parser) {
+      if (!vllmToolParsers().includes(go(tl.parser))) throw new ChartError("tools.parser is not a vLLM v0.35.0 --tool-call-parser");
+      a.push(`--tool-call-parser=${go(tl.parser)}`);
+    }
+    const mm = v.multimodal.limitMmPerPrompt || {};
+    if (Object.keys(mm).length) {
+      if (Object.keys(mm).some((k) => !["image", "video", "audio"].includes(k))) throw new ChartError("multimodal.limitMmPerPrompt takes image, video and audio");
+      a.push("--limit-mm-per-prompt=" + goJson(mm));
+    }
+    if ((e.extraArgs || []).some((x: any) => flag(x).startsWith("--enable-log-"))) throw new ChartError("engine.extraArgs must not turn on --enable-log-requests: prompts are never logged");
     for (const x of e.extraArgs || []) a.push(go(x));
     return a;
   }
@@ -352,9 +419,12 @@ function httpRoute(c: Ctx): Row | null {
   } else if (c.v.rollout.enabled) backends = [{ name: `${c.fullname}-stable`, port: 80, weight: 100 }, { name: `${c.fullname}-canary`, port: 80, weight: 0 }];
   else if (g.backend === "service") backends = [{ name: c.fullname, port: 80 }];
   else throw new ChartError("gateway.backend must be service or inferencePool");
+  const paths: any[] = g.paths || [];
+  for (const p of paths) if (!CUSTOMER_PATHS.includes(go(p))) throw new ChartError("gateway.paths takes only the customer API paths: " + CUSTOMER_PATHS.join(", "));
+  if (!paths.length) throw new ChartError("gateway.paths must list at least one path");
   return { apiVersion: "gateway.networking.k8s.io/v1", kind: "HTTPRoute", metadata: { name: c.fullname, labels: c.labels() },
-    spec: { parentRefs: [parent], hostnames: [g.hostname || `${c.fullname}.inference.platform.example`],
-      rules: [{ matches: [{ path: { type: "PathPrefix", value: "/v1" } }], timeouts: { request: g.requestTimeout }, backendRefs: backends }] } };
+    spec: { parentRefs: [parent], hostnames: [c.hostname()],
+      rules: [{ matches: paths.map((p: any) => ({ path: { type: "Exact", value: go(p) } })), timeouts: { request: g.requestTimeout }, backendRefs: backends }] } };
 }
 
 function podMonitor(c: Ctx): Row | null {

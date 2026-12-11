@@ -4,9 +4,11 @@
 import * as A from "./adapters";
 import { any as anyS, bool, deny, dict, HttpError, int, iso, json, list, MAX_LIMIT, noContent, num, obj, opt, def, page, parseTime,
   plain, Req, Reply, Router, Row, round, Schema, sortedStrings, str, uuid, hexToken } from "./core";
-import { sha256, sha256Bytes, utf8 } from "./hash";
+import { b64, fromHex, hmacSha256, sha256, sha256Bytes, utf8 } from "./hash";
+import * as Sp from "./sampling";
 import { CACHED_FRACTION, BATCH_MULTIPLIER, CATALOGUE_PROVENANCE, catalogueEntry, checkDeployable, LifecycleError, licenceStatus,
   publishedServerless, RESERVED_PER_KTPM_HOUR, SERVERLESS, serverlessEntry, TIER_MULTIPLIER } from "./infcatalogue";
+export { reasoningParserFor, toolParserFor };
 import * as P from "./perm";
 import * as Sv from "./services";
 import { loadEndpoint } from "./routes_core";
@@ -30,13 +32,20 @@ const WINDOW = 60;
 const RETRYABLE = new Set(["capacity_exceeded", "reservation_exceeded", "model_not_found", "model_unavailable", "licence_not_approved",
   "model_not_approved", "rate_limit_exceeded", "serverless_not_enabled", "runtime_error"]);
 
+// vLLM's per-request priority from the service tier, only on lanes whose engine runs --scheduling-policy priority.
+const TIER_PRIORITY: Record<string, number> = { priority: -10, standard: 0, background: 10, batch: 20 };
+const MOCK_IMAGE_TOKENS = 64;
+
 type InfReq = { model: string; kind: string; messages: Row[]; max_tokens: number; tools: Row[] | null; tool_choice: any;
   response_schema: Row | null; json_mode: boolean; service_tier: string; task: string | null; inputs: string[]; query: string;
-  documents: string[]; batch_id: string | null };
+  documents: string[]; batch_id: string | null; sampling: Row; structured: Row | null; reasoning_effort: string | null;
+  include_reasoning: boolean; cache_salt: string | null; prompt: string | null; suffix: string | null };
 const mkReq = (o: Partial<InfReq> & { model: string }): InfReq => ({ kind: "chat", messages: [], max_tokens: 256, tools: null, tool_choice: "auto",
-  response_schema: null, json_mode: false, service_tier: "standard", task: null, inputs: [], query: "", documents: [], batch_id: null, ...o });
-type Lane = { pool: string; threshold: number | null; kind: string; resource_id: string; sku_prefix: string; service_key: string };
-type Target = { model: string; model_type: string; tool_parser: string; lanes: Lane[]; published_limits: Row | null };
+  response_schema: null, json_mode: false, service_tier: "standard", task: null, inputs: [], query: "", documents: [], batch_id: null,
+  sampling: {}, structured: null, reasoning_effort: null, include_reasoning: true, cache_salt: null, prompt: null, suffix: null, ...o });
+type Lane = { pool: string; threshold: number | null; kind: string; resource_id: string; sku_prefix: string; service_key: string; shared?: boolean };
+type Target = { model: string; model_type: string; tool_parser: string; lanes: Lane[]; published_limits: Row | null;
+  reasoning_parser: string | null; vision: boolean };
 
 const now = () => mclock();
 
@@ -109,9 +118,34 @@ export const reservedTpm = (model: string) => Object.values(dp().reservations as
 
 function toolParserFor(model: string) {
   const m = model.toLowerCase();
+  if (m.includes("gpt-oss")) return "openai";
+  if (m.includes("nemotron-3") || m.includes("nemotron3")) return "qwen3_coder";
   if (m.includes("llama")) return "llama3_json";
   if (m.includes("mistral")) return "mistral";
   return "hermes";
+}
+function reasoningParserFor(model: string): string | null {
+  const m = model.toLowerCase();
+  if (m.includes("gpt-oss")) return "openai_gptoss";
+  if (m.includes("nemotron-3") || m.includes("nemotron3")) return "nemotron_v3";
+  return null;
+}
+const isVision = (model: string) => { const m = model.toLowerCase(); return m.includes("-vl") || m.includes("vision"); };
+const unit = (t: string) => parseInt(sha256(t).slice(0, 8), 16) / 2 ** 32;
+// A number as the API's mock echoes it (Python repr of round(x, 6), or an integer).
+const gnum = (v: any) => (typeof v === "boolean" ? String(v) : Number.isInteger(v) ? String(v) : String(Math.round(v * 1e6) / 1e6));
+const SAMPLING_ECHO = ["temperature", "top_p", "top_k", "min_p", "seed", "presence_penalty", "frequency_penalty", "repetition_penalty"];
+const pyRound4 = (x: number) => Math.round(x * 1e4) / 1e4;
+function mockLogprobs(words: string[], sampling: Row): Row[] | null {
+  if (!sampling.logprobs) return null;
+  const temp = Number(sampling.temperature ?? 1), k = Math.trunc(sampling.top_logprobs ?? 0);
+  return words.map((w, i) => {
+    const tok = i === 0 ? w : " " + w;
+    const lp = -pyRound4(unit(`${w}\x1f${i}\x1f${sampling.seed ?? ""}`) * (0.05 + temp));
+    const alts: Row[] = [{ token: tok, logprob: lp, bytes: [...utf8(tok)] }];
+    for (let j = 1; j < k; j++) { const alt = `${tok}~${j}`; alts.push({ token: alt, logprob: pyRound4(lp - j - unit(alt)), bytes: [...utf8(alt)] }); }
+    return { token: tok, logprob: lp, bytes: [...utf8(tok)], top_logprobs: alts.slice(0, k) };
+  });
 }
 
 function instanceFromSchema(schema: any, depth = 0): any {
@@ -139,22 +173,49 @@ function formatToolCall(parser: string, name: string, args: Row) {
   return "<tool_call>\n" + pyJson({ name, arguments: args }) + "\n</tool_call>";
 }
 
-function mockReply(model: string, parser: string, req: InfReq): [string, string] {
-  if (req.tools && req.tool_choice !== "none") {
+function structuredReply(model: string, so: Row): string {
+  if ("json" in so) return pyJson(instanceFromSchema(so.json));
+  if (so.json_object) return pyJson({ reply: `Mock reply from ${model}.` });
+  if ("choice" in so) return String(so.choice[0]);
+  return "mock";
+}
+const words = (t: string) => t.split(/\s+/).filter(Boolean);
+function mockReply(model: string, parser: string, req: InfReq, index = 0): [string, string, Row[] | null] {
+  if (req.kind === "chat" && req.tools && req.tool_choice !== "none") {
     const forced = req.tool_choice && typeof req.tool_choice === "object" ? req.tool_choice.name : null;
     const last = req.messages.length ? req.messages[req.messages.length - 1].role : "user";
     if (forced || req.tool_choice === "required" || last === "user") {
       const tool = req.tools.find((t) => t.name === forced) ?? req.tools[0];
       const args = instanceFromSchema(tool.parameters ?? { type: "object", properties: {} }) ?? {};
-      return [formatToolCall(parser, tool.name, args), "tool_calls"];
+      return [formatToolCall(parser, tool.name, args), "tool_calls", [{ name: tool.name, arguments: args }]];
     }
   }
-  if (req.response_schema !== null) return [pyJson(instanceFromSchema(req.response_schema)), "stop"];
-  if (req.json_mode) return [pyJson({ reply: `Mock reply from ${model}.` }), "stop"];
-  const received = req.messages.reduce((n, m) => n + String(m.content ?? "").split(/\s+/).filter(Boolean).length, 0);
-  const words = `Mock reply from ${model} (${received} words received).`.split(" ");
-  if (words.length > req.max_tokens) return [words.slice(0, req.max_tokens).join(" "), "length"];
-  return [words.join(" "), "stop"];
+  if (req.structured !== null) return [structuredReply(model, req.structured), "stop", null];
+  if (req.response_schema !== null) return [pyJson(instanceFromSchema(req.response_schema)), "stop", null];
+  if (req.json_mode) return [pyJson({ reply: `Mock reply from ${model}.` }), "stop", null];
+  let w: string[];
+  if (req.kind === "completion") {
+    const received = words(req.prompt ?? "").length + words(req.suffix ?? "").length;
+    w = `Mock completion from ${model} (${received} words received).`.split(" ");
+  } else {
+    const received = req.messages.reduce((n, m) => n + words(String(m.content ?? "")).length, 0);
+    w = `Mock reply from ${model} (${received} words received).`.split(" ");
+  }
+  const echo = SAMPLING_ECHO.filter((k) => k in req.sampling).map((k) => `${k}=${gnum(req.sampling[k])}`);
+  if (echo.length) w.push(...("[" + echo.join(", ") + "]").split(" "));
+  if (index) w.push(`(choice ${index + 1})`);
+  let text = w.join(" ");
+  const stops: string[] = req.sampling.stop ?? [];
+  const cuts = stops.filter((st) => text.includes(st)).map((st) => text.indexOf(st));
+  if (cuts.length) text = text.slice(0, Math.min(...cuts)).trimEnd();
+  const ws = words(text);
+  if (ws.length > req.max_tokens) return [ws.slice(0, req.max_tokens).join(" "), "length", null];
+  return [text, "stop", null];
+}
+function mockReasoning(parser: string | null, req: InfReq): string | null {
+  if (!parser || req.reasoning_effort == null || req.reasoning_effort === "none") return null;
+  const received = req.messages.reduce((n, m) => n + words(String(m.content ?? "")).length, 0) || words(req.prompt ?? "").length;
+  return `Thinking at ${req.reasoning_effort} effort about ${received} words.`;
 }
 
 function mockEmbedding(text: string, dims: number): number[] {
@@ -182,7 +243,15 @@ const sortKeys = (v: any): any => (Array.isArray(v) ? v.map(sortKeys) : v && typ
 
 function promptTokens(req: InfReq): string[] {
   const toks: string[] = [];
-  for (const m of req.messages) { toks.push(`<${m.role ?? "user"}>`); toks.push(...String(m.content ?? "").split(/\s+/).filter(Boolean)); }
+  if (req.kind === "completion") {
+    toks.push(...words(req.prompt ?? ""));
+    if (req.suffix) { toks.push("<suffix>"); toks.push(...words(req.suffix)); }
+    return toks;
+  }
+  for (const m of req.messages) {
+    toks.push(`<${m.role ?? "user"}>`); toks.push(...String(m.content ?? "").split(/\s+/).filter(Boolean));
+    for (const img of m.images ?? []) { const d = sha256(String(img)).slice(0, 12); for (let i = 0; i < MOCK_IMAGE_TOKENS; i++) toks.push(`<img:${d}:${i}>`); }
+  }
   if (req.tools) toks.push(...pyJson(sortKeys(req.tools)).split(/\s+/).filter(Boolean));
   if (req.response_schema !== null) toks.push(...pyJson(sortKeys(req.response_schema)).split(/\s+/).filter(Boolean));
   return toks;
@@ -220,6 +289,11 @@ function inferForKey(key: Row, req: InfReq, serverlessAllowed: boolean): Row {
     const res = Rails.checkOutput(rails, out.text);
     out.text = res.allowed ? res.text : "I can't help with that.";
     out.guardrails = res.fired;
+    (out.choices ?? []).forEach((c: Row, i: number) => {
+      if (!c.text) return;
+      const r = i === 0 ? res : Rails.checkOutput(rails as Row, c.text);
+      c.text = r.allowed ? r.text : "I can't help with that.";
+    });
   }
   return out;
 }
@@ -276,6 +350,17 @@ function routed(key: Row, req: InfReq, allowed: boolean): Row {
   throw new GwErr(503, "routes_exhausted", `No target of route ${name} could serve the request`, { attempts });
 }
 
+function endpointModels(endpointId: string): string {
+  for (const ep of Object.values(A.serving().endpoints) as Row[])
+    if (ep.spec.endpoint_id === endpointId) return [ep.spec.name, ...(ep.routes ?? []).map((r: Row) => `${r.base_model ?? ""} ${r.artifact_uri}`)].join(" ");
+  return "";
+}
+// vLLM's cache_salt for a request: HMAC-SHA256 of the organisation (and the customer's own salt) under the gateway's
+// key, 43 base64url characters (gateway_dataplane.py cache_salt).
+export function cacheSaltFor(orgId: string, customer: string | null = null): string {
+  const mac = hmacSha256("dev-cache-salt-key", orgId + (customer ? "\x1f" + customer : ""));
+  return b64(fromHex(mac)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
 function endpointType(endpointId: string) {
   for (const ep of Object.values(A.serving().endpoints)) if (ep.spec.endpoint_id === endpointId) return ep.spec.type;
   return "dedicated";
@@ -292,7 +377,8 @@ function resolve(key: Row, req: InfReq, allowed: boolean): Target {
     const a = g.adapters[model];
     if (a.project_id !== project) throw new GwErr(404, "model_not_found", `No published endpoint for ${model}`);
     checkBlocked(a.endpoint_id);
-    return { model, model_type: "chat", tool_parser: "hermes", published_limits: null,
+    const ids = endpointModels(a.endpoint_id);
+    return { model, model_type: "chat", tool_parser: toolParserFor(ids), published_limits: null, reasoning_parser: reasoningParserFor(ids), vision: isVision(ids),
       lanes: [{ pool: `endpoint:${a.endpoint_id}`, threshold: null, kind: "lora", resource_id: a.adapter_id, sku_prefix: "dedicated.lora", service_key: "inference" }] };
   }
   const target = g.published[model];
@@ -300,9 +386,11 @@ function resolve(key: Row, req: InfReq, allowed: boolean): Target {
     if (target.project_id !== project) throw new GwErr(404, "model_not_found", `No published endpoint for ${model}`);
     checkBlocked(target.endpoint_id);
     const kind = endpointType(target.endpoint_id);
-    return { model, model_type: "chat", tool_parser: "hermes", published_limits: null,
+    const ids = endpointModels(target.endpoint_id);
+    return { model, model_type: "chat", tool_parser: toolParserFor(ids), published_limits: null, reasoning_parser: reasoningParserFor(ids), vision: isVision(ids),
       lanes: [{ pool: `endpoint:${target.endpoint_id}`, threshold: null, kind: "dedicated", resource_id: target.endpoint_id,
-        sku_prefix: kind === "serverless" ? "serverless" : "dedicated", service_key: kind === "serverless" ? "serverless" : "inference" }] };
+        sku_prefix: kind === "serverless" ? "serverless" : "dedicated", service_key: kind === "serverless" ? "serverless" : "inference",
+        shared: kind === "shared" || kind === "serverless" }] };
   }
   const info = g.serverless_models[model];
   if (!info) throw new GwErr(404, "model_not_found", `No published endpoint for ${model}`);
@@ -319,8 +407,9 @@ function resolve(key: Row, req: InfReq, allowed: boolean): Target {
     lanes = lanes.filter((l) => l.kind === "reserved");
     if (!lanes.length) throw new GwErr(403, "serverless_not_enabled", "Serverless is not enabled for this key's project; sign up at POST /v1/inference/serverless/signup");
   }
-  return { model, model_type: info.type ?? "chat", tool_parser: info.tool_parser ?? toolParserFor(model), lanes,
-    published_limits: { requests_per_minute: info.rpm, tokens_per_minute: info.tpm } };
+  return { model, model_type: info.type ?? "chat", tool_parser: info.tool_parser || toolParserFor(model), lanes,
+    published_limits: { requests_per_minute: info.rpm, tokens_per_minute: info.tpm },
+    reasoning_parser: "reasoning_parser" in info ? info.reasoning_parser : reasoningParserFor(model), vision: !!(info.vision ?? isVision(model)) };
 }
 
 function bucket(scope: string, ref: string, kind: string, perMinute: number): Row {
@@ -363,10 +452,12 @@ function checkPolicy(key: Row, model: string) {
 function serve(key: Row, req: InfReq, allowed: boolean): Row {
   const g = dp();
   const target = resolve(key, req, allowed);
-  const wants = ({ chat: "chat", embeddings: "embedding", rerank: "rerank" } as Row)[req.kind];
+  const wants = ({ chat: "chat", completion: "chat", embeddings: "embedding", rerank: "rerank" } as Row)[req.kind];
   if (target.model_type !== wants) throw new GwErr(400, "model_type_mismatch", `${target.model} is a ${target.model_type} model, not ${wants}`);
+  if (req.kind === "chat" && req.messages.some((m) => m.images?.length) && !target.vision)
+    throw new GwErr(400, "model_not_multimodal", `${target.model} does not take image input`);
   checkPolicy(key, target.model);
-  const toks = req.kind === "chat" ? promptTokens(req)
+  const toks = req.kind === "chat" || req.kind === "completion" ? promptTokens(req)
     : (req.kind === "embeddings" ? req.inputs : [req.query, ...req.documents]).flatMap((t) => t.split(/\s+/).filter(Boolean));
   const estimate = toks.length;
   const limits = req.batch_id ? [] : limitsFor(key, target);
@@ -382,7 +473,10 @@ function serve(key: Row, req: InfReq, allowed: boolean): Row {
       { service_tier: tier, shed_order: SHED_ORDER, retry_after: poolRetryAfter(poolOf(last.pool)) });
   }
   g.seq++;
-  const out = engine(lane, target, req, toks, key);
+  const shared = !!lane.shared || ["serverless", "reserved", "batch"].includes(lane.kind);
+  const salt = shared || req.cache_salt ? cacheSaltFor(key.organisation_id, req.cache_salt) : null;
+  const priority = ["serverless", "reserved", "batch"].includes(lane.kind) ? TIER_PRIORITY[tier] ?? 0 : 0;
+  const out = engine(lane, target, { ...req, cache_salt: salt }, toks, key, priority);
   const total = out.input_tokens + out.cache_read_input_tokens + out.output_tokens;
   for (const [b, what] of limits) bucketTake(b, what === "requests_per_minute" ? 1 : total);
   poolOf(lane.pool).events.push([now(), total]);
@@ -393,18 +487,28 @@ function serve(key: Row, req: InfReq, allowed: boolean): Row {
     kind: lane.kind, sku_prefix: lane.sku_prefix, service_key: lane.service_key, model: target.model, service_tier: tier,
     input_tokens: out.input_tokens, cache_read_input_tokens: out.cache_read_input_tokens, output_tokens: out.output_tokens });
   return { id: String(g.seq).padStart(10, "0"), created: Math.trunc(now()), model: req.model, served_model: target.model, kind: req.kind,
-    tool_parser: target.tool_parser, service_tier: tier, pool: lane.kind, resource_id: lane.resource_id, route: null, ...out };
+    tool_parser: target.tool_parser, reasoning_parser: target.reasoning_parser, service_tier: tier, pool: lane.kind, resource_id: lane.resource_id, route: null, ...out };
 }
 
-function engine(lane: Lane, target: Target, req: InfReq, toks: string[], key: Row): Row {
+function engine(lane: Lane, target: Target, req: InfReq, toks: string[], key: Row, priority = 0): Row {
   const labels: [string, string, string] = [key.organisation_id, key.project_id, lane.resource_id];
-  const out: Row = { text: null, finish_reason: "stop", embeddings: null, scores: null };
+  const out: Row = { text: null, finish_reason: "stop", embeddings: null, scores: null, tool_calls: null, reasoning: null, logprobs: null,
+    choices: null, engine_priority: priority };
   let nOut = 0, cached = 0;
-  if (req.kind === "chat") {
-    const [text, finish] = mockReply(target.model, target.tool_parser, req);
-    nOut = text.split(/\s+/).filter(Boolean).length;
-    Object.assign(out, { text, finish_reason: finish });
-    cached = A.engineRun(lane.pool, labels, toks, nOut, true);
+  if (req.kind === "chat" || req.kind === "completion") {
+    const reasoning = req.kind === "chat" ? mockReasoning(target.reasoning_parser, req) : null;
+    const choices: Row[] = [];
+    for (let i = 0; i < Math.trunc(req.sampling.n ?? 1); i++) {
+      const [text, finish, calls] = mockReply(target.model, target.tool_parser, req, i);
+      const ws = words(text);
+      nOut += ws.length + words(reasoning ?? "").length;
+      choices.push({ text: calls ? null : text, raw_text: text, finish_reason: finish, tool_calls: calls,
+        reasoning: req.include_reasoning ? reasoning : null, logprobs: calls ? null : mockLogprobs(ws, req.sampling) });
+    }
+    const first = choices[0];
+    Object.assign(out, { text: first.raw_text, finish_reason: first.finish_reason, tool_calls: first.tool_calls, reasoning: first.reasoning,
+      logprobs: first.logprobs, choices });
+    cached = A.engineRun(lane.pool, labels, toks, nOut, true, req.cache_salt);
   } else if (req.kind === "embeddings") {
     const dims = Math.trunc(dp().serverless_models[target.model]?.dimensions ?? 1024);
     out.embeddings = req.inputs.map((t) => mockEmbedding(t, dims));
@@ -446,20 +550,60 @@ function requireFields(body: Row, ...names: string[]) {
 
 function fromChat(body: Row, task: string | null): InfReq {
   requireFields(body, "model", "messages");
+  let nImages = 0;
   const messages = (body.messages as any[]).map((m) => {
     if (!m || typeof m !== "object" || !("role" in m)) throw bad("Each message needs a role");
     let content = text(m.content);
     if (m.tool_calls?.length) content = [content, ...m.tool_calls.map((c: Row) => pyJson(c.function ?? {}))].join(" ").trim();
-    return { role: m.role, content };
+    const msg: Row = { role: m.role, content };
+    const imgs = m.role === "user" ? Sp.images(m.content) : [];
+    if (imgs.length) { msg.images = imgs; nImages += imgs.length; }
+    return msg;
   });
+  if (nImages > Sp.MAX_IMAGES) throw bad(`At most ${Sp.MAX_IMAGES} images per request`);
   const tools = (body.tools ?? []).filter((t: Row) => t.type === "function").map((t: Row) => ({ name: t.function.name, description: t.function.description ?? "",
     parameters: t.function.parameters ?? { type: "object", properties: {} } }));
   let choice = body.tool_choice ?? "auto";
   if (choice && typeof choice === "object") choice = { name: choice.function?.name };
   const rf = body.response_format ?? {};
-  return mkReq({ model: body.model, messages, max_tokens: Math.trunc(body.max_completion_tokens || body.max_tokens || 256), tools: tools.length ? tools : null,
-    tool_choice: choice, response_schema: rf.type === "json_schema" ? schemaOf(rf.json_schema?.schema) : null, json_mode: rf.type === "json_object",
-    service_tier: tierOf(body.service_tier), task: body.metadata?.task || task });
+  const so = Sp.structured(body, rf, schemaOf);
+  if (so && choice && typeof choice === "object" && ["json", "regex", "choice"].some((k) => k in so))
+    throw bad("You can only either use constraints for structured outputs or tools, not both");
+  const [effort, include] = Sp.reasoning(body);
+  return mkReq({ model: body.model, messages, max_tokens: Sp.maxTokens(body, ["max_completion_tokens", "max_tokens"]), tools: tools.length ? tools : null,
+    tool_choice: choice, response_schema: so?.json ?? null, json_mode: !!so?.json_object,
+    service_tier: tierOf(body.service_tier), task: body.metadata?.task || task, sampling: Sp.sampling(body), structured: so,
+    reasoning_effort: effort, include_reasoning: include, cache_salt: Sp.cacheSalt(body) });
+}
+
+function fromCompletions(body: Row, task: string | null): InfReq {
+  requireFields(body, "model", "prompt");
+  let prompt = body.prompt;
+  if (Array.isArray(prompt)) {
+    if (prompt.length !== 1 || typeof prompt[0] !== "string") throw bad("Send one text prompt per request", "unsupported_parameter");
+    prompt = prompt[0];
+  }
+  if (typeof prompt !== "string") throw bad("prompt must be a string");
+  if (body.echo) throw new GwErr(400, "unsupported_parameter", "echo is not offered");
+  if (body.suffix != null && typeof body.suffix !== "string") throw bad("suffix must be a string");
+  const so = Sp.structured(body, body.response_format ?? {}, schemaOf);
+  return mkReq({ model: body.model, kind: "completion", prompt, suffix: body.suffix ?? null, max_tokens: Sp.maxTokens(body, ["max_tokens"], 16),
+    response_schema: so?.json ?? null, json_mode: !!so?.json_object, structured: so, service_tier: tierOf(body.service_tier), task,
+    sampling: Sp.sampling(body, true), cache_salt: Sp.cacheSalt(body) });
+}
+function completionLogprobs(lps: Row[] | null): Row | null {
+  if (lps == null) return null;
+  const offsets: number[] = []; let at = 0;
+  for (const t of lps) { offsets.push(at); at += t.token.length; }
+  return { tokens: lps.map((t) => t.token), token_logprobs: lps.map((t) => t.logprob),
+    top_logprobs: lps.map((t) => Object.fromEntries(t.top_logprobs.map((a: Row) => [a.token, a.logprob]))), text_offset: offsets };
+}
+function completionResponse(r: Row, f: Row) {
+  const p = r.input_tokens + r.cache_read_input_tokens;
+  return { id: `cmpl-${r.id}`, object: "text_completion", created: r.created, model: r.model,
+    choices: f.choices.map((c: Row, i: number) => ({ index: i, text: c.content ?? "", logprobs: completionLogprobs(c.logprobs), finish_reason: c.finish_reason })),
+    usage: { prompt_tokens: p, completion_tokens: r.output_tokens, total_tokens: p + r.output_tokens, prompt_tokens_details: { cached_tokens: r.cache_read_input_tokens } },
+    ...extras(r) };
 }
 
 const HERMES = /<tool_call>\s*([\s\S]*?)\s*<\/tool_call>/g;
@@ -489,15 +633,24 @@ function parseTools(parser: string, t: string | null): [string | null, Row[]] {
   return [t, []];
 }
 
-function finish(r: Row, req: InfReq): Row {
-  let content = r.text, calls: Row[] = [];
-  if (req.tools) [content, calls] = parseTools(r.tool_parser, content);
+function finishOne(c: Row, r: Row, req: InfReq, index: number): Row {
+  let content = c.text, calls: Row[] = [...(c.tool_calls ?? [])];
+  // Fallback: the engine returned the model's raw text (it ran without --tool-call-parser).
+  if (req.tools && !calls.length && content) [content, calls] = parseTools(r.tool_parser, content);
+  const so = req.structured ?? {};
   if (!calls.length && (req.response_schema !== null || req.json_mode)) {
     try { JSON.parse(content || ""); } catch { throw new GwErr(502, "structured_output_invalid", "The reply is not valid JSON"); }
   }
-  calls = calls.map((c, i) => ({ id: `call_${r.id}_${i}`, name: c.name, arguments: c.arguments }));
-  const reason = calls.length ? "tool_calls" : r.finish_reason !== "tool_calls" ? r.finish_reason : "stop";
-  return { content, tool_calls: calls, finish_reason: reason };
+  if (!calls.length && "choice" in so && !so.choice.includes(content)) throw new GwErr(502, "structured_output_invalid", "The reply is not one of the choices");
+  const suffix = index === 0 ? "" : `_${index}`;
+  calls = calls.map((x, i) => ({ id: `call_${r.id}${suffix}_${i}`, name: x.name, arguments: x.arguments }));
+  const reason = calls.length ? "tool_calls" : c.finish_reason !== "tool_calls" ? c.finish_reason : "stop";
+  return { content, tool_calls: calls, finish_reason: reason, reasoning: c.reasoning ?? null, logprobs: calls.length ? null : c.logprobs ?? null };
+}
+function finish(r: Row, req: InfReq): Row {
+  const raw: Row[] = r.choices ?? [{ text: r.text, finish_reason: r.finish_reason, tool_calls: r.tool_calls, reasoning: r.reasoning, logprobs: r.logprobs }];
+  const choices = raw.map((c, i) => finishOne(c, r, req, i));
+  return { ...choices[0], choices };
 }
 
 const usageOpenai = (r: Row) => { const p = r.input_tokens + r.cache_read_input_tokens;
@@ -506,17 +659,28 @@ const extras = (r: Row) => ({ service_tier: r.service_tier, ...(r.route ? { rout
   ...(r.timing ? { timing: r.timing } : {}),                 // time to first token and total latency the gateway measured (ms)
   ...(r.guardrails?.length ? { guardrails: r.guardrails.map((g: Row) => ({ rail: g.rail, stage: g.stage })) } : {}) });
 
+function messageOf(c: Row): Row {
+  const message: Row = { role: "assistant", content: c.content };
+  if (c.reasoning != null) message.reasoning = c.reasoning;        // vLLM's field (chat_completion/protocol.py:112-113)
+  if (c.tool_calls.length) message.tool_calls = c.tool_calls.map((t: Row) => ({ id: t.id, type: "function", function: { name: t.name, arguments: pyJson(t.arguments) } }));
+  return message;
+}
 function chatResponse(r: Row, f: Row) {
-  const message: Row = { role: "assistant", content: f.content };
-  if (f.tool_calls.length) message.tool_calls = f.tool_calls.map((c: Row) => ({ id: c.id, type: "function", function: { name: c.name, arguments: pyJson(c.arguments) } }));
+  const choices: Row[] = f.choices ?? [f];
   return { id: `chatcmpl-${r.id}`, object: "chat.completion", created: r.created, model: r.model,
-    choices: [{ index: 0, message, logprobs: null, finish_reason: f.finish_reason }], usage: usageOpenai(r), ...extras(r) };
+    choices: choices.map((c, i) => ({ index: i, message: messageOf(c), logprobs: c.logprobs != null ? { content: c.logprobs } : null, finish_reason: c.finish_reason })),
+    usage: usageOpenai(r), ...extras(r) };
 }
 function chatChunks(r: Row, f: Row, includeUsage: boolean): string[] {
   const base = { id: `chatcmpl-${r.id}`, object: "chat.completion.chunk", created: r.created, model: r.model };
   const ev = (delta: Row, fr: string | null = null) => "data: " + pyJson({ ...base, choices: [{ index: 0, delta, finish_reason: fr }] }) + "\n\n";
   const out = [ev({ role: "assistant", content: "" })];
-  if (f.content && !f.tool_calls.length) f.content.split(" ").forEach((w: string, i: number) => out.push(ev({ content: i === 0 ? w : " " + w })));
+  if (f.reasoning) f.reasoning.split(" ").forEach((w: string, i: number) => out.push(ev({ reasoning: i === 0 ? w : " " + w })));
+  if (f.content && !f.tool_calls.length) f.content.split(" ").forEach((w: string, i: number) => {
+    const lp = f.logprobs && i < f.logprobs.length ? f.logprobs[i] : null;
+    if (lp) out.push("data: " + pyJson({ ...base, choices: [{ index: 0, delta: { content: i === 0 ? w : " " + w }, logprobs: { content: [lp] }, finish_reason: null }] }) + "\n\n");
+    else out.push(ev({ content: i === 0 ? w : " " + w }));
+  });
   f.tool_calls.forEach((c: Row, i: number) => out.push(ev({ tool_calls: [{ index: i, id: c.id, type: "function", function: { name: c.name, arguments: pyJson(c.arguments) } }] })));
   out.push(ev({}, f.finish_reason));
   if (includeUsage) out.push("data: " + pyJson({ ...base, choices: [], usage: usageOpenai(r) }) + "\n\n");
@@ -540,12 +704,18 @@ function fromResponses(body: Row, task: string | null): InfReq {
   let choice = body.tool_choice ?? "auto";
   if (choice && typeof choice === "object") choice = { name: choice.name };
   const fmt = body.text?.format ?? {};
-  return mkReq({ model: body.model, messages, max_tokens: Math.trunc(body.max_output_tokens || 256), tools: tools.length ? tools : null, tool_choice: choice,
-    response_schema: fmt.type === "json_schema" ? schemaOf(fmt.schema) : null, json_mode: fmt.type === "json_object",
-    service_tier: tierOf(body.service_tier), task: body.metadata?.task || task });
+  const rf = fmt.type === "json_schema" ? { type: "json_schema", json_schema: { schema: fmt.schema } } : fmt.type === "json_object" ? { type: "json_object" } : null;
+  const so = Sp.structured(body, rf, schemaOf);
+  const [effort, include] = Sp.reasoning(body);
+  const smp = Sp.sampling(body);
+  return mkReq({ model: body.model, messages, max_tokens: Sp.maxTokens(body, ["max_output_tokens"]), tools: tools.length ? tools : null, tool_choice: choice,
+    response_schema: so?.json ?? null, json_mode: !!so?.json_object, service_tier: tierOf(body.service_tier), task: body.metadata?.task || task,
+    structured: so, sampling: Object.fromEntries(Object.entries(smp).filter(([k]) => ["temperature", "top_p", "seed"].includes(k))),
+    reasoning_effort: effort, include_reasoning: include, cache_salt: Sp.cacheSalt(body) });
 }
 function responsesResponse(r: Row, f: Row, body: Row) {
   const output: Row[] = [];
+  if (f.reasoning) output.push({ type: "reasoning", id: `rs_${r.id}`, summary: [], content: [{ type: "reasoning_text", text: f.reasoning }] });
   if (f.content && !f.tool_calls.length) output.push({ type: "message", id: `msg_${r.id}`, status: "completed", role: "assistant",
     content: [{ type: "output_text", text: f.content, annotations: [] }] });
   for (const c of f.tool_calls) output.push({ type: "function_call", id: `fc_${c.id}`, call_id: c.id, name: c.name, arguments: pyJson(c.arguments), status: "completed" });
@@ -555,7 +725,7 @@ function responsesResponse(r: Row, f: Row, body: Row) {
     incomplete_details: incomplete ? { reason: "max_output_tokens" } : null, error: null, model: r.model, output, instructions: body.instructions ?? null,
     text: body.text || { format: { type: "text" } }, store: false,
     usage: { input_tokens: p, input_tokens_details: { cached_tokens: r.cache_read_input_tokens }, output_tokens: r.output_tokens,
-      output_tokens_details: { reasoning_tokens: 0 }, total_tokens: p + r.output_tokens }, ...extras(r) };
+      output_tokens_details: { reasoning_tokens: words(f.reasoning ?? "").length }, total_tokens: p + r.output_tokens }, ...extras(r) };
 }
 function fromMessages(body: Row, task: string | null): InfReq {
   requireFields(body, "model", "messages", "max_tokens");
@@ -572,8 +742,9 @@ function fromMessages(body: Row, task: string | null): InfReq {
   let choice: any = ({ auto: "auto", any: "required", none: "none" } as Row)[tc.type] ?? "auto";
   if (tc.type === "tool") choice = { name: tc.name };
   const fmt = body.output_format ?? body.output_config?.format ?? {};
-  return mkReq({ model: body.model, messages, max_tokens: Math.trunc(body.max_tokens), tools: tools.length ? tools : null, tool_choice: choice,
-    response_schema: fmt.type === "json_schema" ? schemaOf(fmt.schema) : null, service_tier: tierOf(body.service_tier), task });
+  const smp = Sp.sampling({ temperature: body.temperature, top_p: body.top_p, top_k: body.top_k, stop: body.stop_sequences });
+  return mkReq({ model: body.model, messages, max_tokens: Sp.maxTokens(body, ["max_tokens"]), tools: tools.length ? tools : null, tool_choice: choice,
+    response_schema: fmt.type === "json_schema" ? schemaOf(fmt.schema) : null, service_tier: tierOf(body.service_tier), task, sampling: smp });
 }
 function messagesResponse(r: Row, f: Row) {
   const content: Row[] = [];
@@ -788,16 +959,38 @@ function reconcileTokens(orgId: string, projectIds: Set<string>, start: number, 
   return { from: A.pyIso(s), to: A.pyIso(e), matched, rows };
 }
 
+// usage.cache_stats: hit rate per resource and what the cache saved, cached input tokens x (input price - cached input
+// price), both from the BillingAdapter; null with a reason when a token SKU has no price (GPU-time billing).
 function cacheStats(orgId: string, projectId: string, start: number, end: number) {
   const acc: Record<string, Row> = {};
+  const cached: Record<string, Record<string, number>> = {};
   for (const line of A.tokenUsage(orgId, start, end).lines) {
     if (line.project_id !== projectId || !["input_tokens", "cache_read_input_tokens"].includes(line.meter)) continue;
     const a = (acc[line.resource_id] ??= { resource_id: line.resource_id, input_tokens: 0, cache_read_input_tokens: 0 });
     a[line.meter] += Math.trunc(line.quantity);
+    if (line.meter === "cache_read_input_tokens") {
+      const bySku = (cached[line.resource_id] ??= {});
+      bySku[line.sku] = (bySku[line.sku] ?? 0) + Math.trunc(line.quantity);
+    }
   }
   return Object.values(acc).map((a) => { const total = a.input_tokens + a.cache_read_input_tokens;
-    return { ...a, prompt_tokens: total, hit_rate: total ? round(a.cache_read_input_tokens / total, 4) : 0 } as Row; })
+    return { ...a, prompt_tokens: total, hit_rate: total ? round(a.cache_read_input_tokens / total, 4) : 0,
+      ...cacheSaving(orgId, cached[a.resource_id] ?? {}) } as Row; })
     .sort((a, b) => (a.resource_id < b.resource_id ? -1 : 1));
+}
+
+function cacheSaving(orgId: string, cached: Record<string, number>): Row {
+  if (!Object.keys(cached).length) return { saved: 0.0, currency: null, saved_reason: null };
+  let saved = 0, currency: string | null = null;
+  for (const [sku, tokens] of Object.entries(cached)) {
+    const inputSku = sku.slice(0, sku.lastIndexOf(".")) + ".input_tokens";
+    const pin = A.priceFor(orgId, inputSku), pc = A.priceFor(orgId, sku);
+    if (pin.unit_price <= 0 || pin.pricing_unit === "unit" || pc.pricing_unit === "unit" || pin.currency !== pc.currency)
+      return { saved: null, currency: null, saved_reason: `No per-token input price for ${inputSku} (billed another way, for example by GPU time)` };
+    saved += tokens * (pin.unit_price / pin.units_per_pricing_unit - pc.unit_price / pc.units_per_pricing_unit);
+    currency = pin.currency;
+  }
+  return { saved: Math.round(saved * 1e6) / 1e6, currency, saved_reason: null };
 }
 
 // ------------------------------------------------------------------ onboarding (A1.22)
@@ -1288,6 +1481,15 @@ export function registerDataplane(R: Router) {
         return reply({ status: 200, stream, contentType: "text/event-stream; charset=utf-8" });
       }
       return chatResponse(res, f);
+    });
+  });
+  R.post(`${B}/completions`, (r) => {
+    const body = bodyDict(r);
+    return call(r, (c) => {
+      if (body.stream) throw new GwErr(400, "unsupported_parameter", "Streaming is offered on /chat/completions");
+      const req = fromCompletions(body, r.header("x-task") || null);
+      const res = inferForKey(c.key, req, c.allowed);
+      return completionResponse(res, finish(res, req));
     });
   });
   R.post(`${B}/responses`, (r) => {
