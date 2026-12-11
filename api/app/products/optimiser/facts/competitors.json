@@ -1,0 +1,1268 @@
+{
+  "retrieved": "2026-12-11",
+  "vendors": {
+    "baseten": {
+      "sources": [
+        {
+          "url": "https://docs.baseten.co/llms.txt",
+          "kind": "docs"
+        },
+        {
+          "url": "https://docs.baseten.co/_llms/documentation.txt",
+          "kind": "docs"
+        },
+        {
+          "url": "https://docs.baseten.co/_llms/reference.txt",
+          "kind": "docs"
+        },
+        {
+          "url": "https://github.com/basetenlabs/truss",
+          "kind": "repo",
+          "tag": "v0.18.47",
+          "commit": "a24b9dc69364a7fb4a3cb374ea7d3ba71bcf356b"
+        }
+      ],
+      "features": [
+        {
+          "area": "deployment",
+          "name": "Truss resources.accelerator values",
+          "detail": "Accelerator enum in Truss config; accelerator spec is '<GPU>' or '<GPU>:<count>'.",
+          "params": {
+            "values": [
+              "T4",
+              "L4",
+              "A10G",
+              "V100",
+              "A100",
+              "A100_40GB",
+              "H100",
+              "H200",
+              "H100_40GB",
+              "B200",
+              "L40S",
+              "RTX_PRO_6000",
+              "B300",
+              "GB300",
+              "TPU_V6E",
+              "TPU_V7"
+            ]
+          },
+          "url": "https://github.com/basetenlabs/truss/blob/a24b9dc69364a7fb4a3cb374ea7d3ba71bcf356b/truss/base/truss_config.py#L85",
+          "evidence": "repo:truss/base/truss_config.py:85"
+        },
+        {
+          "area": "deployment",
+          "name": "resources.instance_type / node_count / fabric",
+          "detail": "Exact instance SKU (e.g. 'H100:2', 'L4:4x16', 'H100MIG'); multi-node via node_count; fabric requirement use_rdma or preferences [infiniband, roce].",
+          "params": {
+            "fabrics": [
+              "infiniband",
+              "roce"
+            ],
+            "fields": [
+              "cpu",
+              "memory",
+              "accelerator",
+              "instance_type",
+              "node_count",
+              "fabric"
+            ]
+          },
+          "url": "https://docs.baseten.co/deployment/resources.md",
+          "evidence": "page"
+        },
+        {
+          "area": "deployment",
+          "name": "runtime.predict_concurrency",
+          "detail": "Number of concurrent requests in the model's predict method; default 1.",
+          "params": {
+            "default": 1
+          },
+          "url": "https://github.com/basetenlabs/truss/blob/a24b9dc69364a7fb4a3cb374ea7d3ba71bcf356b/truss/base/truss_config.py#L1049",
+          "evidence": "repo:truss/base/truss_config.py:1049"
+        },
+        {
+          "area": "deployment",
+          "name": "runtime.transport",
+          "detail": "Transport protocol: http (default), websocket (ping_interval_seconds, ping_timeout_seconds), grpc.",
+          "params": {
+            "values": [
+              "http",
+              "websocket",
+              "grpc"
+            ]
+          },
+          "url": "https://github.com/basetenlabs/truss/blob/a24b9dc69364a7fb4a3cb374ea7d3ba71bcf356b/truss/base/truss_config.py#L1064",
+          "evidence": "repo:truss/base/truss_config.py:1064"
+        },
+        {
+          "area": "deployment",
+          "name": "runtime.health_checks",
+          "detail": "Custom health checks; with trt_llm restart threshold <=60s and stop-traffic threshold <=30s.",
+          "params": {
+            "fields": [
+              "restart_check_delay_seconds",
+              "restart_threshold_seconds",
+              "stop_traffic_threshold_seconds",
+              "startup_threshold_seconds"
+            ]
+          },
+          "url": "https://github.com/basetenlabs/truss/blob/a24b9dc69364a7fb4a3cb374ea7d3ba71bcf356b/truss/base/truss_config.py#L887",
+          "evidence": "repo:truss/base/truss_config.py:887"
+        },
+        {
+          "area": "deployment",
+          "name": "runtime.egress_restrictions",
+          "detail": "Per-version outbound allow-lists (IPv4/CIDR and FQDN with wildcards); both empty blocks all egress.",
+          "params": {
+            "fields": [
+              "ip_allow_list",
+              "fqdn_allow_list"
+            ]
+          },
+          "url": "https://github.com/basetenlabs/truss/blob/a24b9dc69364a7fb4a3cb374ea7d3ba71bcf356b/truss/base/truss_config.py#L999",
+          "evidence": "repo:truss/base/truss_config.py:999"
+        },
+        {
+          "area": "deployment",
+          "name": "runtime.gpu_snapshot / remote_ssh / oidc / enable_tracing_data",
+          "detail": "Runtime toggles: GPU snapshot (enabled, disable_restore), SSH to replicas, runtime OIDC token mount, OTEL tracing export.",
+          "url": "https://github.com/basetenlabs/truss/blob/a24b9dc69364a7fb4a3cb374ea7d3ba71bcf356b/truss/base/truss_config.py#L1041",
+          "evidence": "repo:truss/base/truss_config.py:1041"
+        },
+        {
+          "area": "deployment",
+          "name": "model_cache (legacy) and weights/BDN",
+          "detail": "model_cache superseded by Baseten Delivery Network (`weights` key; `bdn` sealed-volume mounts); `truss migrate` converts. Sources: Hugging Face, S3, GCS, Azure, R2, CoreWeave, Baseten Training.",
+          "params": {
+            "sources": [
+              "hf",
+              "s3",
+              "gcs",
+              "azure",
+              "r2",
+              "coreweave",
+              "baseten_training"
+            ]
+          },
+          "url": "https://docs.baseten.co/development/model/bdn.md",
+          "evidence": "page"
+        },
+        {
+          "area": "deployment",
+          "name": "docker_server (custom servers)",
+          "detail": "Bring-your-own server (vLLM, SGLang, etc.): start_command, server_port, predict_endpoint, readiness_endpoint, liveness_endpoint.",
+          "url": "https://github.com/basetenlabs/truss/blob/a24b9dc69364a7fb4a3cb374ea7d3ba71bcf356b/truss/base/truss_config.py#L1521",
+          "evidence": "repo:truss/base/truss_config.py:1521"
+        },
+        {
+          "area": "deployment",
+          "name": "Engine-Builder-LLM build settings (trt_llm.build)",
+          "detail": "TensorRT-LLM engine build: base_model, checkpoint_repository, max_seq_len (<=1048576), max_batch_size (1-2048, default 256), max_num_tokens (default 8192), quantization_type, quantization_config, tensor_parallel_count, pipeline_parallel_count, moe_expert_parallel_option, plugin_configuration, num_builder_gpus, speculator, lora_adapters, lora_configuration.",
+          "params": {
+            "max_batch_size_default": 256,
+            "max_num_tokens_default": 8192,
+            "max_seq_len_max": 1048576
+          },
+          "url": "https://github.com/basetenlabs/truss/blob/a24b9dc69364a7fb4a3cb374ea7d3ba71bcf356b/truss/base/trt_llm_config.py#L298",
+          "evidence": "repo:truss/base/trt_llm_config.py:298"
+        },
+        {
+          "area": "deployment",
+          "name": "trt_llm quantization_type values",
+          "detail": "no_quant, fp8, fp8_kv, fp8_mlp_only, fp4, fp4_kv, fp4_mlp_only; legacy weights_int8, weights_kv_int8, weights_int4, weights_int4_kv_int8, smooth_quant raise an error on push.",
+          "params": {
+            "values": [
+              "no_quant",
+              "fp8",
+              "fp8_kv",
+              "fp8_mlp_only",
+              "fp4",
+              "fp4_kv",
+              "fp4_mlp_only"
+            ],
+            "legacy_rejected": [
+              "weights_int8",
+              "weights_kv_int8",
+              "weights_int4",
+              "weights_int4_kv_int8",
+              "smooth_quant"
+            ]
+          },
+          "url": "https://github.com/basetenlabs/truss/blob/a24b9dc69364a7fb4a3cb374ea7d3ba71bcf356b/truss/base/trt_llm_config.py#L75",
+          "evidence": "repo:truss/base/trt_llm_config.py:75"
+        },
+        {
+          "area": "deployment",
+          "name": "trt_llm plugin_configuration",
+          "detail": "paged_kv_cache (default true), use_paged_context_fmha (default true), use_fp8_context_fmha (auto-enabled).",
+          "url": "https://github.com/basetenlabs/truss/blob/a24b9dc69364a7fb4a3cb374ea7d3ba71bcf356b/truss/base/trt_llm_config.py#L100",
+          "evidence": "repo:truss/base/trt_llm_config.py:100"
+        },
+        {
+          "area": "deployment",
+          "name": "trt_llm runtime (v1)",
+          "detail": "kv_cache_free_gpu_mem_fraction 0.9, kv_cache_host_memory_bytes, LoRA cache sizes, enable_chunked_context, batch_scheduler_policy (max_utilization | guaranteed_no_evict), served_model_name, total_token_limit 500000, webserver_default_route.",
+          "params": {
+            "batch_scheduler_policy": [
+              "max_utilization",
+              "guaranteed_no_evict"
+            ]
+          },
+          "url": "https://github.com/basetenlabs/truss/blob/a24b9dc69364a7fb4a3cb374ea7d3ba71bcf356b/truss/base/trt_llm_config.py#L200",
+          "evidence": "repo:truss/base/trt_llm_config.py:200"
+        },
+        {
+          "area": "deployment",
+          "name": "trt_llm inference_stack v1 / v2",
+          "detail": "v1 for dense models and BEI; v2 for MoE and multi-node. v2 build keeps only checkpoint_repository, quantization_type, quantization_config, num_builder_gpus, skip_build_result; rest moves to runtime (max_seq_len, max_batch_size, max_num_tokens, tensor_parallel_size, enable_chunked_prefill).",
+          "params": {
+            "values": [
+              "v1",
+              "v2"
+            ]
+          },
+          "url": "https://docs.baseten.co/engines/bis-llm/migrate-from-v1.md",
+          "evidence": "page"
+        },
+        {
+          "area": "deployment",
+          "name": "checkpoint_repository sources",
+          "detail": "Engine checkpoint sources: HF, GCS, AZURE, LOCAL, REMOTE_URL, BASETEN_TRAINING (plus S3 in docs' cloud-storage path).",
+          "params": {
+            "values": [
+              "HF",
+              "GCS",
+              "AZURE",
+              "LOCAL",
+              "REMOTE_URL",
+              "BASETEN_TRAINING"
+            ]
+          },
+          "url": "https://github.com/basetenlabs/truss/blob/a24b9dc69364a7fb4a3cb374ea7d3ba71bcf356b/truss/base/trt_llm_config.py#L138",
+          "evidence": "repo:truss/base/trt_llm_config.py:138"
+        },
+        {
+          "area": "deployment",
+          "name": "BIS-LLM (Baseten Inference Stack v2) bis_llm block",
+          "detail": "MoE/large-model engine configured in bis_llm.config: engine_backend vllm | trtllm, checkpoint_name, tensor_parallel_size, engine_config (max_num_seqs, max_num_batched_tokens, max_model_len, gpu_memory_utilization, enable_prefix_caching, enable_chunked_prefill). Enterprise/pilot.",
+          "params": {
+            "engine_backend": [
+              "vllm",
+              "trtllm"
+            ]
+          },
+          "url": "https://docs.baseten.co/engines/bis-llm/overview.md",
+          "evidence": "page"
+        },
+        {
+          "area": "deployment",
+          "name": "BEI / BEI-Bert embedding engines",
+          "detail": "BEI (causal embedders, FP8/FP4) and BEI-Bert (BERT-family, FP16/BF16) on trt_llm v1 with base_model encoder | encoder_bert; routes /v1/embeddings, /rerank, /predict, /predict_tokens (NER), /v1/systemone; data-parallel 1-8 GPUs per replica.",
+          "url": "https://docs.baseten.co/engines/bei/overview.md",
+          "evidence": "page"
+        },
+        {
+          "area": "deployment",
+          "name": "Truss-managed BEIv3 `bei:` block (repo main)",
+          "detail": "New top-level `bei` config: backend nvidia | tpu, per-model quantization none | fp8 | mxfp8 | nvfp4, multiple served models per replica. Present in repo main; not found in docs pages read.",
+          "params": {
+            "backend": [
+              "nvidia",
+              "tpu"
+            ],
+            "quantization": [
+              "none",
+              "fp8",
+              "mxfp8",
+              "nvfp4"
+            ]
+          },
+          "url": "https://github.com/basetenlabs/truss/blob/a24b9dc69364a7fb4a3cb374ea7d3ba71bcf356b/truss/base/bei_config.py#L18",
+          "evidence": "repo:truss/base/bei_config.py:18"
+        },
+        {
+          "area": "deployment",
+          "name": "Chains",
+          "detail": "Framework for multi-step, multi-model pipelines (Chainlets); deploy, invoke, watch/live-patch, streaming, binary IO; Engine-Builder models usable as chainlets. Rolling deployments not supported for Chains; Chains still support canary.",
+          "url": "https://docs.baseten.co/development/chain/overview.md",
+          "evidence": "page"
+        },
+        {
+          "area": "deployment",
+          "name": "Model APIs (shared per-token endpoints)",
+          "detail": "Hosted LLMs at inference.baseten.co with OpenAI Chat Completions, OpenAI Responses and Anthropic Messages; 'Fast' variants with separate slugs/pricing; System One decision models.",
+          "url": "https://docs.baseten.co/inference/model-apis/overview.md",
+          "evidence": "page"
+        },
+        {
+          "area": "deployment",
+          "name": "Async inference",
+          "detail": "Queue requests to any dedicated deployment with webhook delivery; queue up to 72 h, each attempt up to 1 h, retries; not available on Model APIs or with streaming.",
+          "params": {
+            "max_queue_hours": 72,
+            "max_attempt_hours": 1
+          },
+          "url": "https://docs.baseten.co/inference/async.md",
+          "evidence": "page"
+        },
+        {
+          "area": "autoscaling",
+          "name": "Autoscaling parameters",
+          "detail": "min_replica (default 0 = scale to zero), max_replica (1), autoscaling_window (60s, 10-3600), scale_down_delay (900s, 0-3600), max_scale_down_rate (50%, 1-50), concurrency_target (1), target_utilization_percentage (70%, 1-100). desired = ceil(concurrent / (concurrency_target x utilization)).",
+          "params": {
+            "min_replica": 0,
+            "max_replica": 1,
+            "autoscaling_window_s": [
+              60,
+              10,
+              3600
+            ],
+            "scale_down_delay_s": [
+              900,
+              0,
+              3600
+            ],
+            "max_scale_down_rate_pct": [
+              50,
+              1,
+              50
+            ],
+            "concurrency_target": 1,
+            "target_utilization_percentage": [
+              70,
+              1,
+              100
+            ]
+          },
+          "url": "https://docs.baseten.co/deployment/autoscaling/overview.md",
+          "evidence": "page"
+        },
+        {
+          "area": "autoscaling",
+          "name": "BIS-LLM token-based autoscaling",
+          "detail": "Scales on target_in_flight_tokens (prefill uncached + decode sequence tokens) via additional_autoscaling_config.metrics [in_flight_tokens]; API rejects concurrency_target / target_utilization; BIS-LLM defaults scale_down_delay 300s, max_scale_down_rate 20%.",
+          "url": "https://docs.baseten.co/engines/performance-concepts/autoscaling-engines.md",
+          "evidence": "page"
+        },
+        {
+          "area": "autoscaling",
+          "name": "Engine autoscaling recommendations",
+          "detail": "BEI: target utilization 25%, concurrency 12; Engine-Builder-LLM: 40-50% utilization, concurrency 32-256 and <= max_batch_size.",
+          "url": "https://docs.baseten.co/engines/performance-concepts/autoscaling-engines.md",
+          "evidence": "page"
+        },
+        {
+          "area": "autoscaling",
+          "name": "Autoscaling schedules",
+          "detail": "Up to 10 per-environment schedules (Daily, Hourly, One time) each with own min/max replicas and optional other settings.",
+          "params": {
+            "max_schedules": 10,
+            "cadences": [
+              "daily",
+              "hourly",
+              "one_time"
+            ]
+          },
+          "url": "https://docs.baseten.co/deployment/autoscaling/schedules.md",
+          "evidence": "page"
+        },
+        {
+          "area": "autoscaling",
+          "name": "Development deployment limits",
+          "detail": "Development deployments fixed at 0-1 replicas; timing and concurrency settings adjustable.",
+          "url": "https://docs.baseten.co/deployment/autoscaling/overview.md",
+          "evidence": "page"
+        },
+        {
+          "area": "autoscaling",
+          "name": "Cold-start phases and Startup time card",
+          "detail": "Startup phases: Acquiring resources, Pulling image, Pulling weights (BDN), Loading model; card shows p50/p90/p95/p99 and per-replica history (Succeeded/Failed/Stalled >30 min); image streaming for Truss-built images.",
+          "url": "https://docs.baseten.co/deployment/autoscaling/startup-times.md",
+          "evidence": "page"
+        },
+        {
+          "area": "autoscaling",
+          "name": "Startup cache (compile cache reuse)",
+          "detail": "Saves torch.compile/Triton/CUDA JIT caches from first replica and restores on later replicas.",
+          "url": "https://docs.baseten.co/development/model/startup-cache.md",
+          "evidence": "page"
+        },
+        {
+          "area": "autoscaling",
+          "name": "Baseten Delivery Network weight caching",
+          "detail": "Multi-tier (in-cluster + node-level) weight caching, single-flight downloads; automatic on engine-builder deployments.",
+          "url": "https://docs.baseten.co/deployment/autoscaling/startup-times.md",
+          "evidence": "page"
+        },
+        {
+          "area": "optimisation",
+          "name": "Quantization support by engine and GPU",
+          "detail": "FP8, FP8_KV, FP4, FP4_KV, FP4_MLP_ONLY, no_quant on BIS-LLM/Engine-Builder/BEI; INT8/SmoothQuant only Engine-Builder v1; FP4 requires B200; pre-quantized ModelOpt checkpoints via no_quant; GPTQ/AWQ rejected; calibration calib_size/calib_dataset/calib_max_seq_length (defaults 1024, abisee/cnn_dailymail, 1536).",
+          "url": "https://docs.baseten.co/engines/performance-concepts/quantization-guide.md",
+          "evidence": "page"
+        },
+        {
+          "area": "optimisation",
+          "name": "Lookahead decoding (Engine-Builder-LLM v1)",
+          "detail": "trt_llm.build.speculator speculative_decoding_mode LOOKAHEAD_DECODING with lookahead_windows_size, lookahead_ngram_size, lookahead_verification_set_size, enable_b10_lookahead; disables structured output enforcement and chunked prefill; not T4/V100.",
+          "params": {
+            "modes": [
+              "DRAFT_TOKENS_EXTERNAL",
+              "LOOKAHEAD_DECODING"
+            ]
+          },
+          "url": "https://docs.baseten.co/engines/engine-builder-llm/lookahead-decoding.md",
+          "evidence": "page"
+        },
+        {
+          "area": "optimisation",
+          "name": "BIS-LLM speculative decoding",
+          "detail": "speculative_config.decoding_type Eagle | MTP | NGram, with speculative_model_dir (Eagle), num_nextn_predict_layers (MTP), max_draft_len. Enterprise.",
+          "params": {
+            "decoding_type": [
+              "Eagle",
+              "MTP",
+              "NGram"
+            ]
+          },
+          "url": "https://docs.baseten.co/engines/bis-llm/advanced-features.md",
+          "evidence": "page"
+        },
+        {
+          "area": "optimisation",
+          "name": "KV-aware routing (BIS-LLM)",
+          "detail": "Router scores workers by cached prefix vs load; b10_routing_config router_queue_policy fcfs | wspt, router_overlap_score_weight 3.5, router_temperature 0.05; on by default for BIS-LLM.",
+          "url": "https://docs.baseten.co/engines/bis-llm/advanced-features.md",
+          "evidence": "page"
+        },
+        {
+          "area": "optimisation",
+          "name": "Disaggregated prefill/decode serving",
+          "detail": "is_disaggregated + b10_disagg_config prefill_workers_per_replica / decode_workers_per_replica; limited availability.",
+          "url": "https://docs.baseten.co/engines/bis-llm/advanced-features.md",
+          "evidence": "page"
+        },
+        {
+          "area": "optimisation",
+          "name": "Prompt caching and session affinity (Model APIs)",
+          "detail": "Automatic KV-cache reuse billed at discounted cached-input rate; x-session-affinity header routes a session to the same replica (~60 rpm per session recommended); usage.prompt_tokens_details.cached_tokens reported.",
+          "params": {
+            "header": "x-session-affinity"
+          },
+          "url": "https://docs.baseten.co/inference/model-apis/pricing-and-limits.md",
+          "evidence": "page"
+        },
+        {
+          "area": "optimisation",
+          "name": "Sticky sessions on dedicated deployments",
+          "detail": "x-session-affinity header pins related requests to one replica on dedicated (BIS-LLM) deployments.",
+          "url": "https://docs.baseten.co/engines/bis-llm/advanced-features.md",
+          "evidence": "page"
+        },
+        {
+          "area": "optimisation",
+          "name": "Structured outputs / JSON mode",
+          "detail": "OpenAI response_format json_schema (structured outputs) and json_object (JSON mode) on all Model API LLMs and Engine-Builder/BIS-LLM.",
+          "url": "https://docs.baseten.co/inference/structured-outputs.md",
+          "evidence": "page"
+        },
+        {
+          "area": "optimisation",
+          "name": "Function calling",
+          "detail": "OpenAI-style tools on Chat Completions and Responses; server-side web search tool for Model APIs.",
+          "url": "https://docs.baseten.co/inference/function-calling.md",
+          "evidence": "page"
+        },
+        {
+          "area": "optimisation",
+          "name": "Batch inference",
+          "detail": "No batch-file API found; bulk work uses async inference (webhooks, 72 h queue) and the Performance Client for client-side batching.",
+          "url": "https://docs.baseten.co/inference/async.md",
+          "evidence": "page"
+        },
+        {
+          "area": "optimisation",
+          "name": "Embeddings / rerank / classification",
+          "detail": "BEI serves /v1/embeddings, /rerank, /predict; up to 1,400 embeddings/s on H100 per docs.",
+          "url": "https://docs.baseten.co/engines/bei/overview.md",
+          "evidence": "page"
+        },
+        {
+          "area": "optimisation",
+          "name": "Multi-LoRA serving (Engine-Builder-LLM)",
+          "detail": "lora_adapters defined at build time, selected per request; all adapters share rank/target modules; lora_configuration.max_lora_rank (docs example 16; repo default 64).",
+          "url": "https://docs.baseten.co/engines/engine-builder-llm/lora-support.md",
+          "evidence": "page"
+        },
+        {
+          "area": "observability",
+          "name": "Dashboard metrics",
+          "detail": "Inference volume, response time, time to first byte (TTFT proxy), request/response size, replicas (active/desired), restarts, concurrent requests, CPU/memory, GPU usage/memory, org GPU usage, vLLM/SGLang and BIS-LLM engine graphs, LLM token speed, Model API metrics, async queue.",
+          "url": "https://docs.baseten.co/observability/metrics.md",
+          "evidence": "page"
+        },
+        {
+          "area": "observability",
+          "name": "Exported metric names",
+          "detail": "e.g. baseten_inference_requests_total, baseten_end_to_end_response_time_seconds, baseten_time_to_first_byte_seconds, baseten_replicas_desired/active/starting, baseten_gpu_utilization, baseten_gpu_memory_used, baseten_concurrent_requests, baseten_llm_tokens_per_second_per_request, baseten_llm_kv_cache_hit_rate, baseten_llm_in_flight_tokens, baseten_llm_spec_decode_num_accepted_tokens_total, baseten_model_api_time_to_first_token_seconds.",
+          "url": "https://docs.baseten.co/observability/export-metrics/supported-metrics.md",
+          "evidence": "page"
+        },
+        {
+          "area": "observability",
+          "name": "Metrics export targets",
+          "detail": "OTLP push (recommended) or scrape Prometheus-format endpoint https://app.baseten.co/metrics with a metrics-only API key; guides for Prometheus, Datadog (OTLP/Collector), Grafana Cloud, New Relic; custom app metrics via metrics_endpoint.",
+          "url": "https://docs.baseten.co/observability/export-metrics/overview.md",
+          "evidence": "page"
+        },
+        {
+          "area": "observability",
+          "name": "Tracing and SSH runtime options",
+          "detail": "runtime.enable_tracing_data enables OTEL trace export; runtime.remote_ssh enables SSH into running replicas; enable_debug_logs.",
+          "url": "https://github.com/basetenlabs/truss/blob/a24b9dc69364a7fb4a3cb374ea7d3ba71bcf356b/truss/base/truss_config.py#L1056",
+          "evidence": "repo:truss/base/truss_config.py:1056"
+        },
+        {
+          "area": "environments",
+          "name": "Environments (production + custom)",
+          "detail": "Named release targets with stable endpoint and own autoscaling/monitoring/promotion settings; production exists by default and can't be deleted; custom environments e.g. staging.",
+          "url": "https://docs.baseten.co/deployment/environments.md",
+          "evidence": "page"
+        },
+        {
+          "area": "environments",
+          "name": "Published vs development deployments",
+          "detail": "Published deployments (default push) support full autoscaling; development (`--watch`) live-reloads, 0-1 replica; promotion creates a new published deployment.",
+          "url": "https://docs.baseten.co/deployment/deployments.md",
+          "evidence": "page"
+        },
+        {
+          "area": "environments",
+          "name": "Rolling deployments and rollback",
+          "detail": "Default for new environments; max_surge_percent / max_unavailable_percent modes; pause, resume, cancel (traffic returns to previous, RAMPING_DOWN), force cancel, force roll forward; previous deployment SCALE_TO_ZERO or DEACTIVATE. Canary promotions deprecated for models.",
+          "url": "https://docs.baseten.co/deployment/rolling-deployments.md",
+          "evidence": "page"
+        },
+        {
+          "area": "environments",
+          "name": "Shadow traffic",
+          "detail": "Copy a share of live traffic to another environment/deployment; session-aware sampling via x-session-affinity.",
+          "url": "https://docs.baseten.co/deployment/environments.md",
+          "evidence": "page"
+        },
+        {
+          "area": "environments",
+          "name": "Deployment names and labels",
+          "detail": "Rename deployments; JSON key-value labels for ownership/CI.",
+          "url": "https://docs.baseten.co/deployment/deployments.md",
+          "evidence": "page"
+        },
+        {
+          "area": "training",
+          "name": "Training Jobs (BYO container)",
+          "detail": "Run Axolotl, TRL (SFT/DPO/GRPO), VeRL, MS-Swift or custom code on managed GPUs via `baseten train push`; access must be enabled.",
+          "url": "https://docs.baseten.co/training/overview.md",
+          "evidence": "page"
+        },
+        {
+          "area": "training",
+          "name": "Checkpoints",
+          "detail": "CheckpointingConfig(enabled=True); write to $BT_CHECKPOINT_DIR, synced to Baseten storage; checkpoint expiry/TTL, list, download.",
+          "url": "https://docs.baseten.co/training/concepts/checkpoints.md",
+          "evidence": "page"
+        },
+        {
+          "area": "training",
+          "name": "Deploy from checkpoint",
+          "detail": "`baseten train checkpoint deploy --job-id`; LoRA needs auto_mapping.base_model_class; Engine-Builder/BEI path; Truss training_checkpoints / BASETEN_TRAINING source.",
+          "url": "https://docs.baseten.co/training/deployment.md",
+          "evidence": "page"
+        },
+        {
+          "area": "training",
+          "name": "Multinode training and spot capacity",
+          "detail": "node_count over InfiniBand; spot jobs on idle org GPUs within spot quota; per-GPU-type on-demand and spot quotas.",
+          "url": "https://docs.baseten.co/training/concepts/multinode.md",
+          "evidence": "page"
+        },
+        {
+          "area": "training",
+          "name": "Loops (LoRA SFT/RL SDK)",
+          "detail": "Python SDK forward_backward/optim_step/sample; serverless (per-token) or dedicated (GPU time); Tinker-compatible; losses cross_entropy, dpo, importance_sampling, ppo, cispo, dppo, dro, score_centered_reinforce; `baseten loops checkpoint deploy`.",
+          "params": {
+            "loss_fn": [
+              "cross_entropy",
+              "dpo",
+              "importance_sampling",
+              "ppo",
+              "cispo",
+              "dppo",
+              "dro",
+              "score_centered_reinforce"
+            ]
+          },
+          "url": "https://docs.baseten.co/loops/overview.md",
+          "evidence": "page"
+        },
+        {
+          "area": "security",
+          "name": "RBAC roles",
+          "detail": "Admin, Member, Viewer (single-team); Teams (Enterprise) add org roles + per-team roles, team-isolated models, secrets, keys.",
+          "params": {
+            "roles": [
+              "Admin",
+              "Member",
+              "Viewer"
+            ]
+          },
+          "url": "https://docs.baseten.co/organization/access.md",
+          "evidence": "page"
+        },
+        {
+          "area": "security",
+          "name": "SSO / SCIM",
+          "detail": "SAML 2.0 SSO and SCIM 2.0 via WorkOS (Okta, Entra ID, Google Workspace); Enterprise.",
+          "url": "https://docs.baseten.co/organization/sso-and-scim.md",
+          "evidence": "page"
+        },
+        {
+          "area": "security",
+          "name": "API keys",
+          "detail": "Personal, team (Full access / Invoke dedicated models / Invoke Model APIs / Export metrics), environment-scoped, API-key-management keys; expiry, rotation; workload identity federation (GitHub, AWS, GCP, Azure) tokens <1 h.",
+          "url": "https://docs.baseten.co/organization/api-keys.md",
+          "evidence": "page"
+        },
+        {
+          "area": "security",
+          "name": "Audit logs",
+          "detail": "Activity log for models, Chains, secrets, API keys, environments, users; Enterprise export to SIEM via WorkOS.",
+          "url": "https://docs.baseten.co/organization/audit-logs.md",
+          "evidence": "page"
+        },
+        {
+          "area": "security",
+          "name": "Restricted environments",
+          "detail": "Admins restrict who can modify environments such as production.",
+          "url": "https://docs.baseten.co/organization/restricted-environments.md",
+          "evidence": "page"
+        },
+        {
+          "area": "security",
+          "name": "Compliance and data handling",
+          "detail": "SOC 2 Type II, HIPAA, GDPR programs; ZDR for Model APIs and synchronous dedicated requests; TLS 1.2+, AES-256 at rest.",
+          "url": "https://docs.baseten.co/security.md",
+          "evidence": "page"
+        },
+        {
+          "area": "security",
+          "name": "Hosting options",
+          "detail": "Baseten Cloud (multi-tenant), Single-tenant (isolated VPC, PrivateLink-style private networking, restricted egress), Self-hosted (workload plane in customer VPC on AWS/GCP/OCI; control plane at Baseten; mTLS), Hybrid.",
+          "url": "https://docs.baseten.co/hosting-options/self-hosted.md",
+          "evidence": "page"
+        },
+        {
+          "area": "security",
+          "name": "Regions",
+          "detail": "Regional deployments (one region per deployment, compliance policy) and regional environments (region-specific endpoint model-{id}-{env}.api.baseten.co), configured by Baseten.",
+          "url": "https://docs.baseten.co/deployment/regional-environments.md",
+          "evidence": "page"
+        },
+        {
+          "area": "security",
+          "name": "Multi-cloud Capacity Management (MCM)",
+          "detail": "Provisions GPUs across cloud providers/regions; active-active across clusters and clouds with rerouting.",
+          "url": "https://docs.baseten.co/concepts/howbasetenworks.md",
+          "evidence": "page"
+        },
+        {
+          "area": "pricing",
+          "name": "Dedicated per-minute GPU instance list prices",
+          "detail": "Per-minute billing per replica; list prices shown (USD/min, retrieved 2026-12-11).",
+          "params": {
+            "H100": 0.10833,
+            "H100:8": 0.86664,
+            "H100MIG": 0.0625,
+            "H200": 0.125,
+            "H200:8": 1.0,
+            "B200": 0.16633,
+            "B200:8": 1.33064,
+            "RTX-PRO-6000": 0.06667,
+            "L4:4x16": 0.01414,
+            "A10Gx4x16": 0.02012,
+            "T4x4x16": 0.01052,
+            "cpu_1x2": 0.00058,
+            "unit": "USD per minute",
+            "date": "2026-12-11"
+          },
+          "url": "https://docs.baseten.co/deployment/resources.md",
+          "evidence": "page"
+        },
+        {
+          "area": "pricing",
+          "name": "Model API per-token pricing and cached-input discount",
+          "detail": "Per million input/output tokens, rates on www.baseten.co/pricing (not reachable here); cached input billed at a discounted rate; Fast fallback billed at base rates; RPM/TPM limits, budgets.",
+          "url": "https://docs.baseten.co/inference/model-apis/pricing-and-limits.md",
+          "evidence": "page"
+        },
+        {
+          "area": "pricing",
+          "name": "Billing granularity",
+          "detail": "Dedicated, Model APIs, Training usage reported separately; usage updated hourly; monthly budget.",
+          "url": "https://docs.baseten.co/organization/billing.md",
+          "evidence": "page"
+        },
+        {
+          "area": "pricing",
+          "name": "Loops billing",
+          "detail": "Serverless Loops billed per token trained/sampled; dedicated Loops billed for GPU time.",
+          "url": "https://docs.baseten.co/loops/availability-modes/overview.md",
+          "evidence": "page"
+        }
+      ]
+    },
+    "fireworks": {
+      "sources": [
+        {
+          "url": "https://docs.fireworks.ai/llms.txt",
+          "kind": "docs"
+        },
+        {
+          "url": "https://docs.fireworks.ai/updates/changelog.md",
+          "kind": "docs"
+        }
+      ],
+      "features": [
+        {
+          "area": "deployment",
+          "name": "On-demand (dedicated) vs serverless",
+          "detail": "On-demand deployments give dedicated GPUs billed per GPU-second with no hard rate limits; serverless is per-token with shared rate limits.",
+          "url": "https://docs.fireworks.ai/guides/ondemand-deployments.md",
+          "evidence": "page"
+        },
+        {
+          "area": "deployment",
+          "name": "Deployment shapes",
+          "detail": "Pre-validated templates: Fast (low latency), Throughput (cost-per-token at scale), Minimal (lowest cost); `--deployment-shape default` lets server pick; shapes are versioned (deployment-shape-version match/list/get); shapeless creation requires --accept-shapeless-risk.",
+          "params": {
+            "shapes": [
+              "fast",
+              "throughput",
+              "minimal",
+              "default"
+            ]
+          },
+          "url": "https://docs.fireworks.ai/guides/ondemand-deployments.md",
+          "evidence": "page"
+        },
+        {
+          "area": "deployment",
+          "name": "--accelerator-type values",
+          "detail": "NVIDIA_A100_80GB, NVIDIA_H100_80GB, NVIDIA_H200_141GB, NVIDIA_B200_180GB, NVIDIA_B300_288GB, AMD_MI325X_256GB, AMD_MI350X_288GB; --accelerator-count per replica.",
+          "params": {
+            "values": [
+              "NVIDIA_A100_80GB",
+              "NVIDIA_H100_80GB",
+              "NVIDIA_H200_141GB",
+              "NVIDIA_B200_180GB",
+              "NVIDIA_B300_288GB",
+              "AMD_MI325X_256GB",
+              "AMD_MI350X_288GB"
+            ]
+          },
+          "url": "https://docs.fireworks.ai/tools-sdks/firectl/commands/deployment-create.md",
+          "evidence": "page"
+        },
+        {
+          "area": "deployment",
+          "name": "--precision values",
+          "detail": "Serving precision one of FP8, FP16, FP4, BF16.",
+          "params": {
+            "values": [
+              "FP8",
+              "FP16",
+              "FP4",
+              "BF16"
+            ]
+          },
+          "url": "https://docs.fireworks.ai/tools-sdks/firectl/commands/deployment-create.md",
+          "evidence": "page"
+        },
+        {
+          "area": "deployment",
+          "name": "--long-prompt",
+          "detail": "Whether the deployment is optimized for long prompts.",
+          "url": "https://docs.fireworks.ai/tools-sdks/firectl/commands/deployment-create.md",
+          "evidence": "page"
+        },
+        {
+          "area": "deployment",
+          "name": "--max-context-length",
+          "detail": "Override model context window (0 = model default).",
+          "url": "https://docs.fireworks.ai/tools-sdks/firectl/commands/deployment-create.md",
+          "evidence": "page"
+        },
+        {
+          "area": "deployment",
+          "name": "--region placement",
+          "detail": "GLOBAL (default), US, CANADA, EUROPE, APAC multi-regions or single regions (e.g. US_IOWA_1); fixed at creation; non-GLOBAL needs granted quota.",
+          "params": {
+            "multi_regions": [
+              "GLOBAL",
+              "US",
+              "CANADA",
+              "EUROPE",
+              "APAC"
+            ]
+          },
+          "url": "https://docs.fireworks.ai/guides/ondemand-deployments.md",
+          "evidence": "page"
+        },
+        {
+          "area": "deployment",
+          "name": "Preemptible deployments",
+          "detail": "`--preemptible` borrows idle reserved GPUs at 50% off on-demand; separate quota; for evals/offline only; set at creation (firectl >=1.7.26).",
+          "url": "https://docs.fireworks.ai/guides/ondemand-deployments.md",
+          "evidence": "page"
+        },
+        {
+          "area": "deployment",
+          "name": "Revocable replicas",
+          "detail": "--max-with-revocable-replica-count: replicas above max_replica_count are revocable.",
+          "url": "https://docs.fireworks.ai/tools-sdks/firectl/commands/deployment-create.md",
+          "evidence": "page"
+        },
+        {
+          "area": "deployment",
+          "name": "Direct route / private endpoints",
+          "detail": "--direct-route-type INTERNET | GCP_PRIVATE_SERVICE_CONNECT | AWS_PRIVATELINK bypasses API gateway, with --direct-route-api-keys; enterprise only.",
+          "params": {
+            "values": [
+              "INTERNET",
+              "GCP_PRIVATE_SERVICE_CONNECT",
+              "AWS_PRIVATELINK"
+            ]
+          },
+          "url": "https://docs.fireworks.ai/tools-sdks/firectl/commands/deployment-create.md",
+          "evidence": "page"
+        },
+        {
+          "area": "deployment",
+          "name": "Custom model upload",
+          "detail": "Upload HF-format models for supported architectures; server-side validation (VALIDATING->READY/FAILED) and resumable uploads (firectl >=1.8.29).",
+          "url": "https://docs.fireworks.ai/models/uploading-custom-models.md",
+          "evidence": "page"
+        },
+        {
+          "area": "deployment",
+          "name": "Serverless modes",
+          "detail": "Standard, Priority (service_tier priority), Fast (100+ tok/s, router model IDs), Ultra-fast (3-6x, up to 8x agentic coding), Flex (50% of Standard, slower), Spot (service_tier spot, 50%, best-effort).",
+          "params": {
+            "modes": [
+              "standard",
+              "priority",
+              "fast",
+              "ultra-fast",
+              "flex",
+              "spot"
+            ]
+          },
+          "url": "https://docs.fireworks.ai/serverless/serverless-modes.md",
+          "evidence": "page"
+        },
+        {
+          "area": "deployment",
+          "name": "Reserved Throughput (serverless)",
+          "detail": "Pre-purchase $/minute serverless throughput with SLA; overage at standard serverless rates; use-it-or-lose-it per minute.",
+          "url": "https://docs.fireworks.ai/serverless/reserved-throughput.md",
+          "evidence": "page"
+        },
+        {
+          "area": "deployment",
+          "name": "Reserved capacity (dedicated)",
+          "detail": "Enterprise GPU reservations, typically 1-year: guaranteed capacity, higher quotas, lower GPU-hour prices, pre-GA hardware/regions; billed until end regardless of use.",
+          "url": "https://docs.fireworks.ai/deployments/reservations.md",
+          "evidence": "page"
+        },
+        {
+          "area": "deployment",
+          "name": "Deployment tags",
+          "detail": "Key-value tags on dedicated deployments (firectl deployment tag set/list/unset, >=1.8.3).",
+          "url": "https://docs.fireworks.ai/deployments/deployment-tags.md",
+          "evidence": "page"
+        },
+        {
+          "area": "autoscaling",
+          "name": "Autoscaling policy flags",
+          "detail": "--min-replica-count (0 = scale to zero), --max-replica-count (1), --scale-up-window (30s), --scale-down-window (10m), --scale-to-zero-window (1h, min 5m), --load-targets (default=0.8).",
+          "params": {
+            "min_replica_count": 0,
+            "max_replica_count": 1,
+            "scale_up_window": "30s",
+            "scale_down_window": "10m",
+            "scale_to_zero_window": "1h (min 5m)",
+            "load_targets_default": 0.8
+          },
+          "url": "https://docs.fireworks.ai/deployments/autoscaling.md",
+          "evidence": "page"
+        },
+        {
+          "area": "autoscaling",
+          "name": "Load target types",
+          "detail": "default (0-1 fraction of replica busyness: KV-cache usage, compute utilization or queue share), tokens_generated_per_second, prompt_tokens_per_second, requests_per_second, concurrent_requests; max replica count across targets wins.",
+          "params": {
+            "keys": [
+              "default",
+              "tokens_generated_per_second",
+              "prompt_tokens_per_second",
+              "requests_per_second",
+              "concurrent_requests"
+            ]
+          },
+          "url": "https://docs.fireworks.ai/deployments/autoscaling.md",
+          "evidence": "page"
+        },
+        {
+          "area": "autoscaling",
+          "name": "Scale-from-zero behaviour",
+          "detail": "Request to a scaled-to-zero deployment immediately returns 503 DEPLOYMENT_SCALING_UP while scale-up starts.",
+          "url": "https://docs.fireworks.ai/deployments/autoscaling.md",
+          "evidence": "page"
+        },
+        {
+          "area": "optimisation",
+          "name": "Quantization",
+          "detail": "Precisions FP16, FP8, BF16, INT8 (per model 'Supported Precisions'); `firectl prepare-model` quantizes to FP8; deployment --precision adds FP4; 30-50% cost reduction claim.",
+          "url": "https://docs.fireworks.ai/models/quantization.md",
+          "evidence": "page"
+        },
+        {
+          "area": "optimisation",
+          "name": "Speculative decoding",
+          "detail": "Default per-model drafter inherited; --draft-model + --draft-token-count; N-gram via --ngram-speculation-length; --disable-speculative-decoding; Predicted Outputs (request prediction/speculation) on top.",
+          "params": {
+            "flags": [
+              "--draft-model",
+              "--draft-token-count",
+              "--ngram-speculation-length",
+              "--disable-speculative-decoding"
+            ]
+          },
+          "url": "https://docs.fireworks.ai/deployments/speculative-decoding.md",
+          "evidence": "page"
+        },
+        {
+          "area": "optimisation",
+          "name": "Predicted Outputs",
+          "detail": "Request-level `prediction` when caller knows most of the expected output (e.g. file edits).",
+          "url": "https://docs.fireworks.ai/guides/predicted-outputs.md",
+          "evidence": "page"
+        },
+        {
+          "area": "optimisation",
+          "name": "Prompt caching",
+          "detail": "On by default for all models/deployments; exact-prefix reuse; up to ~80% TTFT reduction; entries kept minutes to hours, oldest evicted first; dedicated deployments return fireworks-prompt-tokens / fireworks-cached-prompt-tokens headers.",
+          "url": "https://docs.fireworks.ai/guides/prompt-caching.md",
+          "evidence": "page"
+        },
+        {
+          "area": "optimisation",
+          "name": "Session affinity keys",
+          "detail": "Session ID via x-session-affinity header or prompt_cache_key or user field; x-multi-turn-session-id for RL rollouts; dedicated deployments: --enable-session-affinity sticky routing on 'user' (enterprise).",
+          "params": {
+            "keys": [
+              "x-session-affinity",
+              "prompt_cache_key",
+              "user",
+              "x-multi-turn-session-id"
+            ]
+          },
+          "url": "https://docs.fireworks.ai/guides/prompt-caching.md",
+          "evidence": "page"
+        },
+        {
+          "area": "optimisation",
+          "name": "Prompt cache isolation",
+          "detail": "x-prompt-cache-isolation-key header or prompt_cache_isolation_key field separates caches; serverless caches are per account; dedicated deployments share one cache by default; reset_prompt_cache all | none | new_session on weight sync.",
+          "url": "https://docs.fireworks.ai/guides/prompt-caching.md",
+          "evidence": "page"
+        },
+        {
+          "area": "optimisation",
+          "name": "Structured outputs",
+          "detail": "JSON mode (response_format json_schema / json_object) with pattern, length, size, oneOf keywords; Grammar mode with custom BNF grammars.",
+          "url": "https://docs.fireworks.ai/structured-responses/structured-response-formatting.md",
+          "evidence": "page"
+        },
+        {
+          "area": "optimisation",
+          "name": "Function calling",
+          "detail": "OpenAI-compatible tools, tool_choice (e.g. 'required' or a specific function), parallel tool calls on some models.",
+          "url": "https://docs.fireworks.ai/guides/function-calling.md",
+          "evidence": "page"
+        },
+        {
+          "area": "optimisation",
+          "name": "Batch API (paused)",
+          "detail": "Batch API at 50% off serverless with automatic prompt caching; currently paused: no new jobs, uploads error, stored inputs/outputs to be deleted; migrate to preemptible deployments, Spot or Flex.",
+          "url": "https://docs.fireworks.ai/guides/batch-inference.md",
+          "evidence": "page"
+        },
+        {
+          "area": "optimisation",
+          "name": "Embeddings and rerank",
+          "detail": "OpenAI-compatible /inference/v1/embeddings (Qwen3 Embedding 8B serverless, 4B/0.6B dedicated, Voyage, legacy BERT, LLM hidden states, uploads) and /inference/v1/rerank (Qwen3 Reranker, Voyage ReRank 2.5); `dimensions` resizing.",
+          "url": "https://docs.fireworks.ai/guides/querying-embeddings-models.md",
+          "evidence": "page"
+        },
+        {
+          "area": "optimisation",
+          "name": "Multi-LoRA on dedicated deployments",
+          "detail": "Live merge (one adapter, no overhead) or multi-LoRA with --enable-addons and `firectl load-lora`; addons only on BF16 shapes, not FP8/FP4.",
+          "url": "https://docs.fireworks.ai/fine-tuning/deploying-loras.md",
+          "evidence": "page"
+        },
+        {
+          "area": "optimisation",
+          "name": "Specialized Model Inference (serverless LoRA)",
+          "detail": "LoRA adapters on shared serverless pool, billed per token at base model price; GLM 5.3 Flash, Kimi K3, Muse Glimmer 30B; max rank 64; 3 adapters per base model per account; GA 2026-12-09.",
+          "params": {
+            "max_lora_rank": 64,
+            "max_adapters_per_base": 3
+          },
+          "url": "https://docs.fireworks.ai/serverless/specialized-model-inference/overview.md",
+          "evidence": "page"
+        },
+        {
+          "area": "optimisation",
+          "name": "Routers",
+          "detail": "Router resource splits traffic across deployments proportional to replica count; stable alias, A/B tests, gradual migration; multi-region deployments only.",
+          "url": "https://docs.fireworks.ai/deployments/routers.md",
+          "evidence": "page"
+        },
+        {
+          "area": "observability",
+          "name": "Prometheus metrics endpoint",
+          "detail": "https://api.fireworks.ai/v1/accounts/<account-id>/metrics with API key; updated every 30s; max 6 req/min; integrates with Prometheus, OTel Collector, Datadog Agent, Vector, Grafana, New Relic.",
+          "url": "https://docs.fireworks.ai/deployments/exporting-metrics.md",
+          "evidence": "page"
+        },
+        {
+          "area": "observability",
+          "name": "Exported metrics",
+          "detail": "request_counter_total, requests_error_total (by http_code), tokens_cached_prompt_total, tokens_prompt_total, latency_to_first_token_ms_bucket, latency_overall_ms_bucket, latency_generation_per_token_ms_bucket, latency_prefill_ms_bucket and queue buckets, tokens per request, generator_kv_blocks_fraction, generator_kv_slots_fraction, generator_model_forward_time, requests_coordinator_concurrent_count, prefiller_prompt_cache_ttl. No GPU-utilization or replica-count metric listed.",
+          "url": "https://docs.fireworks.ai/deployments/exporting-metrics.md",
+          "evidence": "page"
+        },
+        {
+          "area": "observability",
+          "name": "Billing / usage export",
+          "detail": "Billing and usage data are exported separately from performance metrics (Exporting Billing Metrics).",
+          "url": "https://docs.fireworks.ai/deployments/exporting-metrics.md",
+          "evidence": "page"
+        },
+        {
+          "area": "environments",
+          "name": "Deployment versions / promotion",
+          "detail": "No environment or promotion concept found; deployment shapes are versioned, deployments updated in place with `firectl deployment update`, and routers provide stable aliases and replica-weighted traffic shifting; rollback by rescaling old deployment.",
+          "url": "https://docs.fireworks.ai/deployments/routers.md",
+          "evidence": "page"
+        },
+        {
+          "area": "environments",
+          "name": "Deployment update flags",
+          "detail": "`firectl deployment update` changes shape, accelerators, precision, speculation, addons, session affinity, autoscaling, long-prompt, direct route; region cannot be changed in place.",
+          "url": "https://docs.fireworks.ai/tools-sdks/firectl/commands/deployment-update.md",
+          "evidence": "page"
+        },
+        {
+          "area": "fine-tuning",
+          "name": "Training API (Serverless Training)",
+          "detail": "Write your own loop; shared trainers, per-token billing; SFT, DPO, RL, distillation, custom loss; LoRA only (positive rank, e.g. 8 or 16); free tier for Inkling 2 Small and GLM 5.3 Flash.",
+          "url": "https://docs.fireworks.ai/fine-tuning/training-api/serverless.md",
+          "evidence": "page"
+        },
+        {
+          "area": "fine-tuning",
+          "name": "Dedicated Training",
+          "detail": "Own loop on reserved GPUs, full-parameter training and more models, billed per GPU hour; training shapes.",
+          "url": "https://docs.fireworks.ai/fine-tuning/finetuning-intro.md",
+          "evidence": "page"
+        },
+        {
+          "area": "fine-tuning",
+          "name": "Managed SFT / DPO (retired)",
+          "detail": "Managed SFT and DPO no longer accept new jobs; migrate to Training API (migrate_managed_job.py); existing models stay deployable.",
+          "url": "https://docs.fireworks.ai/fine-tuning/migrate-from-managed-training.md",
+          "evidence": "page"
+        },
+        {
+          "area": "fine-tuning",
+          "name": "Managed RFT (paused)",
+          "detail": "Managed reinforcement fine-tuning paused 2026-10-01; 70 RFT-only models no longer fine-tunable; use RL on Training API.",
+          "url": "https://docs.fireworks.ai/updates/changelog.md",
+          "evidence": "page"
+        },
+        {
+          "area": "fine-tuning",
+          "name": "SFT job flags (firectl)",
+          "detail": "--base-model / --warm-start-from, --dataset, --evaluation-dataset, --epochs, --learning-rate, warmup/scheduler (constant, linear, cosine), --max-context-length, --lora-rank (default 8), --full-parameter (rank 0, bf16).",
+          "params": {
+            "lora_rank_default": 8
+          },
+          "url": "https://docs.fireworks.ai/tools-sdks/firectl/commands/supervised-fine-tuning-job-create.md",
+          "evidence": "page"
+        },
+        {
+          "area": "fine-tuning",
+          "name": "Dataset formats",
+          "detail": "SFT: JSONL with OpenAI chat `messages` (+ optional `tools`), vision image parts; DPO: chosen/rejected pairs; Training API reads local JSONL or gs:// paths; Fireworks-hosted dataset APIs retired 2026-11-15.",
+          "url": "https://docs.fireworks.ai/fine-tuning/training-api/cookbook/sft.md",
+          "evidence": "page"
+        },
+        {
+          "area": "fine-tuning",
+          "name": "RL parameters / checkpoints",
+          "detail": "GRPO-style RL recipes; dcp_save_interval for resumable DCP checkpoints; reconnect_and_wait recovery.",
+          "url": "https://docs.fireworks.ai/fine-tuning/rft-parameters-reference.md",
+          "evidence": "page"
+        },
+        {
+          "area": "fine-tuning",
+          "name": "Evaluation of trained models",
+          "detail": "Sample serverless checkpoints via SDK, load promoted LoRA on serverless, or preemptible deployments.",
+          "url": "https://docs.fireworks.ai/fine-tuning/evaluating-fine-tuned-models.md",
+          "evidence": "page"
+        },
+        {
+          "area": "security",
+          "name": "Account roles",
+          "detail": "Admin, User (default), Contributor, Inference user; only Admin creates service-account API keys.",
+          "params": {
+            "roles": [
+              "Admin",
+              "User",
+              "Contributor",
+              "Inference user"
+            ]
+          },
+          "url": "https://docs.fireworks.ai/accounts/users.md",
+          "evidence": "page"
+        },
+        {
+          "area": "security",
+          "name": "Service accounts",
+          "detail": "`firectl user create --service-account`; API keys issued on their behalf; roles assignable.",
+          "url": "https://docs.fireworks.ai/accounts/service-accounts.md",
+          "evidence": "page"
+        },
+        {
+          "area": "security",
+          "name": "SSO",
+          "detail": "Google SSO default; enterprise custom OIDC or SAML 2.0 with SCIM provisioning and group mapping.",
+          "url": "https://docs.fireworks.ai/accounts/sso.md",
+          "evidence": "page"
+        },
+        {
+          "area": "security",
+          "name": "Audit and data-access logs",
+          "detail": "Enterprise; `firectl audit-logs list`, REST API, dashboard.",
+          "url": "https://docs.fireworks.ai/guides/security_compliance/audit_logs.md",
+          "evidence": "page"
+        },
+        {
+          "area": "security",
+          "name": "Compliance",
+          "detail": "SOC 2 Type II, HIPAA, ISO 27001, ISO 27701; GDPR/CCPA alignment.",
+          "url": "https://docs.fireworks.ai/guides/security_compliance/data_security.md",
+          "evidence": "page"
+        },
+        {
+          "area": "security",
+          "name": "Enterprise governance",
+          "detail": "Model access policy, Inference and Dedicated Training Location (account-wide region lock), Zero Data Retention policy (Admin only).",
+          "url": "https://docs.fireworks.ai/accounts/enterprise-features.md",
+          "evidence": "page"
+        },
+        {
+          "area": "security",
+          "name": "Regions and hardware",
+          "detail": "Single regions listed with accelerators (e.g. US_VIRGINIA_1 H100/H200/B200/B300, AP_TAIWAN_1 GB300, NA_BRITISHCOLUMBIA_2 AMD MI350X, US_ARIZONA_3 MI325X); US-only Serverless routers.",
+          "url": "https://docs.fireworks.ai/deployments/regions.md",
+          "evidence": "page"
+        },
+        {
+          "area": "security",
+          "name": "Bring Your Own Cluster (BYOC)",
+          "detail": "Fireworks operates serving stack in customer Kubernetes cluster/cloud account; Private Preview for Enterprise.",
+          "url": "https://docs.fireworks.ai/ecosystem/integrations/byoc/overview.md",
+          "evidence": "page"
+        },
+        {
+          "area": "security",
+          "name": "Training data security",
+          "detail": "Training API tokenizes locally and streams from your bucket; BYOB and dataset creation retired. CMEK (AWS KMS, Google Cloud KMS, Azure Key Vault) documented for managed fine-tuning data.",
+          "url": "https://docs.fireworks.ai/guides/security_compliance/secure_training/byob.md",
+          "evidence": "page"
+        },
+        {
+          "area": "pricing",
+          "name": "Serverless per-token prices (examples)",
+          "detail": "USD per 1M tokens input / cached input / output, Standard tier, retrieved 2026-12-11.",
+          "params": {
+            "GLM 5.3": "1.40/0.26/4.40",
+            "GLM 5.3 Flash": "0.15/0.03/0.50",
+            "Kimi K3": "3.00/0.30/15.00",
+            "DeepSeek V4.1 Flash": "0.30/0.006/1.20",
+            "Kimi K3.1 Pro": "2.00/0.20/10.00",
+            "other <4B": 0.1,
+            "other 4B-16B": 0.2,
+            "other >16B": 0.9,
+            "MoE <=56B": 0.5,
+            "MoE 56.1-176B": 1.2,
+            "embeddings <=150M": 0.008,
+            "embeddings 150-350M": 0.016,
+            "Qwen3 Embedding 8B": 0.1,
+            "date": "2026-12-11"
+          },
+          "url": "https://docs.fireworks.ai/serverless/pricing.md",
+          "evidence": "page"
+        },
+        {
+          "area": "pricing",
+          "name": "Mode and region multipliers",
+          "detail": "Priority 1.25x-1.5x Standard on listed models; Spot and Flex 50% of Standard; US-only variants 1.25x-1.5x Standard (pricing page cites a 50% US-only premium, waived for Muse Spark Open and Rune).",
+          "url": "https://docs.fireworks.ai/serverless/pricing.md",
+          "evidence": "page"
+        },
+        {
+          "area": "pricing",
+          "name": "Prompt-cache discount",
+          "detail": "Cached prompt tokens default 50% discount on serverless, varying by model (pricing table cached-input rates range from 2% of input for DeepSeek V4.1 Flash to about 19% for GLM 5.3); near-free on dedicated.",
+          "params": {
+            "default_discount_pct": 50
+          },
+          "url": "https://docs.fireworks.ai/guides/prompt-caching.md",
+          "evidence": "page"
+        },
+        {
+          "area": "pricing",
+          "name": "Dedicated GPU-second billing",
+          "detail": "On-demand deployments billed per GPU-second; GPU-hour rates only on fireworks.ai/pricing (not reachable); preemptible 50% off.",
+          "url": "https://docs.fireworks.ai/guides/ondemand-deployments.md",
+          "evidence": "page"
+        },
+        {
+          "area": "pricing",
+          "name": "Batch discount",
+          "detail": "Batch API was 50% off serverless prices (Batch currently paused).",
+          "params": {
+            "discount_pct": 50
+          },
+          "url": "https://docs.fireworks.ai/guides/batch-inference.md",
+          "evidence": "page"
+        }
+      ]
+    }
+  }
+}
