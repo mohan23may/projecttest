@@ -16,7 +16,7 @@ from ...adapters.telemetry import ITL_METRIC, SPEC_METRICS, get_telemetry
 from ...auth import current_user
 from ...db import get_db
 from ...routers.common import audit
-from ...services import lifecycle, registry as reg
+from ...services import capacity, lifecycle, registry as reg
 from . import manifests, planner
 from .nim_catalogue import LLM_TASKS, TASKS, get_nim_catalogue
 from .tables import Deployment
@@ -383,7 +383,7 @@ def scale_deployment(deployment_id: str, body: ScaleIn, project_id: str, user=De
         perm.deny("invalid_request", "min_replicas is more than max_replicas", 422)
     e = db.get(models.Endpoint, d.endpoint_id)
     extra = (body.max_replicas - e.max_replicas) * e.gpus_per_replica
-    if extra > 0 and lifecycle.gpus_in_use(db, project) + extra > project.gpu_quota:
+    if extra > 0 and not capacity.fits(db, project, extra, "workload"):
         perm.deny("quota_exceeded", "The new maximum needs more GPUs than the project has left", 403)
     before = {"min_replicas": e.min_replicas, "max_replicas": e.max_replicas}
     e.min_replicas, e.max_replicas = body.min_replicas, body.max_replicas

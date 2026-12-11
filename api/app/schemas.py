@@ -141,6 +141,11 @@ class ProjectPatch(BaseModel):
     max_regression: float | None = Field(default=None, ge=0, le=0.5)
 
 
+class ProjectQuotaIn(BaseModel):
+    model_config = {"extra": "forbid"}
+    gpu_quota: int = Field(ge=0, le=100000)
+
+
 class CollectIn(BaseModel):
     organisation_ids: list[str] | None = None
     start: datetime | None = Field(default=None, alias="from")
@@ -154,3 +159,4 @@ class BareMetalIn(BaseModel):
     image_id: str | None = None                  # default: the platform's hardened Ubuntu image (programme B.4)
     term: str = Field(default="on_demand", pattern="^(on_demand|reserved|committed)$")   # B.8
     term_months: int = Field(default=0, ge=0, le=60)
+    region: str | None = Field(default=None, max_length=32)   # a catalogue region; default the catalogue's default

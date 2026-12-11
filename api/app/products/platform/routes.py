@@ -17,6 +17,7 @@ from ...adapters.orchestration import OrchestrationAdapter, get_orchestration
 from ...auth import current_user, step_up_org_admin
 from ...db import get_db
 from ...routers.common import audit
+from ...services import capacity
 from . import models as pm, placement, reconciliation
 from .adapters import get_clusters, get_enclaves, get_instances, get_platform_billing
 from .catalogue import get_catalogue
@@ -151,6 +152,12 @@ def preempt(db: Session, victims: list[pm.Allocation]) -> None:
         db.add(core.AuditLog(organisation_id=i.organisation_id, actor="system:preemption", action="instance.preempt", target=i.id))
 
 
+def require_project_quota(db: Session, project: core.Project, gpus: float, kind: str) -> None:
+    """The project's GPU quota, from the one capacity ledger (app/services/capacity.py, docs/CAPACITY-LEDGER.md)."""
+    if gpus > 0 and not capacity.fits(db, project, gpus, kind):
+        perm.deny("quota_exceeded", f"{gpus:g} more GPUs would exceed the project quota of {project.gpu_quota}")
+
+
 @router.post("/clusters", status_code=201)
 def create_cluster(project_id: str, body: ClusterIn, user=Depends(current_user), db: Session = Depends(get_db),
                    orch: OrchestrationAdapter = Depends(get_orchestration)):
@@ -171,6 +178,7 @@ def create_cluster(project_id: str, body: ClusterIn, user=Depends(current_user),
                                             core.Cluster.status != "deleted")) is not None:
         perm.deny("already_exists", "A cluster with this name exists", 409)
     region, cp_region = placement.place(db, cat, user.organisation_id, project.id, body.region, sku)
+    require_project_quota(db, project, nodes * shape.gpus_per_node, "cluster")
     org = db.get(core.Organisation, user.organisation_id)
     preempt(db, placement.check(db, cat, org, region, shape.gpu_type, nodes * shape.gpus_per_node))
     c = core.Cluster(organisation_id=org.id, name=body.name, type=shape.type, gpu_type=shape.gpu_type,
@@ -241,6 +249,7 @@ def scale_cluster(cluster_id: str, project_id: str, body: ScaleIn, user=Depends(
         return cluster_out(c, d)
     org = db.get(core.Organisation, user.organisation_id)
     if body.nodes > d.node_count:
+        require_project_quota(db, project, (body.nodes - d.node_count) * d.gpus_per_node, "cluster")
         preempt(db, placement.check(db, cat, org, d.region, c.gpu_type, (body.nodes - d.node_count) * d.gpus_per_node))
     adapter = get_clusters()
     adapter.scale(d.external_id, body.nodes)
@@ -349,6 +358,7 @@ def launch_instance(project_id: str, body: InstanceIn, user=Depends(current_user
     region, _ = placement.place(db, cat, user.organisation_id, project.id, body.region, sku)
     org = db.get(core.Organisation, user.organisation_id)
     gpus = sku.gpus_held
+    require_project_quota(db, project, gpus, "direct")
     if sku.pricing == "reserved" and placement.reserved_headroom(db, org.id, region, sku.gpu_type) < gpus:
         perm.deny("no_reservation", f"Reserved SKUs need a reservation with free {sku.gpu_type} GPUs in {region}", 409)
     preempt(db, placement.check(db, cat, org, region, sku.gpu_type, gpus,
@@ -658,6 +668,7 @@ def create_enclave(project_id: str, body: EnclaveIn, user=Depends(current_user),
     if sku is None or sku.product != "confidential_ai":
         perm.deny("invalid_request", f"Unknown enclave SKU {body.sku_id}", 422)
     region, _ = placement.place(db, cat, user.organisation_id, project.id, body.region, sku)
+    require_project_quota(db, project, 1, "direct")
     org = db.get(core.Organisation, user.organisation_id)
     preempt(db, placement.check(db, cat, org, region, sku.gpu_type, 1))
     e = pm.Enclave(organisation_id=org.id, project_id=project.id, name=body.name, sku_id=sku.id, region=region,

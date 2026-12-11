@@ -11,7 +11,7 @@ from ... import models, permissions as perm
 from ...auth import current_user, operator
 from ...db import get_db
 from ...routers.common import MAX_LIMIT, audit, page
-from ...services import lifecycle
+from ...services import capacity
 from . import schemas
 from .adapters.jupyterhub import IMAGES, PROFILES, WorkspaceAdapter, get_hub
 from .common import iso, load, unix_name
@@ -54,7 +54,7 @@ def _gpus_running(db: Session, project: models.Project, exclude_id: str) -> int:
 
 
 def _start(db: Session, hub: WorkspaceAdapter, project: models.Project, w: Workspace) -> None:
-    if w.gpus and lifecycle.gpus_in_use(db, project) + _gpus_running(db, project, w.id) + w.gpus > project.gpu_quota:
+    if w.gpus and not capacity.fits(db, project, _gpus_running(db, project, w.id) + w.gpus, "workload"):
         perm.deny("quota_exceeded", "The workspace needs more GPUs than the project has left")
     st = hub.start(w.hub_user, w.name, {"profile": w.profile, "image": IMAGE_BY_KEY[w.image]["image"]})
     w.status, w.url, w.stopped_at = st.state, st.url, None

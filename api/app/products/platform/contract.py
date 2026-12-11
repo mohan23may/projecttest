@@ -19,6 +19,7 @@ from ... import models as core, permissions as perm
 from ...auth import current_user, step_up_org_admin
 from ...db import get_db
 from ...routers.common import audit
+from ...services import capacity
 from ..baremetal import signing
 from . import models as pm, placement
 from .catalogue import get_catalogue
@@ -106,6 +107,7 @@ def contract(user=Depends(current_user), db: Session = Depends(get_db)):
     projects = db.scalars(select(core.Project).where(core.Project.organisation_id == org.id).order_by(core.Project.name)).all()
     allocated = int(db.scalar(select(func.coalesce(func.sum(core.Project.gpu_quota), 0))
                               .where(core.Project.organisation_id == org.id)))
+    in_use_total, in_use_projects = capacity.organisation_in_use(db, org.id)
     sign_off = _sign_off(db, org.id, order.id) if order is not None else None
     db.commit()
     return {
@@ -117,7 +119,9 @@ def contract(user=Depends(current_user), db: Session = Depends(get_db)):
                                   "projects": [{"id": p.id, "name": p.name, "gpu_quota": p.gpu_quota,
                                                 "held": round(held_by_project.get(p.id, 0.0), 2)} for p in projects]},
         "unallocated": org.gpu_quota_total - allocated,
-        "in_use": {"gpus": round(sum(p["in_use"] + p["preemptible"] for p in pools), 2), "pools": pools},
+        # one ledger (docs/CAPACITY-LEDGER.md): per project max(cluster, workloads) + direct, which counts bare metal,
+        # training jobs and dedicated endpoints once; `pools` is the regional pool view of platform_allocations
+        "in_use": {"gpus": in_use_total, "projects": in_use_projects, "pools": pools},
         "sign_off": sign_off_out(sign_off),
     }
 

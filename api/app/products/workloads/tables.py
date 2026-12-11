@@ -58,7 +58,7 @@ class SlurmJob(Base):
 
 
 class QueueSettings(Base):
-    """A2.4: the project's Kueue ClusterQueue and LocalQueue. Borrowing is off (no cohort)."""
+    """A2.4: the project's Kueue ClusterQueue and LocalQueue. In cohort gpu-pool: lends idle quota, never borrows."""
     __tablename__ = "wl_queue_settings"
     project_id: Mapped[str] = mapped_column(ForeignKey("projects.id"), primary_key=True)
     organisation_id: Mapped[str] = mapped_column(ForeignKey("organisations.id"), index=True)

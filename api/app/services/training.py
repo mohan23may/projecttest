@@ -10,7 +10,7 @@ from .. import config, models
 from ..adapters.evaluation import EvalAdapter
 from ..adapters.registry import RegistryAdapter, RegistryError
 from ..adapters.training import TrainingAdapter, TrainingJobSpec
-from . import evaluation, lifecycle, registry as reg
+from . import capacity, evaluation, lifecycle, registry as reg
 from .lifecycle import LifecycleError
 
 ACTIVE = ("queued", "running")
@@ -51,7 +51,7 @@ def submit(db: Session, training: TrainingAdapter, registry: RegistryAdapter, pr
         raise LifecycleError(422, "invalid_request", "Fine-tune from a full model, not from a LoRA adapter")
     base_model_row = db.get(models.Model, base_version.model_id)
     base = base_of(base_model_row, base_version)
-    if lifecycle.gpus_in_use(db, project) + body.gpu_count > project.gpu_quota:
+    if not capacity.fits(db, project, body.gpu_count, "workload"):
         raise LifecycleError(403, "quota_exceeded", "The job needs more GPUs than the project has left")
 
     output = db.scalar(select(models.Model).where(models.Model.organisation_id == project.organisation_id,

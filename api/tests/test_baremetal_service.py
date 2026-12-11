@@ -94,7 +94,7 @@ def test_quota_capacity_and_roles(client, bm):                                  
     r = client.post("/v1/bare-metal", params=q(p), json={"name": "big", "gpu_type": "H200", "nodes": 4}, headers=DEV)
     assert r.status_code == 403 and r.json()["error"]["code"] == "quota_exceeded"              # 32 GPUs > 24, as today
     r = client.post("/v1/bare-metal", params=q(p), json={"name": "none", "gpu_type": "B200", "nodes": 1}, headers=DEV)
-    assert r.status_code == 409 and r.json()["error"]["code"] == "insufficient_capacity"       # no B200 in this fleet
+    assert r.status_code == 409 and r.json()["error"]["code"] == "capacity_unavailable"        # no B200 in the regional pools
     get_validation().fail_validation.add("SN-H100-0001")                                       # one H100 fails validation
     r = client.post("/v1/bare-metal", params=q(p), json={"name": "pair", "gpu_type": "H100", "nodes": 2}, headers=DEV)
     assert r.status_code == 409 and r.json()["error"]["code"] == "insufficient_capacity"

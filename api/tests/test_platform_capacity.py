@@ -62,7 +62,7 @@ def test_reservation_holds_capacity(client, clock):                             
     big, big_admin = order(client, "Bigcorp AI", skus=("inst-h200-1x", "k8s-h200-node"), quota=64)
     assert reserve(client, big_admin, 8).status_code == 201                                       # the pool of 32 is now held
     assert err(reserve(client, big_admin, 1)) == "capacity_unavailable"                           # others refused when full
-    bp = new_project(client, big_admin, "bigp", ("gpu_instances", "k8s"), quota=0)
+    bp = new_project(client, big_admin, "bigp", ("gpu_instances", "k8s"), quota=16)
     # each tenant can still use what it reserved, though the pool is full ...
     make_cluster(client, bp, big_admin, name="mine", region="au-mel-1")                           # 8 GPUs inside Bigcorp's 8
     # ... but nothing beyond it
@@ -93,7 +93,7 @@ def test_preemptible_instances_yield_to_others(client, clock):                  
     p = bank_project(client)
     pre = launch(client, p, "inst-h100-1x-preemptible", region="kr-sel-1").json()
     big, big_admin = order(client, "Bigcorp AI", skus=("k8s-h100-node",), quota=64)
-    bp = new_project(client, big_admin, "bigp", ("k8s",), quota=0)
+    bp = new_project(client, big_admin, "bigp", ("k8s",), quota=16)
     r = client.post("/v1/platform/clusters", params=q(bp), json={"name": "seoul", "shape": "k8s-h100-small", "nodes": 2,
                                                                  "region": "kr-sel-1"}, headers=big_admin)
     assert r.status_code == 201, r.text                                                           # 16 GPUs: the whole Seoul pool
@@ -123,8 +123,8 @@ def test_sovereign_tenant_is_pinned_to_australia(client, clock):                
 
 
 def test_sovereign_project(client, clock):                                                             # C.9
-    p = bank_project(client)
-    other = bank_project(client, name="open")
+    p = bank_project(client, quota=16)
+    other = bank_project(client, name="open", quota=8)
     r = client.put(f"/v1/platform/projects/{p['id']}/sovereignty", json={"sovereign": True}, headers=ADMIN)
     assert r.status_code == 200 and r.json()["scope"] == "project"
     assert client.put(f"/v1/platform/projects/{p['id']}/sovereignty", json={"sovereign": True}, headers=DEV).status_code == 403

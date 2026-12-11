@@ -103,7 +103,9 @@ def reconcile(db: Session, billing, org: core.Organisation, start: datetime, end
 
     # 2. ledger against the platform's allocation records, per resource
     expected: dict[str, Decimal] = defaultdict(Decimal)
-    for a in db.scalars(select(pm.Allocation).where(pm.Allocation.organisation_id == org.id)):
+    # bare metal is billed on node-seconds from acceptance, not metered GPU-seconds, so it has no line here
+    for a in db.scalars(select(pm.Allocation).where(pm.Allocation.organisation_id == org.id,
+                                                    pm.Allocation.resource_kind != "bare_metal")):
         a_start, a_end = max(_utc(a.started_at), start), min(_utc(a.ended_at) if a.ended_at else end, end)
         expected[a.resource_id] += Decimal(str(max(0.0, (a_end - a_start).total_seconds()) * a.gpus))
     metered: dict[str, Decimal] = defaultdict(Decimal)
