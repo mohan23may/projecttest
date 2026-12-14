@@ -199,3 +199,19 @@ class ReconciliationRun(Base):
     tolerance_pct: Mapped[float] = mapped_column(Float)
     checks: Mapped[dict] = mapped_column(JSON)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class CommercialProfile(Base):
+    """A customer's commercial profile: the offer, the usage tiers it may call and its monthly token commitment.
+    The commercial team proposes a change (`pending`) and a different person approves it (`approved`); the gateway
+    enforces only the approved version. Prices are not held here: they come from the billing platform."""
+    __tablename__ = "platform_commercial_profiles"
+    organisation_id: Mapped[str] = mapped_column(ForeignKey("organisations.id"), primary_key=True)
+    pending: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    requested_by: Mapped[str | None] = mapped_column(String, nullable=True)
+    requested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    approved: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    approved_by: Mapped[str | None] = mapped_column(String, nullable=True)
+    approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    version: Mapped[int] = mapped_column(Integer, default=0)
+    history: Mapped[list] = mapped_column(JSON, default=list)

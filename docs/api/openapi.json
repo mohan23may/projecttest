@@ -672,6 +672,18 @@
         "title": "DatasetIn",
         "type": "object"
       },
+      "DecisionIn": {
+        "properties": {
+          "note": {
+            "default": "",
+            "maxLength": 500,
+            "title": "Note",
+            "type": "string"
+          }
+        },
+        "title": "DecisionIn",
+        "type": "object"
+      },
       "DemandIn": {
         "additionalProperties": false,
         "properties": {
@@ -2720,6 +2732,47 @@
           }
         },
         "title": "PolicyIn",
+        "type": "object"
+      },
+      "ProfileIn": {
+        "properties": {
+          "allowed_tiers": {
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1,
+            "title": "Allowed Tiers",
+            "type": "array"
+          },
+          "billing_plan_ref": {
+            "default": "",
+            "maxLength": 120,
+            "title": "Billing Plan Ref",
+            "type": "string"
+          },
+          "monthly_token_commit_millions": {
+            "default": 0,
+            "maximum": 10000000.0,
+            "minimum": 0.0,
+            "title": "Monthly Token Commit Millions",
+            "type": "integer"
+          },
+          "note": {
+            "default": "",
+            "maxLength": 500,
+            "title": "Note",
+            "type": "string"
+          },
+          "offer": {
+            "title": "Offer",
+            "type": "string"
+          }
+        },
+        "required": [
+          "offer",
+          "allowed_tiers"
+        ],
+        "title": "ProfileIn",
         "type": "object"
       },
       "ProjectIn": {
@@ -6081,6 +6134,57 @@
         "summary": "List Clusters",
         "tags": [
           "organisation"
+        ]
+      }
+    },
+    "/v1/commercial/profile": {
+      "get": {
+        "description": "The customer's own approved profile, read-only: which tiers its keys may call.",
+        "operationId": "my_profile_v1_commercial_profile_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Authorization",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "My Profile",
+        "tags": [
+          "commercial"
         ]
       }
     },
@@ -10379,6 +10483,16 @@
               "title": "Authorization",
               "type": "string"
             }
+          },
+          {
+            "in": "header",
+            "name": "x-operator-name",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "X-Operator-Name",
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -10500,6 +10614,16 @@
               "title": "Authorization",
               "type": "string"
             }
+          },
+          {
+            "in": "header",
+            "name": "x-operator-name",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "X-Operator-Name",
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -10550,6 +10674,16 @@
             "schema": {
               "default": "",
               "title": "Authorization",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-operator-name",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "X-Operator-Name",
               "type": "string"
             }
           }
@@ -10622,6 +10756,16 @@
               "title": "Authorization",
               "type": "string"
             }
+          },
+          {
+            "in": "header",
+            "name": "x-operator-name",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "X-Operator-Name",
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -10680,6 +10824,16 @@
             "schema": {
               "default": "",
               "title": "Authorization",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-operator-name",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "X-Operator-Name",
               "type": "string"
             }
           }
@@ -10741,6 +10895,16 @@
             "schema": {
               "default": "",
               "title": "Authorization",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-operator-name",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "X-Operator-Name",
               "type": "string"
             }
           }
@@ -10805,6 +10969,16 @@
               "title": "Authorization",
               "type": "string"
             }
+          },
+          {
+            "in": "header",
+            "name": "x-operator-name",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "X-Operator-Name",
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -10866,6 +11040,16 @@
               "title": "Authorization",
               "type": "string"
             }
+          },
+          {
+            "in": "header",
+            "name": "x-operator-name",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "X-Operator-Name",
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -10915,6 +11099,16 @@
             "schema": {
               "default": "",
               "title": "Authorization",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-operator-name",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "X-Operator-Name",
               "type": "string"
             }
           }
@@ -10967,6 +11161,16 @@
             "schema": {
               "default": "",
               "title": "Authorization",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-operator-name",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "X-Operator-Name",
               "type": "string"
             }
           }
@@ -11031,6 +11235,16 @@
               "title": "Authorization",
               "type": "string"
             }
+          },
+          {
+            "in": "header",
+            "name": "x-operator-name",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "X-Operator-Name",
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -11090,6 +11304,16 @@
             "schema": {
               "default": "",
               "title": "Authorization",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-operator-name",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "X-Operator-Name",
               "type": "string"
             }
           }
@@ -11154,6 +11378,16 @@
               "title": "Authorization",
               "type": "string"
             }
+          },
+          {
+            "in": "header",
+            "name": "x-operator-name",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "X-Operator-Name",
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -11214,6 +11448,16 @@
               "title": "Authorization",
               "type": "string"
             }
+          },
+          {
+            "in": "header",
+            "name": "x-operator-name",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "X-Operator-Name",
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -11264,6 +11508,16 @@
             "schema": {
               "default": "",
               "title": "Authorization",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-operator-name",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "X-Operator-Name",
               "type": "string"
             }
           }
@@ -11331,6 +11585,16 @@
             "schema": {
               "default": "",
               "title": "Authorization",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-operator-name",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "X-Operator-Name",
               "type": "string"
             }
           }
@@ -11414,6 +11678,16 @@
               "title": "Authorization",
               "type": "string"
             }
+          },
+          {
+            "in": "header",
+            "name": "x-operator-name",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "X-Operator-Name",
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -11439,6 +11713,390 @@
         "summary": "Usage Reconciliation",
         "tags": [
           "operator"
+        ]
+      }
+    },
+    "/v1/internal/commercial/accounts": {
+      "get": {
+        "operationId": "list_accounts_v1_internal_commercial_accounts_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-operator-key",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "X-Operator-Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Authorization",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-operator-name",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "X-Operator-Name",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Accounts",
+        "tags": [
+          "commercial"
+        ]
+      }
+    },
+    "/v1/internal/commercial/accounts/{org_id}": {
+      "get": {
+        "operationId": "get_account_v1_internal_commercial_accounts__org_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "org_id",
+            "required": true,
+            "schema": {
+              "title": "Org Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-operator-key",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "X-Operator-Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Authorization",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-operator-name",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "X-Operator-Name",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Account",
+        "tags": [
+          "commercial"
+        ]
+      },
+      "put": {
+        "description": "Propose a profile. It takes effect only when a different person approves it.",
+        "operationId": "propose_v1_internal_commercial_accounts__org_id__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "org_id",
+            "required": true,
+            "schema": {
+              "title": "Org Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-operator-key",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "X-Operator-Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Authorization",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-operator-name",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "X-Operator-Name",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProfileIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Propose",
+        "tags": [
+          "commercial"
+        ]
+      }
+    },
+    "/v1/internal/commercial/accounts/{org_id}/approve": {
+      "post": {
+        "operationId": "approve_v1_internal_commercial_accounts__org_id__approve_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "org_id",
+            "required": true,
+            "schema": {
+              "title": "Org Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-operator-key",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "X-Operator-Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Authorization",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-operator-name",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "X-Operator-Name",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/DecisionIn"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Approve",
+        "tags": [
+          "commercial"
+        ]
+      }
+    },
+    "/v1/internal/commercial/accounts/{org_id}/reject": {
+      "post": {
+        "operationId": "reject_v1_internal_commercial_accounts__org_id__reject_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "org_id",
+            "required": true,
+            "schema": {
+              "title": "Org Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-operator-key",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "X-Operator-Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Authorization",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-operator-name",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "X-Operator-Name",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/DecisionIn"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Reject",
+        "tags": [
+          "commercial"
         ]
       }
     },
@@ -11480,6 +12138,16 @@
             "schema": {
               "default": "",
               "title": "Authorization",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-operator-name",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "X-Operator-Name",
               "type": "string"
             }
           }
@@ -11541,6 +12209,16 @@
             "schema": {
               "default": "",
               "title": "Authorization",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-operator-name",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "X-Operator-Name",
               "type": "string"
             }
           }
@@ -11610,6 +12288,16 @@
               "title": "Authorization",
               "type": "string"
             }
+          },
+          {
+            "in": "header",
+            "name": "x-operator-name",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "X-Operator-Name",
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -11670,6 +12358,16 @@
               "title": "Authorization",
               "type": "string"
             }
+          },
+          {
+            "in": "header",
+            "name": "x-operator-name",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "X-Operator-Name",
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -11719,6 +12417,16 @@
             "schema": {
               "default": "",
               "title": "Authorization",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-operator-name",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "X-Operator-Name",
               "type": "string"
             }
           }
@@ -11771,6 +12479,16 @@
             "schema": {
               "default": "",
               "title": "Authorization",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-operator-name",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "X-Operator-Name",
               "type": "string"
             }
           }
@@ -11834,6 +12552,16 @@
             "schema": {
               "default": "",
               "title": "Authorization",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-operator-name",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "X-Operator-Name",
               "type": "string"
             }
           }
@@ -11907,6 +12635,16 @@
             "schema": {
               "default": "",
               "title": "Authorization",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-operator-name",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "X-Operator-Name",
               "type": "string"
             }
           }
@@ -11993,6 +12731,16 @@
             "schema": {
               "default": "",
               "title": "Authorization",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-operator-name",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "X-Operator-Name",
               "type": "string"
             }
           }
@@ -12091,6 +12839,16 @@
               "title": "Authorization",
               "type": "string"
             }
+          },
+          {
+            "in": "header",
+            "name": "x-operator-name",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "X-Operator-Name",
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -12160,6 +12918,16 @@
             "schema": {
               "default": "",
               "title": "Authorization",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-operator-name",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "X-Operator-Name",
               "type": "string"
             }
           }
@@ -12256,6 +13024,16 @@
               "title": "Authorization",
               "type": "string"
             }
+          },
+          {
+            "in": "header",
+            "name": "x-operator-name",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "X-Operator-Name",
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -12305,6 +13083,16 @@
             "schema": {
               "default": "",
               "title": "Authorization",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-operator-name",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "X-Operator-Name",
               "type": "string"
             }
           }
@@ -12377,6 +13165,16 @@
               "title": "Authorization",
               "type": "string"
             }
+          },
+          {
+            "in": "header",
+            "name": "x-operator-name",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "X-Operator-Name",
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -12439,6 +13237,16 @@
               "title": "Authorization",
               "type": "string"
             }
+          },
+          {
+            "in": "header",
+            "name": "x-operator-name",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "X-Operator-Name",
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -12488,6 +13296,16 @@
             "schema": {
               "default": "",
               "title": "Authorization",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-operator-name",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "X-Operator-Name",
               "type": "string"
             }
           }
@@ -12540,6 +13358,16 @@
             "schema": {
               "default": "",
               "title": "Authorization",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-operator-name",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "X-Operator-Name",
               "type": "string"
             }
           }
@@ -12603,6 +13431,16 @@
               "title": "Authorization",
               "type": "string"
             }
+          },
+          {
+            "in": "header",
+            "name": "x-operator-name",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "X-Operator-Name",
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -12662,6 +13500,16 @@
             "schema": {
               "default": "",
               "title": "Authorization",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-operator-name",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "X-Operator-Name",
               "type": "string"
             }
           }
@@ -12726,6 +13574,16 @@
               "title": "Authorization",
               "type": "string"
             }
+          },
+          {
+            "in": "header",
+            "name": "x-operator-name",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "X-Operator-Name",
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -12786,6 +13644,16 @@
             "schema": {
               "default": "",
               "title": "Authorization",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-operator-name",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "X-Operator-Name",
               "type": "string"
             }
           }
@@ -12858,6 +13726,16 @@
               "title": "Authorization",
               "type": "string"
             }
+          },
+          {
+            "in": "header",
+            "name": "x-operator-name",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "X-Operator-Name",
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -12917,6 +13795,16 @@
             "schema": {
               "default": "",
               "title": "Authorization",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-operator-name",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "X-Operator-Name",
               "type": "string"
             }
           }
@@ -12990,6 +13878,16 @@
               "title": "Authorization",
               "type": "string"
             }
+          },
+          {
+            "in": "header",
+            "name": "x-operator-name",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "X-Operator-Name",
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -13050,6 +13948,16 @@
             "schema": {
               "default": "",
               "title": "Authorization",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-operator-name",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "X-Operator-Name",
               "type": "string"
             }
           }
@@ -13136,6 +14044,16 @@
               "title": "Authorization",
               "type": "string"
             }
+          },
+          {
+            "in": "header",
+            "name": "x-operator-name",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "X-Operator-Name",
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -13188,6 +14106,16 @@
               "title": "Authorization",
               "type": "string"
             }
+          },
+          {
+            "in": "header",
+            "name": "x-operator-name",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "X-Operator-Name",
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -13238,6 +14166,16 @@
             "schema": {
               "default": "",
               "title": "Authorization",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-operator-name",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "X-Operator-Name",
               "type": "string"
             }
           }
@@ -13307,6 +14245,16 @@
             "schema": {
               "default": "",
               "title": "Authorization",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-operator-name",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "X-Operator-Name",
               "type": "string"
             }
           }

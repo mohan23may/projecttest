@@ -23,6 +23,9 @@ export default function Tiers() {
   const a = useLoad(() => api<Analytics>(`/v1/gateway/analytics${qs({ project_id: project.id, days: 7 })}`).catch(() => null), [q]);
   const models = useLoad(() => api<{ items: ServerlessModel[] }>("/v1/inference/serverless/models"), []);
   const res = useLoad(() => api<Page<ThroughputReservation>>(`/v1/inference/reservations${q}`), [q]);
+  // The organisation's approved commercial profile: which tiers its keys may call (set by the account team).
+  const plan = useLoad(() => api<{ status: string; offer_label: string | null; allowed_tiers: string[]; change_pending: boolean }>(`/v1/commercial/profile${q}`).catch(() => null), [q]);
+  const inPlan = (t: string) => !plan.data || plan.data.status !== "approved" || plan.data.allowed_tiers.includes(t);
   const [model, setModel] = useState("");
   const [fmt, setFmt] = useState<"openai" | "anthropic">("openai");
   const [reserving, setReserving] = useState(false);
@@ -39,6 +42,12 @@ export default function Tiers() {
 
   return (
     <div className="space-y-6">
+      {plan.data?.status === "approved" && (
+        <p className="text-sm text-muted" data-commercial-plan>
+          Your plan: <span className="font-medium text-ink">{plan.data.offer_label?.split(":")[0]}</span>, with {plan.data.allowed_tiers.map((t) => TIER_INFO[t]?.title ?? t).join(", ")}.
+          {" "}Other tiers are added by your account team{plan.data.change_pending ? "; a change is waiting for approval" : ""}.
+        </p>
+      )}
       <Panel title="Service classes" description="Under load, lower classes are shed first, so priority traffic keeps its latency."
         actions={m && <label className="flex items-center gap-2 text-xs text-muted"><span className="sr-only">Prices for</span>
           <select aria-label="Model for prices" className="h-8 rounded-md border border-line bg-white px-2 text-xs text-ink" value={m.model} onChange={(e) => setModel(e.target.value)}>
@@ -50,11 +59,12 @@ export default function Tiers() {
             const share = traffic(t.tier) / total;
             const shed = i === 0 ? "Shed first" : i === tiers.length - 1 ? "Shed last" : `Shed ${["", "second", "third"][i]}`;
             return (
-              <div key={t.tier} title={`service_tier: "${t.tier}"`} className={`relative flex flex-col rounded-lg border p-4 ${t.tier === "priority" ? "border-accent/50 bg-white" : "border-line bg-white"}`}>
+              <div key={t.tier} title={`service_tier: "${t.tier}"`} className={`relative flex flex-col rounded-lg border p-4 ${!inPlan(t.tier) ? "border-dashed border-line bg-slate-50 opacity-70" : t.tier === "priority" ? "border-accent/50 bg-white" : "border-line bg-white"}`}>
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-base font-semibold text-ink">{info.title}</span>
                   <span className="rounded-full bg-white px-2 py-0.5 text-xs font-semibold text-ink ring-1 ring-line tabular">× {t.price_multiplier}</span>
                 </div>
+                {!inPlan(t.tier) && <span className="mt-2"><Badge value="not_in_plan" tone="neutral" label="Not in your plan" /></span>}
                 <p className="mt-2 text-sm leading-5 text-body" title={info.when}>{info.what}</p>
                 <div className="mt-auto pt-3">
                   {m && <p className="text-xs text-muted tabular">{perM(m.prices_per_million_tokens.input * mult)} in · {perM(m.prices_per_million_tokens.output * mult)} out <span className="text-slate-400">per 1M</span></p>}

@@ -659,6 +659,19 @@ Because Rafay usage can lag by up to an hour, usage screens show a "data as of" 
 27. Recording an acceptance for a cluster makes it appear as billable from that time.
 28. Creating an API key in the console creates it in the gateway mock and stores no secret locally.
 
+### 17.9 Commercial profiles and Rafay screens
+
+The commercial team sets each customer's commercial profile on the operator console's Commercial view: the offer (self-serve, growth, enterprise or sovereign), the usage tiers the customer's keys may call (batch, background, standard, priority; standard is always included) and the monthly token commitment, with a reference to the plan in the billing platform. Prices and discounts stay in the billing platform.
+
+- One person proposes a profile and a different person approves it (409 `same_person` otherwise). Until approval the last approved profile stays in force; a rejected change is dropped.
+- The inference data plane enforces only the approved profile: a request on a tier outside it gets 403 `tier_not_in_plan`, and a batch is refused at creation. An organisation with no approved profile keeps every tier open; the Commercial view lists it as "Not set", and every account is set before go-live.
+- Customers read their own approved profile (`GET /v1/commercial/profile?project_id=`); Service tiers marks tiers outside the plan.
+- Usage on the Commercial view is month-to-date tokens from the MeteringAdapter.
+- Table `platform_commercial_profiles` (migration 0006). Tests: `api/tests/test_commercial_profiles.py`.
+- With the Rafay adapter, the approved tiers must also be pushed to Token Factory as key policy (confirm with Rafay).
+
+Screens that Rafay provides carry a "Rafay" label (nav tab field `rafay`): Kubernetes, Slurm and GPU instances; queues and workspaces; keys and policies (Token Factory); usage (Usage Metering and Token Factory meters); catalogue and SKUs (SKU Studio). A nav entry whose tabs are all Rafay's shows the label in the sidebar.
+
 ## 18. Platform build programme
 
 The platform build programme document (v5.0) widens this console into the full platform: bare metal as a service,

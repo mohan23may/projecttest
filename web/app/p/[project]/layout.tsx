@@ -8,7 +8,7 @@ import { Access, api, AUTH_MODE, Project, signOut } from "@/lib/api";
 import { useUser } from "@/lib/useUser";
 import { ProjectCtx } from "@/lib/project";
 import { useLoad } from "@/lib/useLoad";
-import { NAV, locate } from "@/lib/nav";
+import { isRafayEntry, NAV, locate } from "@/lib/nav";
 import { entryAccess, tabAccess } from "@/lib/access";
 import { JOURNEY_META } from "@/lib/journeys";
 import { EmptyState, ErrorBox, LinkButton, Loading } from "@/components/ui";
@@ -90,7 +90,8 @@ export default function ProjectLayout({ children }: { children: React.ReactNode 
                         className={`relative flex items-center gap-3 rounded-lg px-3 py-2 transition-colors ${active ? "bg-white/10 font-medium text-white" : "hover:bg-white/5 hover:text-white"}`}>
                         {active && <span aria-hidden className="absolute -left-3 top-1.5 h-[calc(100%-12px)] w-[3px] rounded-r bg-indigo-400" />}
                         <Icon name={entry.icon} size={17} className={active ? "text-indigo-300" : "text-slate-400"} />
-                        <span className="truncate">{entry.label}</span>
+                        <span className="flex-1 truncate">{entry.label}</span>
+                        {isRafayEntry(entry) && <span title="Rafay screens" className="rounded border border-orange-300/60 px-1 text-[10px] font-semibold uppercase tracking-wide text-orange-200">Rafay</span>}
                       </Link>
                     </li>);
                 })}

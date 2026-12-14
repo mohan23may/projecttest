@@ -407,13 +407,17 @@ def _audit_operator(request: Request, op: Operator) -> None:
         db.commit()
 
 
-def operator(request: Request, x_operator_key: str = Header(default=""), authorization: str = Header(default="")) -> Operator:
+def operator(request: Request, x_operator_key: str = Header(default=""), authorization: str = Header(default=""),
+             x_operator_name: str = Header(default="")) -> Operator:
     if config.AUTH_MODE == "mock":
         # Development only: the shared key, compared in constant time. An operator-realm token works here too.
+        # X-Operator-Name lets a demo show two people (a proposer and an approver) on one shared key; it is read only
+        # here, in mock mode, and is never trusted outside it.
         if x_operator_key:
             if not hmac.compare_digest(x_operator_key.encode(), config.OPERATOR_KEY.encode()):
                 _operator_only("Operator key required")
-            op = Operator(actor="dev-operator", via="dev-key")
+            name = "".join(ch for ch in x_operator_name.strip().lower() if ch.isalnum() or ch in ".-_@")[:60]
+            op = Operator(actor=f"dev-operator:{name}" if name else "dev-operator", via="dev-key")
         elif authorization.startswith("Bearer ") and config.OPERATOR_OIDC_ISSUER:
             op = operator_from_token(authorization[len("Bearer "):].strip())
         else:

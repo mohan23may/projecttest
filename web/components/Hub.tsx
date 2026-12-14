@@ -33,6 +33,7 @@ function HubInner({ href, screens, action }: HubProps) {
       <PageHeader title={entry.label} subtitle={entry.description} actions={act} />
       {tabs.length > 1 && <Tabs label={entry.label} value={current.key} onChange={(k) => router.push(`${path}?tab=${k}`, { scroll: false })}
         tabs={tabs.map((t) => ({ key: t.key, label: t.label, disabled: !t.access.allowed, note: t.access.reason || undefined }))} />}
+      {current?.rafay && current.access.allowed && <RafayNote what={current.rafay} />}
       {refused ? (
         <EmptyState icon="lock" title={refused.label} text={`Only organisation admins can open ${refused.label.toLowerCase()}.`} />
       ) : !current ? null : !current.access.allowed ? (
@@ -41,4 +42,18 @@ function HubInner({ href, screens, action }: HubProps) {
       ) : Screen ? <EmbeddedCtx.Provider value={true}><Screen /></EmbeddedCtx.Provider> : null}
     </>
   );
+}
+
+// A Rafay screen: shown inside AI Cloud, provided by Rafay. The label is the same in the demo and in production.
+export function RafayNote({ what }: { what: string }) {
+  return (
+    <p className="mb-4 flex items-center gap-2 text-xs text-muted" data-rafay-screen>
+      <RafayTag />
+      <span>Provided by Rafay: {what}. AI Cloud adds the menu, sign-in and approvals around it.</span>
+    </p>
+  );
+}
+
+export function RafayTag() {
+  return <span className="inline-flex items-center rounded border border-orange-300 bg-orange-50 px-1.5 py-0.5 text-2xs font-semibold uppercase tracking-wide text-orange-800">Rafay</span>;
 }

@@ -24,7 +24,7 @@ PERMISSIONS_POLICY = ("accelerometer=(), camera=(), geolocation=(), gyroscope=()
 HSTS = "max-age=63072000; includeSubDomains"
 
 CORS_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]
-CORS_HEADERS = ["Authorization", "Content-Type", "X-API-Key", "X-Task", "X-Console-Request", "X-Operator-Key",
+CORS_HEADERS = ["Authorization", "Content-Type", "X-API-Key", "X-Task", "X-Console-Request", "X-Operator-Key", "X-Operator-Name",
                 "anthropic-version"]
 CORS_EXPOSE = ["X-FOCUS-Version", "X-Data-As-Of", "Content-Disposition", "Retry-After"]
 

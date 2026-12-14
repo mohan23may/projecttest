@@ -278,6 +278,14 @@ With the demo and the D2 set-up loaded. Rows 1 and 2 need no sign-in.
 | 13 | A new project on `shared-serve` | Open Home and the Guide | The GPUs journey starts at its first step: a namespace on the shared cluster is not the project's own compute. On `/journey/<key>` the Guide's next best step follows that journey (`guide-next`, `data-journey`). |
 | 14 | **Fine-tune** › open `support-tone-dpo`, reload the page twice | Read **Measures** | The same throughput, MFU, goodput and SM activity each time: measures are seeded from the run (project, output model, attempt), not from the job's id. |
 
+## D7. Commercial profiles and Rafay labels (SPEC.md 17.9)
+
+1. Operator → Commercial. With the operator key, type `sales.lead` in "Acting as". Harbour Bank shows "Not set: all tiers open".
+2. Set up Harbour Bank: offer Growth, tiers Standard, Batch and Background, 500 million tokens a month. Send for approval. The row shows "Waiting for approval" and Approve is disabled for `sales.lead`.
+3. Change "Acting as" to `commercial.director` and approve. The row shows "Approved" with the three tiers.
+4. As the Harbour Bank admin, AI gateway → Service tiers: "Your plan: Growth" and Priority is marked "Not in your plan". A chat request with `service_tier: "priority"` returns 403 `tier_not_in_plan`.
+5. Clusters, Workloads, AI gateway → Keys and policies, and Usage and billing → Usage and Catalogue and SKUs show "Rafay" with what Rafay provides. Clusters and Workloads carry the Rafay label in the sidebar.
+
 ## E. The full flow with real training (local mode)
 
 Follow `docs/RUN-LOCALLY.md`. Expected, on a laptop CPU with Qwen 0.5B and `support-chats.jsonl`:

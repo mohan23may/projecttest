@@ -3,7 +3,9 @@
 // /me/access, SPEC.md 15.4); an entry is allowed when any of its tabs is. `admin` tabs are for organisation admins.
 import type { IconName } from "@/components/icons";
 
-export type NavTab = { key: string; label: string; services?: string[]; admin?: boolean; legacy?: string; aliases?: string[] };
+// `rafay` names the Rafay product behind a tab (SPEC.md 17.2): the console shows it as a Rafay screen, so customers and
+// the operator can see which screens are Rafay's (white-labelled or read through an adapter) and which AI Cloud built.
+export type NavTab = { key: string; label: string; services?: string[]; admin?: boolean; legacy?: string; aliases?: string[]; rafay?: string };
 export type NavEntry = { label: string; href: string; icon: IconName; description: string; tabs: NavTab[] };
 export type NavGroup = { group: string; entries: NavEntry[] };
 
@@ -52,7 +54,7 @@ export const NAV: NavGroup[] = [
     ] },
     { label: "AI gateway", href: "/gateway", icon: "gateway", description: "One compatible endpoint for every deployment.", tabs: [
       { key: "overview", label: "Overview", services: INFERENCE },
-      { key: "keys", label: "Keys and policies", services: INFERENCE, legacy: "/keys" },
+      { key: "keys", label: "Keys and policies", services: INFERENCE, legacy: "/keys", rafay: "Token Factory: API keys, quotas and rate limits" },
       { key: "tiers", label: "Service tiers", services: INFERENCE },
       { key: "routing", label: "Routing and fallback", services: INFERENCE, legacy: "/routing", aliases: ["routes"] },
       { key: "caching", label: "Caching", services: INFERENCE, aliases: ["cache"] },
@@ -70,20 +72,20 @@ export const NAV: NavGroup[] = [
       { key: "operator", label: "Operator view", admin: true, legacy: "/operator" },
     ] },
     { label: "Clusters", href: "/clusters", icon: "cluster", description: "Managed Kubernetes, Slurm and single GPU instances.", tabs: [
-      { key: "kubernetes", label: "Kubernetes", services: ["k8s", "slurm"] },
-      { key: "slurm", label: "Slurm", services: ["slurm"], legacy: "/slurm" },
-      { key: "instances", label: "GPU instances", services: ["gpu_instances"], legacy: "/instances" },
+      { key: "kubernetes", label: "Kubernetes", services: ["k8s", "slurm"], rafay: "Managed Kubernetes" },
+      { key: "slurm", label: "Slurm", services: ["slurm"], legacy: "/slurm", rafay: "Managed Slurm" },
+      { key: "instances", label: "GPU instances", services: ["gpu_instances"], legacy: "/instances", rafay: "GPU instances (SKU Studio)" },
     ] },
     { label: "Workloads", href: "/workloads", icon: "workloads", description: "Queues, Slurm jobs and interactive workspaces.", tabs: [
-      { key: "queues", label: "Queues", services: ["jobs"], legacy: "/queues" },
-      { key: "workspaces", label: "Workspaces", services: ["workspaces"], legacy: "/workspaces" },
+      { key: "queues", label: "Queues", services: ["jobs"], legacy: "/queues", rafay: "Jobs and queues" },
+      { key: "workspaces", label: "Workspaces", services: ["workspaces"], legacy: "/workspaces", rafay: "Developer Hub workspaces" },
     ] },
   ] },
   { group: "Operate", entries: [
     { label: "Usage and billing", href: "/usage", icon: "billing", description: "Usage, invoices, reconciliation and SKUs.", tabs: [
-      { key: "usage", label: "Usage" },
+      { key: "usage", label: "Usage", rafay: "Usage Metering and Token Factory meters, read through the MeteringAdapter" },
       { key: "invoices", label: "Invoices and reconciliation", admin: true, legacy: "/billing" },
-      { key: "skus", label: "Catalogue and SKUs", legacy: "/catalogue" },
+      { key: "skus", label: "Catalogue and SKUs", legacy: "/catalogue", rafay: "SKU Studio" },
     ] },
     { label: "GPU utilisation", href: "/utilisation", icon: "gpu", description: "How busy your GPUs are and what idle time costs.", tabs: [
       { key: "overview", label: "Overview" },
@@ -103,6 +105,9 @@ export const NAV: NavGroup[] = [
     ] },
   ] },
 ];
+
+// An entry is a Rafay entry when every one of its tabs is a Rafay screen.
+export const isRafayEntry = (e: NavEntry) => e.tabs.length > 0 && e.tabs.every((t) => !!t.rafay);
 
 export const ENTRIES = NAV.flatMap((g) => g.entries.map((e) => ({ ...e, group: g.group })));
 

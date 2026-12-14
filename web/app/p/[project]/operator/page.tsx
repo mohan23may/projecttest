@@ -11,6 +11,7 @@ import { BmHostDetail, BmOperatorHost, BmTicket, send } from "@/lib/platform";
 import { useAction } from "@/lib/useAction";
 import { useLoad } from "@/lib/useLoad";
 import { Badge, Button, Card, Code, ErrorBox, Field, inputCls, Loading, Note, PageHeader, Section, Segmented, Table } from "@/components/ui";
+import { Commercial } from "@/components/operator/Commercial";
 import { Dcim } from "@/components/operator/Dcim";
 import { FleetOps } from "@/components/operator/FleetOps";
 import { opApi } from "@/components/operator/opApi";
@@ -28,6 +29,7 @@ const VIEWS = [
   { key: "fleet", label: "Fleet" },
   { key: "weekly", label: "Weekly report" },
   { key: "dcim", label: "Data centre" },
+  { key: "commercial", label: "Commercial" },
 ] as const;
 type View = (typeof VIEWS)[number]["key"];
 const SUBTITLE: Record<View, string> = {
@@ -35,6 +37,7 @@ const SUBTITLE: Record<View, string> = {
   fleet: "Allocation, utilisation and token economics across every tenant and pool.",
   weekly: "A one-page summary of the last 7 days, to print or share.",
   dcim: "Sites, racks, power and cooling from the DCIM, the capacity left and the alerts.",
+  commercial: "Each customer's offer, usage tiers and token commitment, approved by a second person.",
 };
 
 export default function Operator() {
@@ -94,6 +97,7 @@ function OperatorInner() {
           {view === "fleet" && <FleetOps op={op} />}
           {view === "weekly" && <WeeklyReport op={op} />}
           {view === "dcim" && <Dcim op={op} />}
+          {view === "commercial" && <Commercial op={op} />}
         </div>
       </>}
     </>

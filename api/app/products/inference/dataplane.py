@@ -20,6 +20,7 @@ from ... import config, models, permissions as perm
 from ...adapters.gateway import GatewayError, get_gateway
 from ...adapters.storage import get_storage
 from ...db import get_db
+from ..platform import commercial
 from . import batch as batch_sys, formats
 from .catalogue import published_serverless
 from .tables import BatchJob, InferenceFile
@@ -37,9 +38,20 @@ def gateway():
 
 
 class Caller:
-    def __init__(self, key: dict, project: models.Project, serverless_allowed: bool) -> None:
+    def __init__(self, key: dict, project: models.Project, serverless_allowed: bool,
+                 allowed_tiers: tuple[str, ...] | None = None) -> None:
         self.key, self.project, self.serverless_allowed = key, project, serverless_allowed
         self.organisation_id, self.project_id = project.organisation_id, project.id
+        self.allowed_tiers = allowed_tiers   # from the approved commercial profile; None = no profile, all open
+
+    def check_tier(self, tier: str) -> None:
+        if self.allowed_tiers is not None and tier not in self.allowed_tiers:
+            raise GatewayError(403, "tier_not_in_plan",
+                               f"The {tier} tier is not in this organisation's plan; ask your account team to add it")
+
+    def infer(self, req):
+        self.check_tier(req.service_tier)
+        return gateway().infer_for_key(self.key, req, self.serverless_allowed)
 
 
 def _caller(db: Session, authorization: str, x_api_key: str) -> Caller:
@@ -50,7 +62,7 @@ def _caller(db: Session, authorization: str, x_api_key: str) -> Caller:
         raise GatewayError(401, "invalid_api_key", "Invalid or revoked API key")
     allowed = "serverless" in perm.entitled_keys(db, project.organisation_id) and \
         "serverless" in perm.project_service_keys(db, project.id)
-    return Caller(key, project, allowed)
+    return Caller(key, project, allowed, commercial.approved_tiers(db, project.organisation_id))
 
 
 def _err(e: GatewayError, anthropic: bool = False) -> JSONResponse:
@@ -71,7 +83,7 @@ def chat_completions(body: dict = Body(...), authorization: str = Header(default
     """OpenAI Chat Completions, with `stream: true` as server-sent events."""
     def run(c: Caller):
         req = formats.from_chat(body, x_task)
-        r = gateway().infer_for_key(c.key, req, c.serverless_allowed)
+        r = c.infer(req)
         f = formats.finish(r, req)
         if body.get("stream"):
             include = bool((body.get("stream_options") or {}).get("include_usage"))
@@ -89,7 +101,7 @@ def completions(body: dict = Body(...), authorization: str = Header(default=""),
         if body.get("stream"):
             raise GatewayError(400, "unsupported_parameter", "Streaming is offered on /chat/completions")
         req = formats.from_completions(body, x_task)
-        r = gateway().infer_for_key(c.key, req, c.serverless_allowed)
+        r = c.infer(req)
         return formats.completion_response(r, formats.finish(r, req))
     return _call(db, authorization, x_api_key, run)
 
@@ -104,7 +116,7 @@ def responses(body: dict = Body(...), authorization: str = Header(default=""), x
         if body.get("stream"):
             raise GatewayError(400, "unsupported_parameter", "Streaming is offered on /chat/completions")
         req = formats.from_responses(body, x_task)
-        r = gateway().infer_for_key(c.key, req, c.serverless_allowed)
+        r = c.infer(req)
         return formats.responses_response(r, formats.finish(r, req), body)
     return _call(db, authorization, x_api_key, run)
 
@@ -117,7 +129,7 @@ def messages(body: dict = Body(...), authorization: str = Header(default=""), x_
         if body.get("stream"):
             raise GatewayError(400, "unsupported_parameter", "Streaming is offered on /chat/completions")
         req = formats.from_messages(body, x_task)
-        r = gateway().infer_for_key(c.key, req, c.serverless_allowed)
+        r = c.infer(req)
         return formats.messages_response(r, formats.finish(r, req))
     return _call(db, authorization, x_api_key, run, anthropic=True)
 
@@ -126,7 +138,7 @@ def messages(body: dict = Body(...), authorization: str = Header(default=""), x_
 def embeddings(body: dict = Body(...), authorization: str = Header(default=""), x_api_key: str = Header(default=""),
                db: Session = Depends(get_db)):
     def run(c: Caller):
-        return formats.embeddings_response(gateway().infer_for_key(c.key, formats.from_embeddings(body), c.serverless_allowed), body)
+        return formats.embeddings_response(c.infer(formats.from_embeddings(body)), body)
     return _call(db, authorization, x_api_key, run)
 
 
@@ -134,7 +146,7 @@ def embeddings(body: dict = Body(...), authorization: str = Header(default=""), 
 def rerank(body: dict = Body(...), authorization: str = Header(default=""), x_api_key: str = Header(default=""),
            db: Session = Depends(get_db)):
     def run(c: Caller):
-        return formats.rerank_response(gateway().infer_for_key(c.key, formats.from_rerank(body), c.serverless_allowed), body)
+        return formats.rerank_response(c.infer(formats.from_rerank(body)), body)
     return _call(db, authorization, x_api_key, run)
 
 
@@ -272,6 +284,7 @@ def create_batch(body: dict = Body(...), authorization: str = Header(default="")
                  db: Session = Depends(get_db)):
     """Create a batch over an uploaded file. Runs on spare capacity within `completion_window`; billed at the batch rate."""
     def run(c: Caller):
+        c.check_tier("batch")
         window = body.get("completion_window", "24h")
         if window not in batch_sys.WINDOWS:
             raise GatewayError(400, "invalid_request", f"completion_window must be one of {list(batch_sys.WINDOWS)}")
