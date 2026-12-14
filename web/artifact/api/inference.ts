@@ -16,6 +16,7 @@ import { byId, find, insert, mclock, remove, where } from "./state";
 import { stamp } from "./time";
 import * as Rails from "./guardrails";
 import { approvedTiers } from "./commercial";
+import * as Pv from "./providers";
 
 const SERVICES = ["inference", "serverless"];
 const RESERVABLE_SHARE = 0.5;
@@ -1407,7 +1408,30 @@ function checkTier(c: Caller, tier: string) {
   if (c.tiers && !c.tiers.includes(tier))
     throw new GwErr(403, "tier_not_in_plan", `The ${tier} tier is not in this organisation's plan; ask your account team to add it`);
 }
-function inferAs(c: Caller, req: InfReq): Row { checkTier(c, req.service_tier); return inferForKey(c.key, req, c.allowed); }
+function inferAs(c: Caller, req: InfReq): Row {
+  checkTier(c, req.service_tier);
+  return Pv.isExternal(req.model) ? inferExternal(c, req) : inferForKey(c.key, req, c.allowed);
+}
+// ext/<connection>/<model> (dataplane.py Caller._external): scope and guardrails as for every model, then the provider.
+function inferExternal(c: Caller, req: InfReq): Row {
+  if (!c.key.scopes.includes("inference")) throw new GwErr(403, "scope_not_allowed", "Key does not allow inference");
+  let rails: Row | null = null, out: Row;
+  try {
+    rails = req.kind === "chat" ? guardrailsFor(c.project_id) : null;
+    if (rails) req = inputRails(rails, req);
+    out = Pv.infer(c, req);
+  } catch (e) {
+    if (e instanceof GwErr) dp().refusals.push({ ts: now(), organisation_id: c.organisation_id, project_id: c.project_id,
+      key_id: c.key.external_id, model: req.model, code: e.code, status: e.status });
+    throw e;
+  }
+  if (rails && out.text) {
+    const res = Rails.checkOutput(rails, out.text);
+    out.text = res.allowed ? res.text : "I can't help with that.";
+    out.guardrails = res.fired;
+  }
+  return out;
+}
 function caller(r: Req): Caller {
   const auth = r.header("authorization"), xkey = r.header("x-api-key");
   const bearer = xkey || auth.replace(/^Bearer /, "").trim();
@@ -1527,6 +1551,7 @@ export function registerDataplane(R: Router) {
     for (const [n, p] of Object.entries(g.published as Record<string, Row>)) if (p.project_id === c.project_id) items.push({ id: n, object: "model", owned_by: "project", type: "chat" });
     for (const [n, a] of Object.entries(g.adapters as Record<string, Row>)) if (a.project_id === c.project_id) items.push({ id: n, object: "model", owned_by: "project", type: "lora" });
     for (const k of Object.keys(g.routes)) { const [pid, name] = k.split("|"); if (pid === c.project_id) items.push({ id: `route/${name}`, object: "model", owned_by: "project", type: "route" }); }
+    for (const m of Pv.modelsFor(c.organisation_id)) if (m.enabled) items.push({ id: m.model, object: "model", owned_by: m.provider, type: "external" });
     return { object: "list", data: items };
   }));
   R.post(`${B}/files`, async (r) => {

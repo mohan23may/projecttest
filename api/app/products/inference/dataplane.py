@@ -20,7 +20,7 @@ from ... import config, models, permissions as perm
 from ...adapters.gateway import GatewayError, get_gateway
 from ...adapters.storage import get_storage
 from ...db import get_db
-from ..platform import commercial
+from ..platform import commercial, providers as external
 from . import batch as batch_sys, formats
 from .catalogue import published_serverless
 from .tables import BatchJob, InferenceFile
@@ -39,8 +39,8 @@ def gateway():
 
 class Caller:
     def __init__(self, key: dict, project: models.Project, serverless_allowed: bool,
-                 allowed_tiers: tuple[str, ...] | None = None) -> None:
-        self.key, self.project, self.serverless_allowed = key, project, serverless_allowed
+                 allowed_tiers: tuple[str, ...] | None = None, db: Session | None = None) -> None:
+        self.key, self.project, self.serverless_allowed, self.db = key, project, serverless_allowed, db
         self.organisation_id, self.project_id = project.organisation_id, project.id
         self.allowed_tiers = allowed_tiers   # from the approved commercial profile; None = no profile, all open
 
@@ -51,7 +51,31 @@ class Caller:
 
     def infer(self, req):
         self.check_tier(req.service_tier)
+        if external.is_external(req.model):
+            return self._external(req)
         return gateway().infer_for_key(self.key, req, self.serverless_allowed)
+
+    def _external(self, req):
+        """`ext/<connection>/<model>`: an approved external inference cloud (platform/providers.py). The key's scope and
+        the project's guardrails apply as they do for every other model; the gateway records the refusals."""
+        gw = gateway()
+        if "inference" not in self.key["scopes"]:
+            raise GatewayError(403, "scope_not_allowed", "Key does not allow inference")
+        try:
+            rails = gw.guardrails.get(self.project_id) if req.kind == "chat" else None
+            if rails:
+                req = gw._input_rails(rails, req)
+            out = external.infer(self.db, self, req, gw.clock)
+        except GatewayError as e:
+            gw.refusals.append({"ts": gw.clock(), "organisation_id": self.organisation_id, "project_id": self.project_id,
+                                "key_id": self.key["external_id"], "model": req.model, "code": e.code, "status": e.status})
+            raise
+        if rails and out.get("text"):
+            from ...adapters.guardrails import get_rails
+            res = get_rails().check_output(rails, out["text"])
+            out["text"] = res.text if res.allowed else "I can't help with that."
+            out["guardrails"] = res.fired
+        return out
 
 
 def _caller(db: Session, authorization: str, x_api_key: str) -> Caller:
@@ -62,7 +86,7 @@ def _caller(db: Session, authorization: str, x_api_key: str) -> Caller:
         raise GatewayError(401, "invalid_api_key", "Invalid or revoked API key")
     allowed = "serverless" in perm.entitled_keys(db, project.organisation_id) and \
         "serverless" in perm.project_service_keys(db, project.id)
-    return Caller(key, project, allowed, commercial.approved_tiers(db, project.organisation_id))
+    return Caller(key, project, allowed, commercial.approved_tiers(db, project.organisation_id), db)
 
 
 def _err(e: GatewayError, anthropic: bool = False) -> JSONResponse:
@@ -152,7 +176,8 @@ def rerank(body: dict = Body(...), authorization: str = Header(default=""), x_ap
 
 @router.get("/models")
 def list_models(authorization: str = Header(default=""), x_api_key: str = Header(default=""), db: Session = Depends(get_db)):
-    """The models this key can call: serverless models (if enabled), the project's endpoints, adapters and routes."""
+    """The models this key can call: serverless models (if enabled), the project's endpoints, adapters and routes, and
+    the external models its organisation is approved for."""
     def run(c: Caller):
         gw, items = gateway(), []
         if c.serverless_allowed:
@@ -163,6 +188,8 @@ def list_models(authorization: str = Header(default=""), x_api_key: str = Header
                   for n, a in gw.adapters.items() if a["project_id"] == c.project_id]
         items += [{"id": f"route/{name}", "object": "model", "owned_by": "project", "type": "route"}
                   for (pid, name) in gw.routes if pid == c.project_id]
+        items += [{"id": m["model"], "object": "model", "owned_by": m["provider"], "type": "external"}
+                  for m in external.models_for(c.db, c.organisation_id) if m["enabled"]]
         return {"object": "list", "data": items}
     return _call(db, authorization, x_api_key, run)
 

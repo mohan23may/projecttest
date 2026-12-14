@@ -17,6 +17,9 @@ REGISTRY_ADAPTER = os.getenv("REGISTRY_ADAPTER", "mock")  # mock | mlflow
 MLFLOW_TRACKING_URI = os.getenv("MLFLOW_TRACKING_URI", "http://localhost:5000")
 SERVING_ADAPTER = os.getenv("SERVING_ADAPTER", "mock")  # mock | kserve | rafay
 GATEWAY_ADAPTER = os.getenv("GATEWAY_ADAPTER", "mock")  # mock | litellm | rafay
+# External inference clouds (app/adapters/providers.py): mock, or http to call the provider's OpenAI-compatible API.
+PROVIDER_ADAPTER = os.getenv("PROVIDER_ADAPTER", "mock")  # mock | http
+PROVIDER_TIMEOUT = float(os.getenv("PROVIDER_TIMEOUT", "60"))
 # Guardrail checks (adapters/guardrails.py): mock, or nemo = the NeMo Guardrails server (deploy/components/nemo-guardrails).
 GUARDRAILS_ADAPTER = os.getenv("GUARDRAILS_ADAPTER", "mock")  # mock | nemo
 NEMO_GUARDRAILS_URL = os.getenv("NEMO_GUARDRAILS_URL", "http://nemo-guardrails.envoy-ai-gateway-system.svc:8000")

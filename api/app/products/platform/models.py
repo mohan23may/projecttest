@@ -6,7 +6,7 @@ Clusters keep their core row in `app.models.Cluster` (SPEC.md 15.5); the platfor
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import JSON, DateTime, Float, ForeignKey, Integer, String, UniqueConstraint
+from sqlalchemy import JSON, Boolean, DateTime, Float, ForeignKey, Integer, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from ...db import Base
@@ -215,3 +215,37 @@ class CommercialProfile(Base):
     approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     version: Mapped[int] = mapped_column(Integer, default=0)
     history: Mapped[list] = mapped_column(JSON, default=list)
+
+
+class ProviderConnection(Base):
+    """An external inference cloud the operator connects to (adapters/providers.py). `key_ref` names the environment
+    variable that holds the provider's API key; the key itself is never stored. `models` lists what customers may call:
+    [{"id": provider's model id, "alias": name customers use after ext/<slug>/}]."""
+    __tablename__ = "platform_provider_connections"
+    id: Mapped[str] = mapped_column(String, primary_key=True, default=_id)
+    slug: Mapped[str] = mapped_column(String, unique=True)
+    kind: Mapped[str] = mapped_column(String)
+    name: Mapped[str] = mapped_column(String)
+    base_url: Mapped[str | None] = mapped_column(String, nullable=True)
+    key_ref: Mapped[str] = mapped_column(String)
+    region_note: Mapped[str] = mapped_column(String, default="")
+    models: Mapped[list] = mapped_column(JSON, default=list)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_by: Mapped[str] = mapped_column(String)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+
+
+class ProviderGrant(Base):
+    """One customer's access to one connection. Requested by one person, approved by a different person; only an
+    approved grant lets the customer's keys call the connection's models."""
+    __tablename__ = "platform_provider_grants"
+    __table_args__ = (UniqueConstraint("organisation_id", "connection_id"),)
+    id: Mapped[str] = mapped_column(String, primary_key=True, default=_id)
+    organisation_id: Mapped[str] = mapped_column(ForeignKey("organisations.id"), index=True)
+    connection_id: Mapped[str] = mapped_column(ForeignKey("platform_provider_connections.id"))
+    status: Mapped[str] = mapped_column(String, default="pending")   # pending | approved | revoked
+    requested_by: Mapped[str] = mapped_column(String)
+    requested_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+    approved_by: Mapped[str | None] = mapped_column(String, nullable=True)
+    approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    note: Mapped[str] = mapped_column(String, default="")

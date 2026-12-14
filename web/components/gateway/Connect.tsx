@@ -14,13 +14,18 @@ import { useModelOptions } from "./KeysPolicies";
 export const LANGS: { key: CodeLang; label: string }[] = [{ key: "curl", label: "curl" }, { key: "python", label: "Python" }, { key: "javascript", label: "JavaScript" }];
 export const FORMATS: { key: ApiFormat; label: string }[] = [{ key: "openai", label: "OpenAI" }, { key: "anthropic", label: "Anthropic" }];
 
+type ExternalModels = { items: { model: string; provider: string; enabled: boolean; region_note: string }[]; notice: string | null };
+
 export default function Connect() {
   const { project } = useProject();
   const o = useLoad(() => api<GatewayOverview>(`/v1/gateway/overview${qs({ project_id: project.id })}`).catch(() => null), [project.id]);
   const routes = useLoad(() => api<{ items: { model: string }[] }>(`/v1/inference/routes${qs({ project_id: project.id })}`).catch(() => ({ items: [] })), [project.id]);
   const serverless = useLoad(() => api<{ items: ServerlessModel[] }>("/v1/inference/serverless/models"), []);
+  // External inference clouds this organisation is approved for (operator page "Inference clouds").
+  const external = useLoad(() => api<ExternalModels>(`/v1/providers/models${qs({ project_id: project.id })}`).catch(() => ({ items: [], notice: null })), [project.id]);
   const options = [...useModelOptions().filter((x) => !x.group || x.group !== "Serverless" || serverless.data?.items.find((m) => m.model === x.key)?.type === "chat"),
-    ...(routes.data?.items ?? []).map((r) => ({ key: r.model, label: r.model, group: "Routes" }))];
+    ...(routes.data?.items ?? []).map((r) => ({ key: r.model, label: r.model, group: "Routes" })),
+    ...(external.data?.items ?? []).filter((m) => m.enabled).map((m) => ({ key: m.model, label: m.model, group: "External clouds" }))];
   const [lang, setLang] = useState<CodeLang>("python");
   const [format, setFormat] = useState<ApiFormat>("openai");
   const [model, setModel] = useState("");
@@ -70,6 +75,17 @@ export default function Connect() {
               <div><p className="text-sm font-medium text-ink">List models</p><code className="text-2xs text-muted">GET /models</code></div><span className="text-2xs text-muted">JSON</span></li>
           </ul>
         </Panel>
+        {!!external.data?.items.length && (
+          <Panel title="External inference clouds" description="Approved for your organisation by your account team." descriptionVisible padded={false}>
+            <ul className="divide-y divide-line" data-external-models>
+              {external.data.items.map((m) => (
+                <li key={m.model} className="flex items-center justify-between gap-3 px-5 py-2.5">
+                  <div className="min-w-0"><code className="text-xs text-ink">{m.model}</code><p className="text-2xs text-muted">{m.provider}{m.region_note ? ` · ${m.region_note}` : ""}</p></div>
+                  {m.enabled ? <Badge value="external" tone="warn" label="Leaves our GPUs" /> : <Badge value="off" label="Switched off" />}
+                </li>))}
+            </ul>
+            {external.data.notice && <p className="border-t border-line px-5 py-3 text-2xs text-muted">{external.data.notice}</p>}
+          </Panel>)}
         <div className="flex gap-2"><LinkButton href={`/p/${project.id}/gateway?tab=keys`} icon="key" variant="secondary">Create a key</LinkButton>
           <LinkButton href={`/p/${project.id}/playground?model=${encodeURIComponent(chosen)}`} icon="playground" variant="secondary">Open in playground</LinkButton></div>
       </aside>

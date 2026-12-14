@@ -531,6 +531,108 @@
         "title": "CollectionIn",
         "type": "object"
       },
+      "ConnectionIn": {
+        "properties": {
+          "base_url": {
+            "anyOf": [
+              {
+                "maxLength": 300,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Url"
+          },
+          "key_ref": {
+            "title": "Key Ref",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "models": {
+            "items": {
+              "$ref": "#/components/schemas/app__products__platform__providers__ModelIn"
+            },
+            "maxItems": 100,
+            "minItems": 1,
+            "title": "Models",
+            "type": "array"
+          },
+          "name": {
+            "default": "",
+            "maxLength": 80,
+            "title": "Name",
+            "type": "string"
+          },
+          "region_note": {
+            "default": "",
+            "maxLength": 200,
+            "title": "Region Note",
+            "type": "string"
+          },
+          "slug": {
+            "title": "Slug",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "slug",
+          "key_ref",
+          "models"
+        ],
+        "title": "ConnectionIn",
+        "type": "object"
+      },
+      "ConnectionPatch": {
+        "properties": {
+          "enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Enabled"
+          },
+          "models": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/app__products__platform__providers__ModelIn"
+                },
+                "maxItems": 100,
+                "minItems": 1,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Models"
+          },
+          "region_note": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Region Note"
+          }
+        },
+        "title": "ConnectionPatch",
+        "type": "object"
+      },
       "CreateIn": {
         "properties": {
           "engine_settings": {
@@ -1658,45 +1760,6 @@
         "title": "FineTuneIn",
         "type": "object"
       },
-      "GrantIn": {
-        "properties": {
-          "principal_id": {
-            "title": "Principal Id",
-            "type": "string"
-          },
-          "principal_type": {
-            "pattern": "^(group|user)$",
-            "title": "Principal Type",
-            "type": "string"
-          },
-          "role": {
-            "pattern": "^(project_admin|developer|inference_user|viewer)$",
-            "title": "Role",
-            "type": "string"
-          },
-          "services": {
-            "anyOf": [
-              {
-                "items": {
-                  "type": "string"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Services"
-          }
-        },
-        "required": [
-          "principal_type",
-          "principal_id",
-          "role"
-        ],
-        "title": "GrantIn",
-        "type": "object"
-      },
       "GroupIn": {
         "properties": {
           "member_emails": {
@@ -2170,52 +2233,6 @@
           "ends_at"
         ],
         "title": "MigrationIn",
-        "type": "object"
-      },
-      "ModelIn": {
-        "properties": {
-          "base_model": {
-            "anyOf": [
-              {
-                "maxLength": 200,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Base Model"
-          },
-          "description": {
-            "anyOf": [
-              {
-                "maxLength": 500,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Description"
-          },
-          "name": {
-            "maxLength": 64,
-            "minLength": 2,
-            "pattern": "^[a-z0-9][a-z0-9._-]*$",
-            "title": "Name",
-            "type": "string"
-          },
-          "source": {
-            "default": "uploaded",
-            "pattern": "^(uploaded|fine_tuned)$",
-            "title": "Source",
-            "type": "string"
-          }
-        },
-        "required": [
-          "name"
-        ],
-        "title": "ModelIn",
         "type": "object"
       },
       "ModelVersionIn": {
@@ -2803,7 +2820,7 @@
           "grants": {
             "default": [],
             "items": {
-              "$ref": "#/components/schemas/GrantIn"
+              "$ref": "#/components/schemas/app__schemas__GrantIn"
             },
             "title": "Grants",
             "type": "array"
@@ -4415,6 +4432,45 @@
         "title": "SloIn",
         "type": "object"
       },
+      "app__products__platform__providers__GrantIn": {
+        "properties": {
+          "note": {
+            "default": "",
+            "maxLength": 500,
+            "title": "Note",
+            "type": "string"
+          },
+          "organisation_id": {
+            "title": "Organisation Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "organisation_id"
+        ],
+        "title": "GrantIn",
+        "type": "object"
+      },
+      "app__products__platform__providers__ModelIn": {
+        "properties": {
+          "alias": {
+            "title": "Alias",
+            "type": "string"
+          },
+          "id": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "alias"
+        ],
+        "title": "ModelIn",
+        "type": "object"
+      },
       "app__products__platform__schemas__ReservationIn": {
         "properties": {
           "gpu_type": {
@@ -4477,6 +4533,91 @@
           "nodes"
         ],
         "title": "ScaleIn",
+        "type": "object"
+      },
+      "app__schemas__GrantIn": {
+        "properties": {
+          "principal_id": {
+            "title": "Principal Id",
+            "type": "string"
+          },
+          "principal_type": {
+            "pattern": "^(group|user)$",
+            "title": "Principal Type",
+            "type": "string"
+          },
+          "role": {
+            "pattern": "^(project_admin|developer|inference_user|viewer)$",
+            "title": "Role",
+            "type": "string"
+          },
+          "services": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Services"
+          }
+        },
+        "required": [
+          "principal_type",
+          "principal_id",
+          "role"
+        ],
+        "title": "GrantIn",
+        "type": "object"
+      },
+      "app__schemas__ModelIn": {
+        "properties": {
+          "base_model": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Model"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "name": {
+            "maxLength": 64,
+            "minLength": 2,
+            "pattern": "^[a-z0-9][a-z0-9._-]*$",
+            "title": "Name",
+            "type": "string"
+          },
+          "source": {
+            "default": "uploaded",
+            "pattern": "^(uploaded|fine_tuned)$",
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "ModelIn",
         "type": "object"
       }
     },
@@ -9163,7 +9304,7 @@
     },
     "/v1/inference/models": {
       "get": {
-        "description": "The models this key can call: serverless models (if enabled), the project's endpoints, adapters and routes.",
+        "description": "The models this key can call: serverless models (if enabled), the project's endpoints, adapters and routes, and\nthe external models its organisation is approved for.",
         "operationId": "list_models_v1_inference_models_get",
         "parameters": [
           {
@@ -14082,6 +14223,508 @@
         ]
       }
     },
+    "/v1/internal/providers": {
+      "get": {
+        "operationId": "list_connections_v1_internal_providers_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-operator-key",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "X-Operator-Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Authorization",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-operator-name",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "X-Operator-Name",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Connections",
+        "tags": [
+          "external inference"
+        ]
+      },
+      "post": {
+        "operationId": "add_connection_v1_internal_providers_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-operator-key",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "X-Operator-Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Authorization",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-operator-name",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "X-Operator-Name",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConnectionIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Add Connection",
+        "tags": [
+          "external inference"
+        ]
+      }
+    },
+    "/v1/internal/providers/grants/{grant_id}/approve": {
+      "post": {
+        "operationId": "approve_grant_v1_internal_providers_grants__grant_id__approve_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "grant_id",
+            "required": true,
+            "schema": {
+              "title": "Grant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-operator-key",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "X-Operator-Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Authorization",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-operator-name",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "X-Operator-Name",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Approve Grant",
+        "tags": [
+          "external inference"
+        ]
+      }
+    },
+    "/v1/internal/providers/grants/{grant_id}/revoke": {
+      "post": {
+        "description": "Refuses a pending request or ends an approved grant; the customer's next call is refused.",
+        "operationId": "revoke_grant_v1_internal_providers_grants__grant_id__revoke_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "grant_id",
+            "required": true,
+            "schema": {
+              "title": "Grant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-operator-key",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "X-Operator-Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Authorization",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-operator-name",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "X-Operator-Name",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Revoke Grant",
+        "tags": [
+          "external inference"
+        ]
+      }
+    },
+    "/v1/internal/providers/{conn_id}": {
+      "patch": {
+        "operationId": "update_connection_v1_internal_providers__conn_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conn_id",
+            "required": true,
+            "schema": {
+              "title": "Conn Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-operator-key",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "X-Operator-Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Authorization",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-operator-name",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "X-Operator-Name",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConnectionPatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Connection",
+        "tags": [
+          "external inference"
+        ]
+      }
+    },
+    "/v1/internal/providers/{conn_id}/check": {
+      "post": {
+        "description": "Calls the provider's /models with the connection's key: proves the URL and the key are right.",
+        "operationId": "check_connection_v1_internal_providers__conn_id__check_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conn_id",
+            "required": true,
+            "schema": {
+              "title": "Conn Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-operator-key",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "X-Operator-Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Authorization",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-operator-name",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "X-Operator-Name",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Check Connection",
+        "tags": [
+          "external inference"
+        ]
+      }
+    },
+    "/v1/internal/providers/{conn_id}/grants": {
+      "post": {
+        "operationId": "request_grant_v1_internal_providers__conn_id__grants_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conn_id",
+            "required": true,
+            "schema": {
+              "title": "Conn Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-operator-key",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "X-Operator-Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Authorization",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-operator-name",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "X-Operator-Name",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/app__products__platform__providers__GrantIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Request Grant",
+        "tags": [
+          "external inference"
+        ]
+      }
+    },
     "/v1/internal/runtimes": {
       "get": {
         "description": "Connection check for every configured runtime (RUNTIME_URLS): health, models, documented metrics.",
@@ -14736,7 +15379,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/ModelIn"
+                "$ref": "#/components/schemas/app__schemas__ModelIn"
               }
             }
           },
@@ -17912,7 +18555,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/GrantIn"
+                "$ref": "#/components/schemas/app__schemas__GrantIn"
               }
             }
           },
@@ -18055,6 +18698,57 @@
         "summary": "Set Services",
         "tags": [
           "projects"
+        ]
+      }
+    },
+    "/v1/providers/models": {
+      "get": {
+        "description": "The external models this customer's organisation is approved to call, with where requests go.",
+        "operationId": "my_models_v1_providers_models_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Authorization",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "My Models",
+        "tags": [
+          "external inference"
         ]
       }
     },

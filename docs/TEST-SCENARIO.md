@@ -286,6 +286,14 @@ With the demo and the D2 set-up loaded. Rows 1 and 2 need no sign-in.
 4. As the Harbour Bank admin, AI gateway → Service tiers: "Your plan: Growth" and Priority is marked "Not in your plan". A chat request with `service_tier: "priority"` returns 403 `tier_not_in_plan`.
 5. Clusters, Workloads, AI gateway → Keys and policies, and Usage and billing → Usage and Catalogue and SKUs show "Rafay" with what Rafay provides. Clusters and Workloads carry the Rafay label in the sidebar.
 
+## D8. External inference clouds (SPEC.md 17.10)
+
+1. Operator → Inference clouds, "Acting as" `partner.lead`. Connect a cloud: Fireworks AI, name `fw`, secret `PROVIDER_KEY_FIREWORKS`, region "United States", model `accounts/example/models/chat-large as chat-large`. The row shows `ext/fw/chat-large` and the secret "(not set)"; no key field is offered.
+2. Open the connection, choose Harbour Bank and Ask for approval. "Customer access waiting for approval" lists it, and Approve is disabled for `partner.lead`.
+3. Change "Acting as" to `commercial.director` and approve. The connection shows Harbour Bank "Approved".
+4. As the Harbour Bank admin, AI gateway → Connect: "External inference clouds" lists `ext/fw/chat-large` with "Leaves our GPUs" and the notice. A chat request to it returns "Reply from Fireworks AI …"; from another organisation it returns 403 `provider_not_approved`.
+5. Back on the connection, Switch off: the chat returns 503. Revoke Harbour Bank: it returns 403.
+
 ## E. The full flow with real training (local mode)
 
 Follow `docs/RUN-LOCALLY.md`. Expected, on a laptop CPU with Qwen 0.5B and `support-chats.jsonl`:

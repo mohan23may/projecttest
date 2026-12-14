@@ -672,6 +672,17 @@ The commercial team sets each customer's commercial profile on the operator cons
 
 Screens that Rafay provides carry a "Rafay" label (nav tab field `rafay`): Kubernetes, Slurm and GPU instances; queues and workspaces; keys and policies (Token Factory); usage (Usage Metering and Token Factory meters); catalogue and SKUs (SKU Studio). A nav entry whose tabs are all Rafay's shows the label in the sidebar.
 
+### 17.10 External inference clouds
+
+The operator can connect an external inference cloud through its OpenAI-compatible API and offer its models to approved customers: Baseten (`https://inference.baseten.co/v1`), Fireworks AI (`https://api.fireworks.ai/inference/v1`), Together AI (`https://api.together.xyz/v1`), or any other OpenAI-compatible endpoint (another neocloud, or a private or VPC deployment such as a provider's self-hosted or bring-your-own-cloud offer), on the operator console's "Inference clouds" view.
+
+- `ProviderAdapter` (`api/app/adapters/providers.py`): `PROVIDER_ADAPTER=mock` (default, no network call) or `http` (POST `<base>/chat/completions`, GET `<base>/models` to check a connection). A known provider's base URL is fixed; a custom one must be https with no credentials, query or fragment. Redirects are not followed, the provider's error text is not relayed, and `PROVIDER_TIMEOUT` (default 60 s) bounds a call.
+- The provider's API key is never stored or entered in the console: a connection names an environment variable `PROVIDER_KEY_<NAME>` (no other name is accepted) that the deployment fills from its secret store.
+- A connection lists the models customers may call, each under an alias. Customers call `ext/<connection>/<alias>` with their usual key through `/v1/inference` (Chat Completions, Responses and Anthropic Messages); the gateway's key scope, guardrails and the approved commercial profile still apply. Only the standard tier, n = 1, no logprobs and no images; embeddings, rerank and batch are refused.
+- Access is per customer: one person requests a grant, a different person approves it (409 `same_person`), and it can be revoked at any time. Without an approved grant a call gets 403 `provider_not_approved`; a switched-off connection gets 503. Customers see their approved external models, the provider and the region note on AI gateway → Connect (`GET /v1/providers/models`) and in `GET /v1/inference/models`, with a notice that requests leave the operator's GPUs.
+- Metering: token counts as the provider reports them in `usage`, on their own SKUs `external.<kind>.<meter>` and service `external_inference`, priced in the billing platform. Prompts and replies are not stored.
+- Tables `platform_provider_connections` and `platform_provider_grants` (migration 0007). Tests: `api/tests/test_provider_connections.py` (including tenant isolation and the HTTP client against a fake transport). Streaming to external models, per-key rate limits for them and live calls in the browser demo are not built.
+
 ## 18. Platform build programme
 
 The platform build programme document (v5.0) widens this console into the full platform: bare metal as a service,

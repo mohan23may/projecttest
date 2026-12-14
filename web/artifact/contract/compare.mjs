@@ -133,6 +133,7 @@ const SA = (v) => ({ project_id: v.sa });
 // YYYY-MM, `offset` months from this one.
 const month = (offset) => { const d = new Date(); const i = d.getUTCFullYear() * 12 + d.getUTCMonth() + offset;
   return `${String(Math.floor(i / 12)).padStart(4, "0")}-${String((i % 12) + 1).padStart(2, "0")}`; };
+const CONNB = { kind: "fireworks", slug: "fw", key_ref: "PROVIDER_KEY_FIREWORKS", region_note: "United States", models: [{ id: "accounts/example/models/chat-large", alias: "chat-large" }] };
 const steps = [
   // D2 setup, steps 1-3 (and my-lab)
   { name: "GET /v1/organisation", run: (s) => s.send("GET", "/v1/organisation"), save: (v, b) => { v.org = b.id; } },
@@ -757,6 +758,32 @@ const steps = [
   { name: "GET commercial profile (other org)", run: (s, v) => s.send("GET", "/v1/commercial/profile", { as: "other", params: P(v) }), same: (b) => b?.error?.code ?? b?.detail },
   { name: "chat priority outside the plan", run: (s, v) => s.send("POST", "/v1/inference/chat/completions", { bearer: `Bearer ${v.key}`, json: { model: "llama-3.1-8b-instruct", service_tier: "priority", messages: [{ role: "user", content: "Hi" }] } }), same: (b) => b?.error?.code },
   { name: "chat background inside the plan", run: (s, v) => s.send("POST", "/v1/inference/chat/completions", { bearer: `Bearer ${v.key}`, json: { model: "llama-3.1-8b-instruct", service_tier: "background", messages: [{ role: "user", content: "Hi" }] } }), same: (b) => b?.service_tier },
+  // External inference clouds (platform/providers.py)
+  { name: "GET providers (no key)", run: (s) => s.send("GET", "/v1/internal/providers"), same: (b) => b?.error?.code },
+  { name: "POST provider 422 key_ref", run: (s) => s.send("POST", "/v1/internal/providers", { operator: true, headers: { "x-operator-name": "partner.lead" }, json: { ...CONNB, key_ref: "DATABASE_URL" } }) },
+  { name: "POST provider 422 base_url", run: (s) => s.send("POST", "/v1/internal/providers", { operator: true, headers: { "x-operator-name": "partner.lead" }, json: { ...CONNB, base_url: "https://example.test/v1" } }) },
+  { name: "POST provider 422 alias", run: (s) => s.send("POST", "/v1/internal/providers", { operator: true, headers: { "x-operator-name": "partner.lead" }, json: { ...CONNB, models: [{ id: "a b", alias: "x" }] } }) },
+  { name: "POST provider", run: (s) => s.send("POST", "/v1/internal/providers", { operator: true, headers: { "x-operator-name": "partner.lead" }, json: { kind: "fireworks", slug: "fw", key_ref: "PROVIDER_KEY_FIREWORKS", region_note: "United States", models: [{ id: "accounts/example/models/chat-large", alias: "chat-large" }] } }),
+    save: (v, b) => { v.conn = b.id; }, same: (b) => b && [b.slug, b.kind, b.name, b.effective_base_url, b.key_present, b.callable_models, b.enabled, b.grants] },
+  { name: "POST provider (duplicate)", run: (s) => s.send("POST", "/v1/internal/providers", { operator: true, headers: { "x-operator-name": "partner.lead" }, json: { kind: "fireworks", slug: "fw", key_ref: "PROVIDER_KEY_FIREWORKS", region_note: "United States", models: [{ id: "accounts/example/models/chat-large", alias: "chat-large" }] } }), same: (b) => b?.error?.code },
+  { name: "chat ext before approval", run: (s, v) => s.send("POST", "/v1/inference/chat/completions", { bearer: `Bearer ${v.key}`, json: { model: "ext/fw/chat-large", messages: [{ role: "user", content: "Hi" }] } }), same: (b) => b?.error?.code },
+  { name: "POST provider grant", run: (s, v) => s.send("POST", `/v1/internal/providers/${v.conn}/grants`, { operator: true, headers: { "x-operator-name": "partner.lead" }, json: { organisation_id: v.org } }),
+    save: (v, b) => { v.grant = b.id; }, same: (b) => b && [b.status, b.requested_by, b.organisation_name] },
+  { name: "POST grant approve (same person)", run: (s, v) => s.send("POST", `/v1/internal/providers/grants/${v.grant}/approve`, { operator: true, headers: { "x-operator-name": "partner.lead" }, json: {} }), same: (b) => b?.error?.code },
+  { name: "POST grant approve", run: (s, v) => s.send("POST", `/v1/internal/providers/grants/${v.grant}/approve`, { operator: true, headers: { "x-operator-name": "commercial.director" }, json: {} }), same: (b) => b && [b.status, b.approved_by] },
+  { name: "GET providers", run: (s) => s.send("GET", "/v1/internal/providers", { operator: true }), same: (b) => b && [b.kinds, b.adapter, b.items?.map((c) => [c.slug, c.grants.map((g) => g.status)])] },
+  { name: "POST provider check", run: (s, v) => s.send("POST", `/v1/internal/providers/${v.conn}/check`, { operator: true, json: {} }) },
+  { name: "GET my external models", run: (s, v) => s.send("GET", "/v1/providers/models", { params: P(v) }) },
+  { name: "GET external models (other org)", run: (s, v) => s.send("GET", "/v1/providers/models", { as: "other", params: P(v) }), same: (b) => b?.error?.code ?? b?.detail },
+  { name: "chat ext", run: (s, v) => s.send("POST", "/v1/inference/chat/completions", { bearer: `Bearer ${v.key}`, json: { model: "ext/fw/chat-large", messages: [{ role: "user", content: "Summarise the fee schedule" }] } }),
+    same: (b) => b && [b.model, b.choices?.[0]?.message?.content, b.usage, b.service_tier] },
+  { name: "anthropic ext", run: (s, v) => s.send("POST", "/v1/inference/anthropic/v1/messages", { bearer: null, headers: { "x-api-key": v.key }, json: { model: "ext/fw/chat-large", max_tokens: 64, messages: [{ role: "user", content: "Hi" }] } }),
+    same: (b) => b && [b.model, b.content, b.usage] },
+  { name: "chat ext unknown model", run: (s, v) => s.send("POST", "/v1/inference/chat/completions", { bearer: `Bearer ${v.key}`, json: { model: "ext/fw/missing", messages: [{ role: "user", content: "Hi" }] } }), same: (b) => b?.error?.code },
+  { name: "GET /v1/inference/models (ext)", run: (s, v) => s.send("GET", "/v1/inference/models", { bearer: `Bearer ${v.key}` }), same: (b) => b?.data?.filter((m) => m.type === "external") },
+  { name: "PATCH provider off", run: (s, v) => s.send("PATCH", `/v1/internal/providers/${v.conn}`, { operator: true, headers: { "x-operator-name": "partner.lead" }, json: { enabled: false } }), same: (b) => b && [b.enabled, b.models] },
+  { name: "chat ext switched off", run: (s, v) => s.send("POST", "/v1/inference/chat/completions", { bearer: `Bearer ${v.key}`, json: { model: "ext/fw/chat-large", messages: [{ role: "user", content: "Hi" }] } }), same: (b) => b?.error?.code },
+  { name: "POST grant revoke", run: (s, v) => s.send("POST", `/v1/internal/providers/grants/${v.grant}/revoke`, { operator: true, headers: { "x-operator-name": "commercial.director" }, json: {} }), same: (b) => b?.status },
 ];
 
 // ------------------------------------------------------------------ run
