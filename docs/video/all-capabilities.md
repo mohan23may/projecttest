@@ -1,13 +1,13 @@
 # All capabilities: Harbour Bank on AI Cloud
 
-`all-capabilities.mp4` (15 minutes 53 seconds, 1440x900, H.264 at CRF 28 with AAC 192 kbit/s, 48 kHz,
-42.8 MB) follows one customer, Harbour Bank, the console's sample tenant, from its goal to cost and governance. The
+`all-capabilities.mp4` (17 minutes 11 seconds, 1440x900, H.264 at CRF 28 with AAC 192 kbit/s, 48 kHz,
+46.3 MB) follows one customer, Harbour Bank, the console's sample tenant, from its goal to cost, governance and its commercial plan. The
 narration, captions and cards name only what the screen shows. Every back end is simulated in the browser, and the
 narration says once, at the start, that every figure comes from mock adapters.
 
 Each chapter opens on a card in three lines: "Chapter N · Title", the objective in Harbour Bank's voice, and the outcome
 that is true at the end of the chapter. The card is read out. Each scene carries a short caption at the bottom centre,
-and every chapter ends on an "Outcome:" caption. Chapter 9 is a card that recaps each chapter's outcome in one line.
+and every chapter ends on an "Outcome:" caption. Chapter 10 is a card that recaps each chapter's outcome in one line.
 
 ## Chapters
 
@@ -22,7 +22,8 @@ and every chapter ends on an "Outcome:" caption. Chapter 9 is a card that recaps
 | 9:56 | Chapter 6 · Inference | We want our model behind an endpoint, sized and priced for our traffic, and called with a key. | Two dedicated endpoints are created, and an inference key works in the playground. | From the registry to an endpoint (10:12), Sized and priced (10:22), Create the endpoint (10:36), The Optimiser recommends (10:45), Speculative decoding and cost (10:53), Quantisation recipe (11:12), Apply it (11:20), An inference key, shown once (11:26), Try it in the playground (11:36), A request through the gateway (11:45), Outcome: endpoints live, key working (11:53) |
 | 11:59 | Chapter 7 · Scale | As traffic and training grow, we want more capacity without losing control. | Replicas scale up to 4, an approved demand lifts the quota from 20 to 28, and a second node is allocated. | Scale replicas with load (12:16), Route each task (12:25), Savings from the prompt cache (12:37), A developer asks for GPUs (12:54), The admin approves (13:09), Quota from 20 to 28 (13:21), One more node (13:28), Outcome: risk-models quota is 28 GPUs (13:36) |
 | 13:43 | Chapter 8 · Cost and governance | We want to see what we used, what we are billed, and who holds which key. | Usage, invoices, prices and keys are on record, and prices are shown only to the roles that spend. | What was used (13:59), What was billed (14:19), Prices, per product (14:38), Who holds which key (14:52), Prices only for those who spend (15:02), Outcome: usage, bills, prices and keys on record (15:12) |
-| 15:19 | Chapter 9 · Close | Recap of every outcome. |  |  |
+| 15:19 | Chapter 9 · Commercial and Rafay | We want a plan that matches what we bought, and to know which screens come from Rafay. | Harbour Bank's Growth plan is approved by a second person, priority is outside the plan, and Rafay's screens are labelled. | The commercial team's view (15:37), Propose a plan (15:47), A second person approves (15:57), The customer sees its plan (16:05), Rafay screens are labelled (16:15), Outcome: plan approved, Rafay screens labelled (16:23) |
+| 16:33 | Chapter 10 · Close | Recap of every outcome. |  |  |
 
 ## Set-up
 
@@ -46,8 +47,8 @@ and every chapter ends on an "Outcome:" caption. Chapter 9 is a card that recaps
     harbour-app, route/harbour, Harbour training nodes and harbour-train-2.
 - Determinism: the page clock is fixed at 9 Dec 2026, 11:30 am (chapter 3 starts 30 minutes later), and
   `Math.random` and `crypto` are seeded, so the numbers are the same on every run.
-- Masking: `common.cjs` masks, on screen only, the names of real companies that some screens print (a metering vendor,
-  a GPU vendor in labels and manifests) and the identifiers of the sample tenant's open models, with solid blocks. The
+- Masking: `common.cjs` masks, on screen only, the names of real companies that some screens print (a GPU vendor in labels
+  and manifests) and the identifiers of the sample tenant's open models, with solid blocks. The
   terms are kept base64-encoded so that the harness itself names none of them. The new API key's secret is blurred in
   its dialog, and the playground key field is a password field.
 
@@ -63,7 +64,10 @@ and every chapter ends on an "Outcome:" caption. Chapter 9 is a card that recaps
   quota), and the approval (narrated so that "approved, by admin" lands after the click).
 - A frame from every card and every scene was extracted from the final file and looked at: nothing blank, cut off or
   showing an error; the masks and the blurred secret hold.
-- The harness files contain no model identifiers and no real company names.
+- The harness files contain no model identifiers and no real company names other than Rafay, whose screens chapter 9
+  labels on purpose.
+- Chapter 9's outcome caption recaps the approved Growth plan while the Rafay screen is shown, so check_screen.py lists
+  "Growth" for that one scene; the plan is on screen in the scenes before it.
 
 ## Audio
 
@@ -109,7 +113,7 @@ Run these in `docs/video/all-capabilities/` with the build served (set `CONSOLE_
 3. Run `FAST=1 node rec.cjs <chapter> --test`, check the log for `ERR` and `missing` and the screenshots in
    `test/<chapter>/`, then run `node rec.cjs <chapter>` and `python3 check_screen.py raw <chapter>`.
 4. Run `python3 mux_ch.py <chapter>`.
-5. Run `python3 assemble.py ../all-capabilities.mp4 goal org roles bm project train serve scale cost end`.
+5. Run `python3 assemble.py ../all-capabilities.mp4 goal org roles bm project train serve scale cost sell end`.
 6. Update the timestamps here from the `.chapters.json` it writes (not committed), and check frames again.
 
 Recorded chapters, voice clips and test output are build output and are not in the repository.
@@ -192,4 +196,11 @@ Recorded chapters, voice clips and test output are build output and are not in t
 | 14:52 | Who holds which key | API keys shows who created each key, when, and its use in the last 30 days. The contract keeps its signing keys: current, signed this. |
 | 15:02 | Prices only for those who spend | Signed in as the inference user, usage is there but the rate card is not: it is shown to organisation admins and to members who can create resources. |
 | 15:12 | Outcome: usage, bills, prices and keys on record | Outcome: the rate card is shown to organisation admins and to members who can create resources. |
-| 15:20 | (chapter card) | Chapter 9: Close. Three offers, one console. Contract signed and verified; 12 of 72 GPUs free. Each role sees only what it needs. Node accepted; 8 H100 reserved; jobs queued. A project with a quota, and its GPUs measured. Model fine-tuned and registered for approval. Endpoints sized, priced and called with a key. Up to 4 replicas, quota 20 to 28, a second node. Usage, bills, prices and keys on record. |
+| 15:20 | (chapter card) | Chapter 9: Commercial and Rafay. Objective: We want a plan that matches what we bought, and to know which screens come from Rafay. Outcome: Harbour Bank's Growth plan is approved by a second person, priority is outside the plan, and Rafay's screens are labelled. |
+| 15:37 | The commercial team's view | On the operator console, Commercial lists every customer account. Harbour Bank is not set: all tiers are open. The sales lead signs in. |
+| 15:47 | Propose a plan | The sales lead sets Harbour Bank on Growth, with the batch, background and standard tiers and 500 million tokens a month, and sends it for approval. |
+| 15:57 | A second person approves | The change waits for approval, and its proposer cannot approve it. The commercial director approves it, and Harbour Bank shows its three tiers. |
+| 16:05 | The customer sees its plan | On Service tiers, Harbour Bank sees its plan: Growth, with batch, background and standard. Priority is marked not in your plan. |
+| 16:15 | Rafay screens are labelled | Clusters and Workloads carry the Rafay label in the menu, and the screen says what Rafay provides: managed Kubernetes. |
+| 16:23 | Outcome: plan approved, Rafay screens labelled | Outcome: Harbour Bank's Growth plan is approved by a second person, priority is outside the plan, and Rafay's screens are labelled. |
+| 16:33 | (chapter card) | Chapter 10: Close. Three offers, one console. Contract signed and verified; 12 of 72 GPUs free. Each role sees only what it needs. Node accepted; 8 H100 reserved; jobs queued. A project with a quota, and its GPUs measured. Model fine-tuned and registered for approval. Endpoints sized, priced and called with a key. Up to 4 replicas, quota 20 to 28, a second node. Usage, bills, prices and keys on record. Growth plan approved by a second person; Rafay screens labelled. |
