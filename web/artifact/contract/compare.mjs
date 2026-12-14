@@ -745,6 +745,18 @@ const steps = [
   { name: "PATCH project quota below use", run: (s, v) => s.send("PATCH", `/v1/projects/${v.lab}/quota`, { json: { gpu_quota: 0 } }), same: (b) => b?.error?.code ?? b?.gpu_quota },
   { name: "POST bare-metal B200 (no pool)", run: (s, v) => s.send("POST", "/v1/bare-metal", { params: P(v), json: { name: "b200-pool", gpu_type: "B200", nodes: 1 } }), same: (b) => b?.error?.code },
   { name: "GET contract in use by project", run: (s) => s.send("GET", "/v1/platform/contract"), same: (b) => b?.in_use?.projects?.map((p) => [p.name, p.in_use]) },
+  // Commercial profiles (SPEC.md 17.9): propose, same-person refusal, approval by another, enforcement, customer view.
+  { name: "GET commercial accounts", run: (s) => s.send("GET", "/v1/internal/commercial/accounts", { operator: true }), same: (b) => b && [b.tiers, b.offers?.map((o) => o.key), b.items?.map((i) => i.status)] },
+  { name: "GET commercial accounts (no key)", run: (s) => s.send("GET", "/v1/internal/commercial/accounts"), same: (b) => b?.error?.code },
+  { name: "PUT commercial profile 422", run: (s, v) => s.send("PUT", `/v1/internal/commercial/accounts/${v.org}`, { operator: true, headers: { "x-operator-name": "sales.lead" }, json: { offer: "gold", allowed_tiers: ["priority"] } }) },
+  { name: "PUT commercial profile", run: (s, v) => s.send("PUT", `/v1/internal/commercial/accounts/${v.org}`, { operator: true, headers: { "x-operator-name": "sales.lead" }, json: { offer: "growth", allowed_tiers: ["standard", "batch", "background"], monthly_token_commit_millions: 500 } }), same: (b) => b && [b.status, b.pending?.allowed_tiers, b.requested_by] },
+  { name: "POST approve (same person)", run: (s, v) => s.send("POST", `/v1/internal/commercial/accounts/${v.org}/approve`, { operator: true, headers: { "x-operator-name": "sales.lead" }, json: {} }), same: (b) => b?.error?.code },
+  { name: "POST approve", run: (s, v) => s.send("POST", `/v1/internal/commercial/accounts/${v.org}/approve`, { operator: true, headers: { "x-operator-name": "commercial.director" }, json: {} }), same: (b) => b && [b.status, b.version, b.approved?.allowed_tiers, b.approved_by] },
+  { name: "POST approve (nothing pending)", run: (s, v) => s.send("POST", `/v1/internal/commercial/accounts/${v.org}/approve`, { operator: true, headers: { "x-operator-name": "commercial.director" }, json: {} }), same: (b) => b?.error?.code },
+  { name: "GET my commercial profile", run: (s, v) => s.send("GET", "/v1/commercial/profile", { params: P(v) }), same: (b) => b && [b.status, b.offer, b.allowed_tiers, b.change_pending] },
+  { name: "GET commercial profile (other org)", run: (s, v) => s.send("GET", "/v1/commercial/profile", { as: "other", params: P(v) }), same: (b) => b?.error?.code ?? b?.detail },
+  { name: "chat priority outside the plan", run: (s, v) => s.send("POST", "/v1/inference/chat/completions", { bearer: `Bearer ${v.key}`, json: { model: "llama-3.1-8b-instruct", service_tier: "priority", messages: [{ role: "user", content: "Hi" }] } }), same: (b) => b?.error?.code },
+  { name: "chat background inside the plan", run: (s, v) => s.send("POST", "/v1/inference/chat/completions", { bearer: `Bearer ${v.key}`, json: { model: "llama-3.1-8b-instruct", service_tier: "background", messages: [{ role: "user", content: "Hi" }] } }), same: (b) => b?.service_tier },
 ];
 
 // ------------------------------------------------------------------ run

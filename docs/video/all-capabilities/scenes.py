@@ -189,6 +189,20 @@ S = {
  ("outcome", "Outcome: usage, bills, prices and keys on record",
   "Outcome: the rate card is shown to organisation admins and to members who can create resources."),
 ],
+"sell": [
+ ("accounts", "The commercial team's view",
+  "On the operator console, Commercial lists every customer account. Harbour Bank is not set: all tiers are open. The sales lead signs in."),
+ ("propose", "Propose a plan",
+  "The sales lead sets Harbour Bank on Growth, with the batch, background and standard tiers and 500 million tokens a month, and sends it for approval."),
+ ("approve", "A second person approves",
+  "The change waits for approval, and its proposer cannot approve it. The commercial director approves it, and Harbour Bank shows its three tiers."),
+ ("plan", "The customer sees its plan",
+  "On Service tiers, Harbour Bank sees its plan: Growth, with batch, background and standard. Priority is marked not in your plan."),
+ ("rafay", "Rafay screens are labelled",
+  "Clusters and Workloads carry the Rafay label in the menu, and the screen says what Rafay provides: managed Kubernetes."),
+ ("outcome", "Outcome: plan approved, Rafay screens labelled",
+  "Outcome: Harbour Bank's Growth plan is approved by a second person, priority is outside the plan, and Rafay's screens are labelled."),
+],
 "end": [],
 }
 ORDER = list(S)

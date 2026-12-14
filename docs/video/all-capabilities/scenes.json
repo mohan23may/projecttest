@@ -518,9 +518,58 @@
   "outcome"
  ],
  [
+  "sell-card",
+  "",
+  "Chapter 9: Commercial and Rafay. Objective: We want a plan that matches what we bought, and to know which screens come from Rafay. Outcome: Harbour Bank's Growth plan is approved by a second person, priority is outside the plan, and Rafay's screens are labelled.",
+  "sell",
+  "card"
+ ],
+ [
+  "sell-accounts",
+  "The commercial team's view",
+  "On the operator console, Commercial lists every customer account. Harbour Bank is not set: all tiers are open. The sales lead signs in.",
+  "sell",
+  "accounts"
+ ],
+ [
+  "sell-propose",
+  "Propose a plan",
+  "The sales lead sets Harbour Bank on Growth, with the batch, background and standard tiers and 500 million tokens a month, and sends it for approval.",
+  "sell",
+  "propose"
+ ],
+ [
+  "sell-approve",
+  "A second person approves",
+  "The change waits for approval, and its proposer cannot approve it. The commercial director approves it, and Harbour Bank shows its three tiers.",
+  "sell",
+  "approve"
+ ],
+ [
+  "sell-plan",
+  "The customer sees its plan",
+  "On Service tiers, Harbour Bank sees its plan: Growth, with batch, background and standard. Priority is marked not in your plan.",
+  "sell",
+  "plan"
+ ],
+ [
+  "sell-rafay",
+  "Rafay screens are labelled",
+  "Clusters and Workloads carry the Rafay label in the menu, and the screen says what Rafay provides: managed Kubernetes.",
+  "sell",
+  "rafay"
+ ],
+ [
+  "sell-outcome",
+  "Outcome: plan approved, Rafay screens labelled",
+  "Outcome: Harbour Bank's Growth plan is approved by a second person, priority is outside the plan, and Rafay's screens are labelled.",
+  "sell",
+  "outcome"
+ ],
+ [
   "end-card",
   "",
-  "Chapter 9: Close. Three offers, one console. Contract signed and verified; 12 of 72 GPUs free. Each role sees only what it needs. Node accepted; 8 H100 reserved; jobs queued. A project with a quota, and its GPUs measured. Model fine-tuned and registered for approval. Endpoints sized, priced and called with a key. Up to 4 replicas, quota 20 to 28, a second node. Usage, bills, prices and keys on record.",
+  "Chapter 10: Close. Three offers, one console. Contract signed and verified; 12 of 72 GPUs free. Each role sees only what it needs. Node accepted; 8 H100 reserved; jobs queued. A project with a quota, and its GPUs measured. Model fine-tuned and registered for approval. Endpoints sized, priced and called with a key. Up to 4 replicas, quota 20 to 28, a second node. Usage, bills, prices and keys on record. Growth plan approved by a second person; Rafay screens labelled.",
   "end",
   "card"
  ]

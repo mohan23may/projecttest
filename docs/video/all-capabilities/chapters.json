@@ -1,41 +1,109 @@
 {
- "goal": {"n": "0", "title": "The goal",
+ "goal": {
+  "n": "0",
+  "title": "The goal",
   "objective": "We want to run our AI workloads on rented GPUs, through bare metal, a platform or inference as a service, with costs and access under control.",
-  "outcome": "We know the three offers, and where each one lives in the console."},
- "org": {"n": "1", "title": "Organisation",
+  "outcome": "We know the three offers, and where each one lives in the console."
+ },
+ "org": {
+  "n": "1",
+  "title": "Organisation",
   "objective": "We want a signed contract for our GPU capacity, and our organisation set up around it.",
-  "outcome": "The contract is signed and verified: 72 GPUs committed, 60 allocated, 12 free for new projects."},
- "roles": {"n": "2", "title": "Roles and responsibilities",
+  "outcome": "The contract is signed and verified: 72 GPUs committed, 60 allocated, 12 free for new projects."
+ },
+ "roles": {
+  "n": "2",
+  "title": "Roles and responsibilities",
   "objective": "We want everyone to sign in once and see only what their role needs.",
-  "outcome": "Admins, developers and inference users each get their own view."},
- "bm": {"n": "3", "title": "Bare metal",
+  "outcome": "Admins, developers and inference users each get their own view."
+ },
+ "bm": {
+  "n": "3",
+  "title": "Bare metal",
   "objective": "We want whole GPU servers for training, and capacity we can count on.",
-  "outcome": "An 8-GPU node is accepted, 8 H100 GPUs are reserved from January, and jobs run through a shared queue."},
- "project": {"n": "4", "title": "Projects",
+  "outcome": "An 8-GPU node is accepted, 8 H100 GPUs are reserved from January, and jobs run through a shared queue."
+ },
+ "project": {
+  "n": "4",
+  "title": "Projects",
   "objective": "We want a project for each team, with a quota, and a clear view of how busy our GPUs are.",
-  "outcome": "A new project has an 8-GPU quota, and utilisation, memory, power and usage are measured."},
- "train": {"n": "5", "title": "Training",
+  "outcome": "A new project has an 8-GPU quota, and utilisation, memory, power and usage are measured."
+ },
+ "train": {
+  "n": "5",
+  "title": "Training",
   "objective": "We want to fine-tune a model on our own data, and keep only results that pass our checks.",
-  "outcome": "A fine-tune is launched, and the best checkpoint is registered for a second approver."},
- "serve": {"n": "6", "title": "Inference",
+  "outcome": "A fine-tune is launched, and the best checkpoint is registered for a second approver."
+ },
+ "serve": {
+  "n": "6",
+  "title": "Inference",
   "objective": "We want our model behind an endpoint, sized and priced for our traffic, and called with a key.",
-  "outcome": "Two dedicated endpoints are created, and an inference key works in the playground."},
- "scale": {"n": "7", "title": "Scale",
+  "outcome": "Two dedicated endpoints are created, and an inference key works in the playground."
+ },
+ "scale": {
+  "n": "7",
+  "title": "Scale",
   "objective": "As traffic and training grow, we want more capacity without losing control.",
-  "outcome": "Replicas scale up to 4, an approved demand lifts the quota from 20 to 28, and a second node is allocated."},
- "cost": {"n": "8", "title": "Cost and governance",
+  "outcome": "Replicas scale up to 4, an approved demand lifts the quota from 20 to 28, and a second node is allocated."
+ },
+ "cost": {
+  "n": "8",
+  "title": "Cost and governance",
   "objective": "We want to see what we used, what we are billed, and who holds which key.",
-  "outcome": "Usage, invoices, prices and keys are on record, and prices are shown only to the roles that spend."},
- "end": {"n": "9", "title": "Close", "cardOnly": true,
+  "outcome": "Usage, invoices, prices and keys are on record, and prices are shown only to the roles that spend."
+ },
+ "sell": {
+  "n": "9",
+  "title": "Commercial and Rafay",
+  "objective": "We want a plan that matches what we bought, and to know which screens come from Rafay.",
+  "outcome": "Harbour Bank's Growth plan is approved by a second person, priority is outside the plan, and Rafay's screens are labelled."
+ },
+ "end": {
+  "n": "10",
+  "title": "Close",
+  "cardOnly": true,
   "recap": [
-   ["0 · The goal", "Three offers, one console."],
-   ["1 · Organisation", "Contract signed and verified; 12 of 72 GPUs free."],
-   ["2 · Roles and responsibilities", "Each role sees only what it needs."],
-   ["3 · Bare metal", "Node accepted; 8 H100 reserved; jobs queued."],
-   ["4 · Projects", "A project with a quota, and its GPUs measured."],
-   ["5 · Training", "Model fine-tuned and registered for approval."],
-   ["6 · Inference", "Endpoints sized, priced and called with a key."],
-   ["7 · Scale", "Up to 4 replicas, quota 20 to 28, a second node."],
-   ["8 · Cost and governance", "Usage, bills, prices and keys on record."]
-  ]}
+   [
+    "0 · The goal",
+    "Three offers, one console."
+   ],
+   [
+    "1 · Organisation",
+    "Contract signed and verified; 12 of 72 GPUs free."
+   ],
+   [
+    "2 · Roles and responsibilities",
+    "Each role sees only what it needs."
+   ],
+   [
+    "3 · Bare metal",
+    "Node accepted; 8 H100 reserved; jobs queued."
+   ],
+   [
+    "4 · Projects",
+    "A project with a quota, and its GPUs measured."
+   ],
+   [
+    "5 · Training",
+    "Model fine-tuned and registered for approval."
+   ],
+   [
+    "6 · Inference",
+    "Endpoints sized, priced and called with a key."
+   ],
+   [
+    "7 · Scale",
+    "Up to 4 replicas, quota 20 to 28, a second node."
+   ],
+   [
+    "8 · Cost and governance",
+    "Usage, bills, prices and keys on record."
+   ],
+   [
+    "9 · Commercial and Rafay",
+    "Growth plan approved by a second person; Rafay screens labelled."
+   ]
+  ]
+ }
 }

@@ -15,6 +15,7 @@ import { loadEndpoint } from "./routes_core";
 import { byId, find, insert, mclock, remove, where } from "./state";
 import { stamp } from "./time";
 import * as Rails from "./guardrails";
+import { approvedTiers } from "./commercial";
 
 const SERVICES = ["inference", "serverless"];
 const RESERVABLE_SHARE = 0.5;
@@ -1400,7 +1401,13 @@ export function registerInternal(R: Router) {
 
 // ------------------------------------------------------------------ data plane routes (dataplane.py)
 
-type Caller = { key: Row; project: Row; allowed: boolean; organisation_id: string; project_id: string };
+type Caller = { key: Row; project: Row; allowed: boolean; organisation_id: string; project_id: string; tiers: string[] | null };
+// The approved commercial profile's tiers (commercial.py); null = no approved profile, every tier open.
+function checkTier(c: Caller, tier: string) {
+  if (c.tiers && !c.tiers.includes(tier))
+    throw new GwErr(403, "tier_not_in_plan", `The ${tier} tier is not in this organisation's plan; ask your account team to add it`);
+}
+function inferAs(c: Caller, req: InfReq): Row { checkTier(c, req.service_tier); return inferForKey(c.key, req, c.allowed); }
 function caller(r: Req): Caller {
   const auth = r.header("authorization"), xkey = r.header("x-api-key");
   const bearer = xkey || auth.replace(/^Bearer /, "").trim();
@@ -1408,7 +1415,7 @@ function caller(r: Req): Caller {
   const project = byId("projects", key.project_id);
   if (!project || project.organisation_id !== key.organisation_id) throw new GwErr(401, "invalid_api_key", "Invalid or revoked API key");
   const allowed = P.entitledKeys(project.organisation_id).has("serverless") && P.projectServiceKeys(project.id).has("serverless");
-  return { key, project, allowed, organisation_id: project.organisation_id, project_id: project.id };
+  return { key, project, allowed, organisation_id: project.organisation_id, project_id: project.id, tiers: approvedTiers(project.organisation_id) };
 }
 async function call(r: Req, fn: (c: Caller) => any, anthropic = false): Promise<Reply> {
   try {
@@ -1468,7 +1475,7 @@ export function registerDataplane(R: Router) {
     const body = bodyDict(r);
     return call(r, (c) => {
       const req = fromChat(body, r.header("x-task") || null);
-      const res = inferForKey(c.key, req, c.allowed);
+      const res = inferAs(c, req);
       const f = finish(res, req);
       if (body.stream) {
         const chunks = chatChunks(res, f, !!body.stream_options?.include_usage);
@@ -1488,7 +1495,7 @@ export function registerDataplane(R: Router) {
     return call(r, (c) => {
       if (body.stream) throw new GwErr(400, "unsupported_parameter", "Streaming is offered on /chat/completions");
       const req = fromCompletions(body, r.header("x-task") || null);
-      const res = inferForKey(c.key, req, c.allowed);
+      const res = inferAs(c, req);
       return completionResponse(res, finish(res, req));
     });
   });
@@ -1498,7 +1505,7 @@ export function registerDataplane(R: Router) {
       if (body.previous_response_id) throw new GwErr(400, "unsupported_parameter", "Responses are not stored; send the full input instead");
       if (body.stream) throw new GwErr(400, "unsupported_parameter", "Streaming is offered on /chat/completions");
       const req = fromResponses(body, r.header("x-task") || null);
-      const res = inferForKey(c.key, req, c.allowed);
+      const res = inferAs(c, req);
       return responsesResponse(res, finish(res, req), body);
     });
   });
@@ -1507,12 +1514,12 @@ export function registerDataplane(R: Router) {
     return call(r, (c) => {
       if (body.stream) throw new GwErr(400, "unsupported_parameter", "Streaming is offered on /chat/completions");
       const req = fromMessages(body, r.header("x-task") || null);
-      const res = inferForKey(c.key, req, c.allowed);
+      const res = inferAs(c, req);
       return messagesResponse(res, finish(res, req));
     }, true);
   });
-  R.post(`${B}/embeddings`, (r) => { const body = bodyDict(r); return call(r, (c) => embeddingsResponse(inferForKey(c.key, fromEmbeddings(body), c.allowed), body)); });
-  R.post(`${B}/rerank`, (r) => { const body = bodyDict(r); return call(r, (c) => rerankResponse(inferForKey(c.key, fromRerank(body), c.allowed), body)); });
+  R.post(`${B}/embeddings`, (r) => { const body = bodyDict(r); return call(r, (c) => embeddingsResponse(inferAs(c, fromEmbeddings(body)), body)); });
+  R.post(`${B}/rerank`, (r) => { const body = bodyDict(r); return call(r, (c) => rerankResponse(inferAs(c, fromRerank(body)), body)); });
   R.get(`${B}/models`, (r) => call(r, (c) => {
     const g = dp();
     const items: Row[] = [];
@@ -1550,6 +1557,7 @@ export function registerDataplane(R: Router) {
   R.post(`${B}/batches`, (r) => {
     const body = bodyDict(r);
     return call(r, (c) => {
+      checkTier(c, "batch");
       const window = body.completion_window ?? "24h";
       if (!(window in WINDOWS)) throw new GwErr(400, "invalid_request", "completion_window must be one of ['24h']");
       if (!ENDPOINTS.includes(body.endpoint)) throw new GwErr(400, "invalid_request", "endpoint must be one of ['/v1/chat/completions', '/v1/responses', '/v1/embeddings']");

@@ -17,12 +17,12 @@ async function setup(opts = {}) {
     crypto.getRandomValues = (arr) => { const b = new Uint8Array(arr.buffer, arr.byteOffset, arr.byteLength); for (let i = 0; i < b.length; i++) b[i] = Math.floor(r() * 256); return arr; };
     crypto.randomUUID = () => { const b = new Uint8Array(16); crypto.getRandomValues(b); b[6] = (b[6] & 15) | 64; b[8] = (b[8] & 63) | 128; const h = [...b].map((x) => x.toString(16).padStart(2, "0")).join(""); return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`; };
   });
-  // Masks the names of real companies that some screens print (a metering vendor, a GPU vendor in labels and
+  // Masks the names of real companies that some screens print (a GPU vendor in labels and
   // manifests) and the identifiers of the sample tenant's open models, so the film names neither. The console
   // itself is unchanged; option values stay as they are, so selecting by value still works.
   await page.addInitScript(() => {
     // Kept base64-encoded so that this file itself names no company and no model.
-    const RE = new RegExp(atob("UmFmYXl8TlZJRElBfE52aWRpYXxudmlkaWE=") + "|(?:[\\w.-]+\\/)?\\b(?:" + atob("W0xsXWxhbWF8W1FxXXdlbnxbTW1daXN0cmFsfFtNbV1peHRyYWx8Z3B0LW9zc3xbTm5dZW1vdHJvbnxiZ2V8QkdFfEVBR0xFfEVhZ2xlfFtEZF1lZXBbU3NdZWVrfFtHZ11lbW1h") + ")[\\w.:-]*", "g");
+    const RE = new RegExp(atob("TlZJRElBfE52aWRpYXxudmlkaWE=") + "|(?:[\\w.-]+\\/)?\\b(?:" + atob("W0xsXWxhbWF8W1FxXXdlbnxbTW1daXN0cmFsfFtNbV1peHRyYWx8Z3B0LW9zc3xbTm5dZW1vdHJvbnxiZ2V8QkdFfEVBR0xFfEVhZ2xlfFtEZF1lZXBbU3NdZWVrfFtHZ11lbW1h") + ")[\\w.:-]*", "g");
     const mask = () => {
       const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
       for (let n = w.nextNode(); n; n = w.nextNode()) if (RE.test(n.nodeValue)) { RE.lastIndex = 0; n.nodeValue = n.nodeValue.replace(RE, (m) => "\u2588".repeat(m.length)); }
