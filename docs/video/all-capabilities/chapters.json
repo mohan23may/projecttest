@@ -59,8 +59,14 @@
   "objective": "We want a plan that matches what we bought, and to know which screens come from Rafay.",
   "outcome": "Harbour Bank's Growth plan is approved by a second person, priority is outside the plan, and Rafay's screens are labelled."
  },
- "end": {
+ "clouds": {
   "n": "10",
+  "title": "Inference clouds",
+  "objective": "We want to call models from other inference clouds, with our usual key, only once our provider approves it.",
+  "outcome": "Fireworks AI is connected without a key in the console, Harbour Bank is approved by a second person, and it calls ext/fw/chat-large through the same gateway."
+ },
+ "end": {
+  "n": "11",
   "title": "Close",
   "cardOnly": true,
   "recap": [
@@ -103,6 +109,10 @@
    [
     "9 · Commercial and Rafay",
     "Growth plan approved by a second person; Rafay screens labelled."
+   ],
+   [
+    "10 · Inference clouds",
+    "Fireworks AI connected; Harbour Bank approved; same key and gateway."
    ]
   ]
  }

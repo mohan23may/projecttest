@@ -73,12 +73,19 @@
  "scale-outcome": 5.468299319727891,
  "cost-card": 14.733786848072562,
  "cost-outcome": 5.677278911564626,
- "end-card": 36.33124716553288,
+ "end-card": 41.75927437641723,
  "sell-card": 16.382403628117913,
  "sell-accounts": 8.626938775510204,
  "sell-propose": 8.870022675736962,
  "sell-approve": 7.43655328798186,
  "sell-plan": 8.493061224489797,
  "sell-rafay": 7.22140589569161,
- "sell-outcome": 7.883174603174603
+ "sell-outcome": 7.883174603174603,
+ "clouds-card": 20.898684807256235,
+ "clouds-connect": 13.613061224489796,
+ "clouds-grant": 8.08671201814059,
+ "clouds-approve": 6.275555555555556,
+ "clouds-customer": 11.087528344671203,
+ "clouds-call": 10.199727891156462,
+ "clouds-outcome": 10.727619047619047
 }

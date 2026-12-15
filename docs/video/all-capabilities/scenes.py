@@ -203,6 +203,20 @@ S = {
  ("outcome", "Outcome: plan approved, Rafay screens labelled",
   "Outcome: Harbour Bank's Growth plan is approved by a second person, priority is outside the plan, and Rafay's screens are labelled."),
 ],
+"clouds": [
+ ("connect", "Connect an inference cloud",
+  "On Inference clouds, the partner lead connects Fireworks AI as fw, in the United States, with one model. No key is typed in: the connection names the secret PROVIDER_KEY_FIREWORKS, and the console shows it as not set."),
+ ("grant", "Ask for a customer's access",
+  "Check connection answers connected; this demo calls no provider. The partner lead asks for Harbour Bank's access, which now waits for approval."),
+ ("approve", "A second person approves",
+  "The partner lead cannot approve their own request. The commercial director approves it, and one customer is approved."),
+ ("customer", "The customer sees the model",
+  "On AI gateway, Connect, Harbour Bank sees ext/fw/chat-large from Fireworks AI, marked leaves our GPUs, with a notice that requests pass through the provider."),
+ ("call", "Same key, same gateway",
+  "The code sample calls ext/fw/chat-large with the usual base URL and key. Tokens are metered on their own lines and priced in the billing platform."),
+ ("outcome", "Outcome: an external model, approved per customer",
+  "Outcome: Fireworks AI is connected without a key in the console, Harbour Bank is approved by a second person, and it calls ext/fw/chat-large through the same gateway."),
+],
 "end": [],
 }
 ORDER = list(S)

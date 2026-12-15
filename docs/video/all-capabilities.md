@@ -1,13 +1,13 @@
 # All capabilities: Harbour Bank on AI Cloud
 
-`all-capabilities.mp4` (17 minutes 11 seconds, 1440x900, H.264 at CRF 28 with AAC 192 kbit/s, 48 kHz,
-46.3 MB) follows one customer, Harbour Bank, the console's sample tenant, from its goal to cost, governance and its commercial plan. The
+`all-capabilities.mp4` (18 minutes 46 seconds, 1440x900, H.264 at CRF 28 with AAC 192 kbit/s, 48 kHz,
+48.6 MB) follows one customer, Harbour Bank, the console's sample tenant, from its goal to cost, governance, its commercial plan and models from other inference clouds. The
 narration, captions and cards name only what the screen shows. Every back end is simulated in the browser, and the
 narration says once, at the start, that every figure comes from mock adapters.
 
 Each chapter opens on a card in three lines: "Chapter N · Title", the objective in Harbour Bank's voice, and the outcome
 that is true at the end of the chapter. The card is read out. Each scene carries a short caption at the bottom centre,
-and every chapter ends on an "Outcome:" caption. Chapter 10 is a card that recaps each chapter's outcome in one line.
+and every chapter ends on an "Outcome:" caption. Chapter 11 is a card that recaps each chapter's outcome in one line.
 
 ## Chapters
 
@@ -23,7 +23,8 @@ and every chapter ends on an "Outcome:" caption. Chapter 10 is a card that recap
 | 11:59 | Chapter 7 · Scale | As traffic and training grow, we want more capacity without losing control. | Replicas scale up to 4, an approved demand lifts the quota from 20 to 28, and a second node is allocated. | Scale replicas with load (12:16), Route each task (12:25), Savings from the prompt cache (12:37), A developer asks for GPUs (12:54), The admin approves (13:09), Quota from 20 to 28 (13:21), One more node (13:28), Outcome: risk-models quota is 28 GPUs (13:36) |
 | 13:43 | Chapter 8 · Cost and governance | We want to see what we used, what we are billed, and who holds which key. | Usage, invoices, prices and keys are on record, and prices are shown only to the roles that spend. | What was used (13:59), What was billed (14:19), Prices, per product (14:38), Who holds which key (14:52), Prices only for those who spend (15:02), Outcome: usage, bills, prices and keys on record (15:12) |
 | 15:19 | Chapter 9 · Commercial and Rafay | We want a plan that matches what we bought, and to know which screens come from Rafay. | Harbour Bank's Growth plan is approved by a second person, priority is outside the plan, and Rafay's screens are labelled. | The commercial team's view (15:37), Propose a plan (15:47), A second person approves (15:57), The customer sees its plan (16:05), Rafay screens are labelled (16:15), Outcome: plan approved, Rafay screens labelled (16:23) |
-| 16:33 | Chapter 10 · Close | Recap of every outcome. |  |  |
+| 16:33 | Chapter 10 · Inference clouds | We want to call models from other inference clouds, with our usual key, only once our provider approves it. | Fireworks AI is connected without a key in the console, Harbour Bank is approved by a second person, and it calls ext/fw/chat-large through the same gateway. | Connect an inference cloud (16:55), Ask for a customer's access (17:10), A second person approves (17:19), The customer sees the model (17:27), Same key, same gateway (17:39), Outcome: an external model, approved per customer (17:50) |
+| 18:02 | Chapter 11 · Close | Recap of every outcome. |  |  |
 
 ## Set-up
 
@@ -65,9 +66,12 @@ and every chapter ends on an "Outcome:" caption. Chapter 10 is a card that recap
 - A frame from every card and every scene was extracted from the final file and looked at: nothing blank, cut off or
   showing an error; the masks and the blurred secret hold.
 - The harness files contain no model identifiers and no real company names other than Rafay, whose screens chapter 9
-  labels on purpose.
+  labels on purpose, and the inference clouds the connector supports (chapter 10).
 - Chapter 9's outcome caption recaps the approved Growth plan while the Rafay screen is shown, so check_screen.py lists
   "Growth" for that one scene; the plan is on screen in the scenes before it.
+- Chapter 10's customer, call and outcome scenes are on Harbour Bank's own project, whose AI gateway page does not print
+  the organisation's name, so check_screen.py lists "Harbour Bank" for the customer and outcome scenes. Fireworks AI is
+  the vendor the connector names; it is not masked. The film calls no provider: Check connection answers from the mock.
 
 ## Audio
 
@@ -203,4 +207,11 @@ Recorded chapters, voice clips and test output are build output and are not in t
 | 16:05 | The customer sees its plan | On Service tiers, Harbour Bank sees its plan: Growth, with batch, background and standard. Priority is marked not in your plan. |
 | 16:15 | Rafay screens are labelled | Clusters and Workloads carry the Rafay label in the menu, and the screen says what Rafay provides: managed Kubernetes. |
 | 16:23 | Outcome: plan approved, Rafay screens labelled | Outcome: Harbour Bank's Growth plan is approved by a second person, priority is outside the plan, and Rafay's screens are labelled. |
-| 16:33 | (chapter card) | Chapter 10: Close. Three offers, one console. Contract signed and verified; 12 of 72 GPUs free. Each role sees only what it needs. Node accepted; 8 H100 reserved; jobs queued. A project with a quota, and its GPUs measured. Model fine-tuned and registered for approval. Endpoints sized, priced and called with a key. Up to 4 replicas, quota 20 to 28, a second node. Usage, bills, prices and keys on record. Growth plan approved by a second person; Rafay screens labelled. |
+| 16:33 | (chapter card) | Chapter 10: Inference clouds. Objective: We want to call models from other inference clouds, with our usual key, only once our provider approves it. Outcome: Fireworks AI is connected without a key in the console, Harbour Bank is approved by a second person, and it calls ext/fw/chat-large through the same gateway. |
+| 16:55 | Connect an inference cloud | On Inference clouds, the partner lead connects Fireworks AI as fw, in the United States, with one model. No key is typed in: the connection names the secret PROVIDER_KEY_FIREWORKS, and the console shows it as not set. |
+| 17:10 | Ask for a customer's access | Check connection answers connected; this demo calls no provider. The partner lead asks for Harbour Bank's access, which now waits for approval. |
+| 17:19 | A second person approves | The partner lead cannot approve their own request. The commercial director approves it, and one customer is approved. |
+| 17:27 | The customer sees the model | On AI gateway, Connect, Harbour Bank sees ext/fw/chat-large from Fireworks AI, marked leaves our GPUs, with a notice that requests pass through the provider. |
+| 17:39 | Same key, same gateway | The code sample calls ext/fw/chat-large with the usual base URL and key. Tokens are metered on their own lines and priced in the billing platform. |
+| 17:50 | Outcome: an external model, approved per customer | Outcome: Fireworks AI is connected without a key in the console, Harbour Bank is approved by a second person, and it calls ext/fw/chat-large through the same gateway. |
+| 18:02 | (chapter card) | Chapter 11: Close. Three offers, one console. Contract signed and verified; 12 of 72 GPUs free. Each role sees only what it needs. Node accepted; 8 H100 reserved; jobs queued. A project with a quota, and its GPUs measured. Model fine-tuned and registered for approval. Endpoints sized, priced and called with a key. Up to 4 replicas, quota 20 to 28, a second node. Usage, bills, prices and keys on record. Growth plan approved by a second person; Rafay screens labelled. Fireworks AI connected; Harbour Bank approved; same key and gateway. |
